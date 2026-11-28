@@ -4,3 +4,4 @@ __pycache__/
 venv/
 H2.csv
 .pytest_cache/
+data/processed/
