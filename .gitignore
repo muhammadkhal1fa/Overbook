@@ -5,3 +5,5 @@ venv/
 H2.csv
 .pytest_cache/
 data/processed/
+classification/experiments/results/*
+!classification/experiments/results/TRACKED-SUMMARY.md
