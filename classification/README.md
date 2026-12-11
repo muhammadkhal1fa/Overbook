@@ -13,6 +13,28 @@ This is a clean orphan branch named `classification`. It intentionally shares no
 - Primary model-selection metric: ROC-AUC, with accuracy reported alongside precision, recall, F1, PR-AUC, and the confusion matrix
 - Required comparisons: baseline vs tuned models, feature-set ablations, PCA/LDA comparisons, and leakage audit
 
+## Split protocol
+
+- 70% train, 15% validation, 15% test
+- Built from a 20-fold `StratifiedGroupKFold` partition with seed `42`
+- Groups are based on all cleaned feature columns after removing target and leakage columns
+- No group may appear in more than one split
+- Test set is evaluated once, after model selection
+- Full details: `classification/docs/decisions/0003-split-and-leakage.md`
+
+Generate the split artifacts:
+
+```powershell
+python classification/src/data/split.py
+```
+
+Run split tests:
+
+```powershell
+cd classification
+python -m pytest -q
+```
+
 ## Data
 
 `H2.csv` is not committed to Git.
@@ -46,7 +68,8 @@ classification/
 ├── README.md
 ├── requirements.txt
 ├── configs/
-│   └── classification/
+│   ├── classification/
+│   └── splits/
 ├── src/
 │   ├── data/
 │   ├── preprocessing/
@@ -60,6 +83,7 @@ classification/
 ├── docs/
 │   └── decisions/
 ├── artifacts/          # ignored
+│   └── splits/
 ├── reports/
 └── tests/
 ```

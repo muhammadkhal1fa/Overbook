@@ -1,0 +1,26 @@
+version: split_v1
+raw_data: classification/data/raw/H2.csv
+target: IsCanceled
+drop_columns:
+  - ReservationStatus
+  - ReservationStatusDate
+  - AssignedRoomType
+  - BookingChanges
+missing_sentinel: __MISSING__
+split:
+  method: StratifiedGroupKFold
+  n_splits: 20
+  shuffle: true
+  random_state: 42
+  fold_ranges:
+    train: [0, 13]
+    validation: [14, 16]
+    test: [17, 19]
+tolerances:
+  row_pct: 1.0
+  positive_rate_pct: 1.0
+paths:
+  assignments: classification/artifacts/splits/split_v1_assignments.csv
+  groups: classification/artifacts/splits/split_v1_groups.csv
+  sha256: classification/artifacts/splits/split_v1_sha256.txt
+report: classification/reports/split_v1_summary.md
