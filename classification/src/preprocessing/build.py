@@ -87,6 +87,36 @@ def prepare_catboost_xy(
     return X, y
 
 
+def prepare_native_categorical_xy(
+    df: pd.DataFrame,
+    config: dict[str, Any],
+    categories: dict[str, pd.Index] | None = None,
+) -> tuple[pd.DataFrame, np.ndarray, dict[str, pd.Index]]:
+    X, y = prepare_xy(df, config)
+    fill_value = str(config["preprocessing"]["categorical_fill_value"])
+    categorical = list(config["features"]["categorical"])
+    learned: dict[str, pd.Index] = {}
+    X = X.copy()
+    for column in categorical:
+        series = X[column].astype("string").fillna(fill_value)
+        if categories is not None and column in categories:
+            column_categories = categories[column]
+            series = series.where(
+                series.isin(column_categories),
+                fill_value,
+            )
+        else:
+            column_categories = pd.Index(
+                sorted(set(series.tolist()) | {fill_value})
+            )
+        X[column] = pd.Categorical(
+            series,
+            categories=column_categories,
+        )
+        learned[column] = X[column].cat.categories
+    return X, y, learned
+
+
 def catboost_cat_features(config: dict[str, Any]) -> list[int]:
     numeric = list(config["features"]["numeric"])
     categorical = list(config["features"]["categorical"])
