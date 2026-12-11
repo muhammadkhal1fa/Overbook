@@ -1,0 +1,10 @@
+id: exp-0002
+task: classification
+model: catboost
+variant: baseline
+status: active
+created_at: '2026-12-11'
+git_commit: 82cbb4b-dirty
+owner: Ali-Abdelgawad
+prediction_point: confirmation
+config: classification/configs/classification/catboost_baseline.yaml

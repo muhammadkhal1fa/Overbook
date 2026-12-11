@@ -73,6 +73,26 @@ def prepare_xy(
     return X, y
 
 
+def prepare_catboost_xy(
+    df: pd.DataFrame, config: dict[str, Any]
+) -> tuple[pd.DataFrame, np.ndarray]:
+    X, y = prepare_xy(df, config)
+    fill_value = str(config["preprocessing"]["categorical_fill_value"])
+    categorical = list(config["features"]["categorical"])
+    X = X.copy()
+    for column in categorical:
+        X[column] = (
+            X[column].astype("string").fillna(fill_value).astype(str)
+        )
+    return X, y
+
+
+def catboost_cat_features(config: dict[str, Any]) -> list[int]:
+    numeric = list(config["features"]["numeric"])
+    categorical = list(config["features"]["categorical"])
+    return list(range(len(numeric), len(numeric) + len(categorical)))
+
+
 def build_preprocessor(config: dict[str, Any]) -> ColumnTransformer:
     numeric = list(config["features"]["numeric"])
     categorical = list(config["features"]["categorical"])

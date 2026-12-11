@@ -1,0 +1,87 @@
+experiment:
+  id: exp-0002
+  slug: exp-0002_catboost_baseline
+  task: classification
+  model: catboost
+  variant: baseline
+  prediction_point: confirmation
+  random_seed: 42
+  owner: Ali-Abdelgawad
+  created_at: "2026-12-11"
+  status: active
+  git_commit: ""
+data:
+  development_path: classification/data/processed/split_v2/development.csv
+  test_path: classification/data/processed/split_v2/test.csv
+  target: IsCanceled
+  cv_column: cv_fold
+  metadata_columns:
+    - row_index
+    - group_id
+    - split
+    - cv_fold
+  drop_columns:
+    - ReservationStatus
+    - ReservationStatusDate
+    - AssignedRoomType
+    - BookingChanges
+features:
+  numeric:
+    - LeadTime
+    - ArrivalDateWeekNumber
+    - ArrivalDateDayOfMonth
+    - StaysInWeekendNights
+    - StaysInWeekNights
+    - Adults
+    - Children
+    - Babies
+    - IsRepeatedGuest
+    - PreviousCancellations
+    - PreviousBookingsNotCanceled
+    - DaysInWaitingList
+    - ADR
+    - RequiredCarParkingSpaces
+    - TotalOfSpecialRequests
+  categorical:
+    - ArrivalDateYear
+    - ArrivalDateMonth
+    - Meal
+    - Country
+    - MarketSegment
+    - DistributionChannel
+    - ReservedRoomType
+    - DepositType
+    - Agent
+    - Company
+    - CustomerType
+preprocessing:
+  categorical_fill_value: Unknown
+  encoding: native
+model:
+  name: catboost
+  params:
+    iterations: 800
+    learning_rate: 0.05
+    depth: 6
+    l2_leaf_reg: 3.0
+    loss_function: Logloss
+    eval_metric: AUC
+    random_seed: 42
+    thread_count: -1
+    verbose: false
+    allow_writing_files: false
+evaluation:
+  primary_metric: roc_auc
+  threshold_strategy: f1_oof
+  fixed_threshold: 0.5
+  cv_folds: 10
+  secondary_metrics:
+    - accuracy
+    - precision
+    - recall
+    - f1
+    - pr_auc
+paths:
+  experiment_dir: classification/experiments/exp-0002_catboost_baseline
+  artifacts_dir: classification/artifacts/experiments/exp-0002_catboost_baseline
+  report: classification/reports/exp-0002_catboost_baseline.md
