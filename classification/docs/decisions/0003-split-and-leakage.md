@@ -1,7 +1,7 @@
 # 0003 - Group-aware 70/15/15 split and leakage control
 
 - Date: 2026-12-11
-- Status: accepted
+- Status: superseded by 0004
 
 ## Context
 

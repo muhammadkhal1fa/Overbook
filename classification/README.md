@@ -15,18 +15,34 @@ This is a clean orphan branch named `classification`. It intentionally shares no
 
 ## Split protocol
 
-- 70% train, 15% validation, 15% test
-- Built from a 20-fold `StratifiedGroupKFold` partition with seed `42`
-- Groups are based on all cleaned feature columns after removing target and leakage columns
-- No group may appear in more than one split
-- Test set is evaluated once, after model selection
-- Full details: `classification/docs/decisions/0003-split-and-leakage.md`
+The active protocol is `split_v2`:
 
-Generate the split artifacts:
+- 85% development, 15% test
+- Outer split built from a 20-fold `StratifiedGroupKFold` partition with seed `2026`
+- Development: outer folds 0-16; test: outer folds 17-19
+- 10-fold `StratifiedGroupKFold` inside the development set with seed `2026`
+- Groups are based on all cleaned feature columns after removing target and leakage columns
+- No group may appear in more than one outer split or more than one CV fold
+- Test set is evaluated once, after model selection
+- Model comparison and thresholds use out-of-fold predictions from the development set
+- Full details: `classification/docs/decisions/0004-split-v2-85-15-10fold-cv.md`
+- Historical 70/15/15 protocol: `classification/docs/decisions/0003-split-and-leakage.md`
+
+Generate the two model-ready CSV files:
 
 ```powershell
-python classification/src/data/split.py
+cd classification
+python -m src.data.cv
 ```
+
+Outputs:
+
+```text
+classification/data/processed/split_v2/development.csv
+classification/data/processed/split_v2/test.csv
+```
+
+The development CSV has `cv_fold` values 0-9. The test CSV has `cv_fold = -1`. The four leakage columns `ReservationStatus`, `ReservationStatusDate`, `AssignedRoomType`, and `BookingChanges` are excluded from both files.
 
 Run split tests:
 
@@ -51,7 +67,7 @@ Source:
 https://raw.githubusercontent.com/afaq-ahmad/Hotel-booking-demand-Case-Study/master/H2.csv
 ```
 
-The `classification/data/` directory is intentionally ignored.
+The `classification/data/` directory is intentionally ignored, including the generated split files under `classification/data/processed/split_v2/`.
 
 ## Setup
 
@@ -82,6 +98,9 @@ classification/
 │   └── _template/
 ├── docs/
 │   └── decisions/
+├── data/               # ignored
+│   ├── raw/
+│   └── processed/
 ├── artifacts/          # ignored
 │   └── splits/
 ├── reports/
