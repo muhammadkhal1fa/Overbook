@@ -1,0 +1,88 @@
+experiment:
+  id: exp-0003
+  slug: exp-0003_lightgbm_baseline
+  task: classification
+  model: lightgbm
+  variant: baseline
+  prediction_point: confirmation
+  random_seed: 42
+  owner: Ali-Abdelgawad
+  created_at: "2026-12-11"
+  status: active
+  git_commit: ""
+data:
+  development_path: classification/data/processed/split_v2/development.csv
+  test_path: classification/data/processed/split_v2/test.csv
+  target: IsCanceled
+  cv_column: cv_fold
+  metadata_columns:
+    - row_index
+    - group_id
+    - split
+    - cv_fold
+  drop_columns:
+    - ReservationStatus
+    - ReservationStatusDate
+    - AssignedRoomType
+    - BookingChanges
+features:
+  numeric:
+    - LeadTime
+    - ArrivalDateWeekNumber
+    - ArrivalDateDayOfMonth
+    - StaysInWeekendNights
+    - StaysInWeekNights
+    - Adults
+    - Children
+    - Babies
+    - IsRepeatedGuest
+    - PreviousCancellations
+    - PreviousBookingsNotCanceled
+    - DaysInWaitingList
+    - ADR
+    - RequiredCarParkingSpaces
+    - TotalOfSpecialRequests
+  categorical:
+    - ArrivalDateYear
+    - ArrivalDateMonth
+    - Meal
+    - Country
+    - MarketSegment
+    - DistributionChannel
+    - ReservedRoomType
+    - DepositType
+    - Agent
+    - Company
+    - CustomerType
+preprocessing:
+  categorical_fill_value: Unknown
+  encoding: native
+model:
+  name: lightgbm
+  params:
+    n_estimators: 1000
+    learning_rate: 0.05
+    num_leaves: 63
+    min_child_samples: 50
+    feature_fraction: 0.8
+    bagging_fraction: 0.8
+    bagging_freq: 1
+    reg_lambda: 1.0
+    random_state: 42
+    n_jobs: -1
+    verbose: -1
+evaluation:
+  primary_metric: roc_auc
+  threshold_strategy: f1_oof
+  fixed_threshold: 0.5
+  cv_folds: 10
+  secondary_metrics:
+    - accuracy
+    - precision
+    - recall
+    - f1
+    - pr_auc
+paths:
+  experiment_dir: classification/experiments/exp-0003_lightgbm_baseline
+  artifacts_dir: classification/artifacts/experiments/exp-0003_lightgbm_baseline
+  report: classification/reports/exp-0003_lightgbm_baseline.md

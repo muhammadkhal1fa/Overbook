@@ -5,7 +5,9 @@ One implementation file per model family. Add an entry here when a model is impl
 | Model | Implementation | Status | Experiments | Notes |
 |---|---|---|---|---|
 | Logistic Regression | `src/models/logistic_regression.py` | active | exp-0001 | One-hot with rare grouping, standardized numeric, F1-optimal OOF threshold |
-| CatBoost | `src/models/catboost_model.py` | active | exp-0002 | Native categorical handling, F1-optimal OOF threshold; current best |
+| CatBoost | `src/models/catboost_model.py` | active | exp-0002 | Native categorical handling, F1-optimal OOF threshold; best test ROC-AUC |
+| LightGBM | `src/models/lightgbm_model.py` | active | exp-0003 | Native categorical handling; best CV ROC-AUC and fastest |
+| XGBoost | `src/models/xgboost_model.py` | active | exp-0004 | Native categorical handling; competitive and ensemble candidate |
 
 ## Status values
 

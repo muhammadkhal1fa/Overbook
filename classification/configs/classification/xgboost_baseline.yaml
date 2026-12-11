@@ -1,0 +1,90 @@
+experiment:
+  id: exp-0004
+  slug: exp-0004_xgboost_baseline
+  task: classification
+  model: xgboost
+  variant: baseline
+  prediction_point: confirmation
+  random_seed: 42
+  owner: Ali-Abdelgawad
+  created_at: "2026-12-11"
+  status: active
+  git_commit: ""
+data:
+  development_path: classification/data/processed/split_v2/development.csv
+  test_path: classification/data/processed/split_v2/test.csv
+  target: IsCanceled
+  cv_column: cv_fold
+  metadata_columns:
+    - row_index
+    - group_id
+    - split
+    - cv_fold
+  drop_columns:
+    - ReservationStatus
+    - ReservationStatusDate
+    - AssignedRoomType
+    - BookingChanges
+features:
+  numeric:
+    - LeadTime
+    - ArrivalDateWeekNumber
+    - ArrivalDateDayOfMonth
+    - StaysInWeekendNights
+    - StaysInWeekNights
+    - Adults
+    - Children
+    - Babies
+    - IsRepeatedGuest
+    - PreviousCancellations
+    - PreviousBookingsNotCanceled
+    - DaysInWaitingList
+    - ADR
+    - RequiredCarParkingSpaces
+    - TotalOfSpecialRequests
+  categorical:
+    - ArrivalDateYear
+    - ArrivalDateMonth
+    - Meal
+    - Country
+    - MarketSegment
+    - DistributionChannel
+    - ReservedRoomType
+    - DepositType
+    - Agent
+    - Company
+    - CustomerType
+preprocessing:
+  categorical_fill_value: Unknown
+  encoding: native
+model:
+  name: xgboost
+  params:
+    n_estimators: 1000
+    learning_rate: 0.03
+    max_depth: 6
+    subsample: 0.8
+    colsample_bytree: 0.8
+    reg_lambda: 1.0
+    tree_method: hist
+    enable_categorical: true
+    max_cat_to_onehot: 8
+    random_state: 42
+    n_jobs: -1
+    eval_metric: logloss
+    verbosity: 0
+evaluation:
+  primary_metric: roc_auc
+  threshold_strategy: f1_oof
+  fixed_threshold: 0.5
+  cv_folds: 10
+  secondary_metrics:
+    - accuracy
+    - precision
+    - recall
+    - f1
+    - pr_auc
+paths:
+  experiment_dir: classification/experiments/exp-0004_xgboost_baseline
+  artifacts_dir: classification/artifacts/experiments/exp-0004_xgboost_baseline
+  report: classification/reports/exp-0004_xgboost_baseline.md
