@@ -1,0 +1,55 @@
+experiment:
+  id: exp-0001
+  task: classification
+  model: model_name
+  variant: baseline
+  prediction_point: confirmation
+  random_seed: 42
+  owner: BlackFish
+
+data:
+  raw_path: classification/data/raw/H2.csv
+  target: IsCanceled
+  drop_columns:
+    - ReservationStatus
+    - ReservationStatusDate
+    - AssignedRoomType
+    - BookingChanges
+
+split:
+  strategy: stratified_group
+  train_size: 0.60
+  validation_size: 0.20
+  test_size: 0.20
+  cv_folds: 5
+
+features:
+  numeric: []
+  categorical: []
+  engineered: []
+
+preprocessing:
+  numeric_imputer: median
+  categorical_imputer: most_frequent
+  scaling: standard
+  encoding: one_hot
+  handle_unknown: ignore
+
+model:
+  name: model_name
+  params: {}
+
+tuning:
+  enabled: false
+  method: optuna
+  n_trials: 50
+  scoring: roc_auc
+
+evaluation:
+  primary_metric: roc_auc
+  secondary_metrics:
+    - accuracy
+    - precision
+    - recall
+    - f1
+    - pr_auc

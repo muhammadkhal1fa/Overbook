@@ -1,0 +1,10 @@
+id: exp-0001
+task: classification
+model: model_name
+variant: baseline
+status: active
+created_at: YYYY-MM-DD
+git_commit: ""
+owner: BlackFish
+prediction_point: confirmation
+config: classification/configs/classification/model_name_baseline.yaml

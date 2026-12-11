@@ -1,0 +1,32 @@
+# Data
+data/
+classification/data/
+
+# Generated artifacts
+artifacts/
+classification/artifacts/
+outputs/
+classification/outputs/
+
+# Serialized models
+*.joblib
+*.pkl
+*.pickle
+*.onnx
+
+# Environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# Editor/OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs and local environment files
+*.log
+.env
