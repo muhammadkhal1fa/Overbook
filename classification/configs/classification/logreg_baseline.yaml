@@ -1,0 +1,87 @@
+experiment:
+  id: exp-0001
+  slug: exp-0001_logreg_baseline
+  task: classification
+  model: logistic_regression
+  variant: baseline
+  prediction_point: confirmation
+  random_seed: 42
+  owner: Ali-Abdelgawad
+  created_at: "2026-12-11"
+  status: active
+  git_commit: ""
+data:
+  development_path: classification/data/processed/split_v2/development.csv
+  test_path: classification/data/processed/split_v2/test.csv
+  target: IsCanceled
+  cv_column: cv_fold
+  metadata_columns:
+    - row_index
+    - group_id
+    - split
+    - cv_fold
+  drop_columns:
+    - ReservationStatus
+    - ReservationStatusDate
+    - AssignedRoomType
+    - BookingChanges
+features:
+  numeric:
+    - LeadTime
+    - ArrivalDateWeekNumber
+    - ArrivalDateDayOfMonth
+    - StaysInWeekendNights
+    - StaysInWeekNights
+    - Adults
+    - Children
+    - Babies
+    - IsRepeatedGuest
+    - PreviousCancellations
+    - PreviousBookingsNotCanceled
+    - DaysInWaitingList
+    - ADR
+    - RequiredCarParkingSpaces
+    - TotalOfSpecialRequests
+  categorical:
+    - ArrivalDateYear
+    - ArrivalDateMonth
+    - Meal
+    - Country
+    - MarketSegment
+    - DistributionChannel
+    - ReservedRoomType
+    - DepositType
+    - Agent
+    - Company
+    - CustomerType
+preprocessing:
+  numeric_imputer: median
+  numeric_scaler: standard
+  categorical_imputer: constant
+  categorical_fill_value: Unknown
+  encoding: one_hot
+  handle_unknown: ignore
+  min_frequency: 20
+model:
+  name: logistic_regression
+  params:
+    C: 1.0
+    solver: lbfgs
+    max_iter: 2000
+    class_weight: null
+    random_state: 42
+evaluation:
+  primary_metric: roc_auc
+  threshold_strategy: f1_oof
+  fixed_threshold: 0.5
+  cv_folds: 10
+  secondary_metrics:
+    - accuracy
+    - precision
+    - recall
+    - f1
+    - pr_auc
+paths:
+  experiment_dir: classification/experiments/exp-0001_logreg_baseline
+  artifacts_dir: classification/artifacts/experiments/exp-0001_logreg_baseline
+  report: classification/reports/exp-0001_logreg_baseline.md

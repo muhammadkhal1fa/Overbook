@@ -4,7 +4,7 @@ One implementation file per model family. Add an entry here when a model is impl
 
 | Model | Implementation | Status | Experiments | Notes |
 |---|---|---|---|---|
-| - | - | - | - | - |
+| Logistic Regression | `src/models/logistic_regression.py` | active | exp-0001 | One-hot with rare grouping, standardized numeric, F1-optimal OOF threshold |
 
 ## Status values
 
