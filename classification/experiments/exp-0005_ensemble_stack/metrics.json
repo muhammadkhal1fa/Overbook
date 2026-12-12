@@ -1,0 +1,101 @@
+{
+  "accuracy": 0.8515592166092292,
+  "precision": 0.8266557645134914,
+  "recall": 0.814993954050786,
+  "f1": 0.8207834381976862,
+  "roc_auc": 0.9378070451509335,
+  "pr_auc": 0.9252184081113722,
+  "confusion_matrix": [
+    [
+      6087,
+      848
+    ],
+    [
+      918,
+      4044
+    ]
+  ],
+  "cv_roc_auc_mean": 0.9438989927510709,
+  "cv_roc_auc_std": 0.005804155985901374,
+  "cv_pr_auc_mean": 0.9326944610721881,
+  "cv_pr_auc_std": 0.006639526089060527,
+  "cv_accuracy_mean": 0.8638500116724008,
+  "cv_accuracy_std": 0.008099844450908606,
+  "cv_precision_mean": 0.8383655640699189,
+  "cv_precision_std": 0.00901230852846552,
+  "cv_recall_mean": 0.8346481876332623,
+  "cv_recall_std": 0.012129439524208053,
+  "cv_f1_mean": 0.8364861051228518,
+  "cv_f1_std": 0.010031511130679656,
+  "threshold": 0.4429579098898534,
+  "threshold_strategy": "f1_oof",
+  "oof_best_f1": 0.8365060991897427,
+  "oof": {
+    "accuracy": 0.8638500437471268,
+    "precision": 0.838372300553275,
+    "recall": 0.8346481876332622,
+    "f1": 0.8365060991897427,
+    "roc_auc": 0.9439260784942443,
+    "pr_auc": 0.932716825832432,
+    "confusion_matrix": [
+      [
+        34765,
+        4528
+      ],
+      [
+        4653,
+        23487
+      ]
+    ],
+    "threshold": 0.4429579098898534
+  },
+  "oof_fixed_0_5": {
+    "accuracy": 0.863983509557635,
+    "precision": 0.8591607967886087,
+    "recall": 0.8062189054726369,
+    "f1": 0.8318483481831849,
+    "roc_auc": 0.9439260784942443,
+    "pr_auc": 0.932716825832432,
+    "confusion_matrix": [
+      [
+        35574,
+        3719
+      ],
+      [
+        5453,
+        22687
+      ]
+    ],
+    "threshold": 0.5
+  },
+  "test_fixed_0_5": {
+    "accuracy": 0.8537446415062621,
+    "precision": 0.8494577006507592,
+    "recall": 0.7891979040709391,
+    "f1": 0.8182198077726703,
+    "roc_auc": 0.9378070451509335,
+    "pr_auc": 0.9252184081113722,
+    "confusion_matrix": [
+      [
+        6241,
+        694
+      ],
+      [
+        1046,
+        3916
+      ]
+    ],
+    "threshold": 0.5
+  },
+  "development_rows": 67433,
+  "test_rows": 11897,
+  "cv_folds": 10,
+  "experiment": "exp-0005_ensemble_stack",
+  "selected_candidate": "mean_prob_cat_lgb",
+  "candidate_type": "mean_prob",
+  "selected_models": [
+    "catboost",
+    "lightgbm"
+  ],
+  "candidate_count": 14
+}

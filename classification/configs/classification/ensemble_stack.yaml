@@ -1,0 +1,98 @@
+experiment:
+  id: exp-0005
+  slug: exp-0005_ensemble_stack
+  task: classification
+  model: ensemble
+  variant: oof_stack
+  prediction_point: confirmation
+  random_seed: 42
+  owner: Ali-Abdelgawad
+  created_at: "2026-12-11"
+  status: active
+  git_commit: ""
+data:
+  development_path: classification/data/processed/split_v2/development.csv
+  test_path: classification/data/processed/split_v2/test.csv
+  target: IsCanceled
+  cv_column: cv_fold
+base_models:
+  - name: logistic_regression
+    source_experiment: exp-0001_logreg_baseline
+    oof_predictions: classification/artifacts/experiments/exp-0001_logreg_baseline/oof_predictions.csv
+    test_predictions: classification/artifacts/experiments/exp-0001_logreg_baseline/test_predictions.csv
+  - name: catboost
+    source_experiment: exp-0002_catboost_baseline
+    oof_predictions: classification/artifacts/experiments/exp-0002_catboost_baseline/oof_predictions.csv
+    test_predictions: classification/artifacts/experiments/exp-0002_catboost_baseline/test_predictions.csv
+  - name: lightgbm
+    source_experiment: exp-0003_lightgbm_baseline
+    oof_predictions: classification/artifacts/experiments/exp-0003_lightgbm_baseline/oof_predictions.csv
+    test_predictions: classification/artifacts/experiments/exp-0003_lightgbm_baseline/test_predictions.csv
+  - name: xgboost
+    source_experiment: exp-0004_xgboost_baseline
+    oof_predictions: classification/artifacts/experiments/exp-0004_xgboost_baseline/oof_predictions.csv
+    test_predictions: classification/artifacts/experiments/exp-0004_xgboost_baseline/test_predictions.csv
+stacker:
+  C: 1.0
+  solver: lbfgs
+  max_iter: 2000
+  class_weight: null
+  random_state: 42
+candidates:
+  - name: mean_prob_cat_lgb_xgb
+    type: mean_prob
+    models: [catboost, lightgbm, xgboost]
+  - name: mean_logit_cat_lgb_xgb
+    type: mean_logit
+    models: [catboost, lightgbm, xgboost]
+  - name: logistic_prob_cat_lgb_xgb
+    type: logistic_prob
+    models: [catboost, lightgbm, xgboost]
+  - name: logistic_logit_cat_lgb_xgb
+    type: logistic_logit
+    models: [catboost, lightgbm, xgboost]
+  - name: mean_prob_cat_lgb
+    type: mean_prob
+    models: [catboost, lightgbm]
+  - name: mean_logit_cat_lgb
+    type: mean_logit
+    models: [catboost, lightgbm]
+  - name: mean_prob_cat_xgb
+    type: mean_prob
+    models: [catboost, xgboost]
+  - name: mean_logit_cat_xgb
+    type: mean_logit
+    models: [catboost, xgboost]
+  - name: mean_prob_lgb_xgb
+    type: mean_prob
+    models: [lightgbm, xgboost]
+  - name: mean_logit_lgb_xgb
+    type: mean_logit
+    models: [lightgbm, xgboost]
+  - name: mean_prob_all4
+    type: mean_prob
+    models: [logistic_regression, catboost, lightgbm, xgboost]
+  - name: mean_logit_all4
+    type: mean_logit
+    models: [logistic_regression, catboost, lightgbm, xgboost]
+  - name: logistic_prob_all4
+    type: logistic_prob
+    models: [logistic_regression, catboost, lightgbm, xgboost]
+  - name: logistic_logit_all4
+    type: logistic_logit
+    models: [logistic_regression, catboost, lightgbm, xgboost]
+evaluation:
+  primary_metric: roc_auc
+  threshold_strategy: f1_oof
+  fixed_threshold: 0.5
+  cv_folds: 10
+  secondary_metrics:
+    - accuracy
+    - precision
+    - recall
+    - f1
+    - pr_auc
+paths:
+  experiment_dir: classification/experiments/exp-0005_ensemble_stack
+  artifacts_dir: classification/artifacts/experiments/exp-0005_ensemble_stack
+  report: classification/reports/exp-0005_ensemble_stack.md
