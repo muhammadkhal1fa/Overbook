@@ -1,0 +1,177 @@
+{
+  "status": "complete",
+  "finished_at": "2026-12-01T16:52:56.817195+00:00",
+  "data": "F:\\Notes\\Projects\\GENERAL\\Overbook\\data\\clean\\clean-02-no-nullcompany.csv",
+  "data_sha256": "55738288a52a8813641d92004e2a1857d59164e0fc426b4949f6c348061de0cb",
+  "rows": 2722,
+  "target": "IsCanceled",
+  "folds": 3,
+  "seed": 42,
+  "cumulative_target": 0.95,
+  "retained_n_components": 30,
+  "pca_rows": [
+    {
+      "n_components": 2,
+      "explained_variance_ratio": 0.234165,
+      "cumulative_variance": 0.234165
+    },
+    {
+      "n_components": 5,
+      "explained_variance_ratio": 0.453745,
+      "cumulative_variance": 0.453745
+    },
+    {
+      "n_components": 10,
+      "explained_variance_ratio": 0.71174,
+      "cumulative_variance": 0.71174
+    },
+    {
+      "n_components": 20,
+      "explained_variance_ratio": 0.922324,
+      "cumulative_variance": 0.922324
+    },
+    {
+      "n_components": 30,
+      "explained_variance_ratio": 0.967467,
+      "cumulative_variance": 0.967467
+    },
+    {
+      "n_components": 50,
+      "explained_variance_ratio": 0.994189,
+      "cumulative_variance": 0.994189
+    }
+  ],
+  "lda_n_components": 1,
+  "lda_separation": 4.033222,
+  "lda_top_features": [
+    [
+      "ArrivalDateMonth_January",
+      12.217854
+    ],
+    [
+      "ArrivalDateMonth_December",
+      12.032657
+    ],
+    [
+      "ArrivalDateMonth_November",
+      10.391811
+    ],
+    [
+      "ArrivalDateMonth_February",
+      10.145999
+    ],
+    [
+      "ArrivalDateMonth_March",
+      7.962794
+    ],
+    [
+      "ArrivalDateMonth_October",
+      7.916229
+    ],
+    [
+      "ArrivalDateWeekNumber",
+      7.542839
+    ],
+    [
+      "ReservedRoomType_P",
+      5.781215
+    ],
+    [
+      "Country_nan",
+      5.781215
+    ],
+    [
+      "ArrivalDateMonth_September",
+      5.576006
+    ]
+  ],
+  "comparison": [
+    {
+      "representation": "raw",
+      "model": "histgb_plain",
+      "n_features": 117,
+      "roc_auc_mean": 0.82756,
+      "roc_auc_std": 0.025862,
+      "pr_auc_mean": 0.5063,
+      "pr_auc_std": 0.0433
+    },
+    {
+      "representation": "raw",
+      "model": "rf_250_balanced",
+      "n_features": 117,
+      "roc_auc_mean": 0.835607,
+      "roc_auc_std": 0.030568,
+      "pr_auc_mean": 0.51069,
+      "pr_auc_std": 0.036987
+    },
+    {
+      "representation": "raw",
+      "model": "logreg_l2_balanced",
+      "n_features": 117,
+      "roc_auc_mean": 0.810889,
+      "roc_auc_std": 0.019738,
+      "pr_auc_mean": 0.460289,
+      "pr_auc_std": 0.014196
+    },
+    {
+      "representation": "pca",
+      "model": "histgb_plain",
+      "n_features": 30,
+      "roc_auc_mean": 0.806352,
+      "roc_auc_std": 0.022541,
+      "pr_auc_mean": 0.440992,
+      "pr_auc_std": 0.049239
+    },
+    {
+      "representation": "pca",
+      "model": "rf_250_balanced",
+      "n_features": 30,
+      "roc_auc_mean": 0.817023,
+      "roc_auc_std": 0.021873,
+      "pr_auc_mean": 0.452356,
+      "pr_auc_std": 0.039576
+    },
+    {
+      "representation": "pca",
+      "model": "logreg_l2_balanced",
+      "n_features": 30,
+      "roc_auc_mean": 0.795781,
+      "roc_auc_std": 0.014812,
+      "pr_auc_mean": 0.410055,
+      "pr_auc_std": 0.009847
+    },
+    {
+      "representation": "lda",
+      "model": "histgb_plain",
+      "n_features": 1,
+      "roc_auc_mean": 0.807668,
+      "roc_auc_std": 0.013569,
+      "pr_auc_mean": 0.450664,
+      "pr_auc_std": 0.024094
+    },
+    {
+      "representation": "lda",
+      "model": "rf_250_balanced",
+      "n_features": 1,
+      "roc_auc_mean": 0.80224,
+      "roc_auc_std": 0.003935,
+      "pr_auc_mean": 0.454931,
+      "pr_auc_std": 0.006618
+    },
+    {
+      "representation": "lda",
+      "model": "logreg_l2_balanced",
+      "n_features": 1,
+      "roc_auc_mean": 0.835865,
+      "roc_auc_std": 0.01465,
+      "pr_auc_mean": 0.505662,
+      "pr_auc_std": 0.017482
+    }
+  ],
+  "versions": {
+    "python": "3.10.11",
+    "sklearn": "1.7.2",
+    "numpy": "2.2.6",
+    "pandas": "2.3.3"
+  }
+}

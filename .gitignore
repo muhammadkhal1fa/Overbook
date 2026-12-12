@@ -5,5 +5,12 @@ venv/
 H2.csv
 .pytest_cache/
 data/processed/
+data/clean/
+data/processed_nodedup/
 classification/experiments/results/*
 !classification/experiments/results/TRACKED-SUMMARY.md
+results/models/
+outputs/
+catboost_info/
+.commandcode/
+.freebuff/

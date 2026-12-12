@@ -1,0 +1,23 @@
+base_feature,abs_coefficient_sum,rank
+DistributionChannel_Undefined,4.92367721,1
+DepositType_Non Refund,1.78749548,2
+DepositType_No Deposit,1.76639960,3
+MarketSegment_Offline TA/TO,0.84650297,4
+MarketSegment_Undefined,0.75402812,5
+MarketSegment_Groups,0.74505866,6
+MarketSegment_Online TA,0.67501809,7
+TotalOfSpecialRequests,0.59915818,8
+DepositType_Refundable,0.53705164,9
+MarketSegment_Complementary,0.44360557,10
+LeadTime,0.41409009,11
+DistributionChannel_GDS,0.34117413,12
+MarketSegment_Corporate,0.29541705,13
+RequiredCarParkingSpaces,0.26531401,14
+DistributionChannel_Corporate,0.19861967,15
+DistributionChannel_TA/TO,0.19038699,16
+ADR,0.17351808,17
+DistributionChannel_Direct,0.15946019,18
+PreviousCancellations,0.13435351,19
+MarketSegment_Direct,0.11753653,20
+Agent,0.06751662,21
+MarketSegment_Aviation,0.02531809,22

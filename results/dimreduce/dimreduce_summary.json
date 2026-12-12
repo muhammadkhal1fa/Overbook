@@ -1,0 +1,177 @@
+{
+  "status": "complete",
+  "finished_at": "2026-12-01T16:43:59.484336+00:00",
+  "data": "F:\\Notes\\Projects\\GENERAL\\Overbook\\data\\processed\\train.csv",
+  "data_sha256": "5035b2ba6ed41447d46e3274136bcc5b96aeab834c65ca0a3fc52aa7aa139f29",
+  "rows": 42064,
+  "target": "IsCanceled",
+  "folds": 3,
+  "seed": 42,
+  "cumulative_target": 0.95,
+  "retained_n_components": 50,
+  "pca_rows": [
+    {
+      "n_components": 2,
+      "explained_variance_ratio": 0.206353,
+      "cumulative_variance": 0.206353
+    },
+    {
+      "n_components": 5,
+      "explained_variance_ratio": 0.402722,
+      "cumulative_variance": 0.402722
+    },
+    {
+      "n_components": 10,
+      "explained_variance_ratio": 0.658924,
+      "cumulative_variance": 0.658924
+    },
+    {
+      "n_components": 20,
+      "explained_variance_ratio": 0.891182,
+      "cumulative_variance": 0.891182
+    },
+    {
+      "n_components": 30,
+      "explained_variance_ratio": 0.94369,
+      "cumulative_variance": 0.94369
+    },
+    {
+      "n_components": 50,
+      "explained_variance_ratio": 0.987882,
+      "cumulative_variance": 0.987882
+    }
+  ],
+  "lda_n_components": 1,
+  "lda_separation": 4.191352,
+  "lda_top_features": [
+    [
+      "DistributionChannel_Undefined",
+      5.281314
+    ],
+    [
+      "Country_GIB",
+      4.536519
+    ],
+    [
+      "Country_ZMB",
+      4.207155
+    ],
+    [
+      "Country_ZWE",
+      4.071738
+    ],
+    [
+      "ReservedRoomType_P",
+      4.019952
+    ],
+    [
+      "Country_AND",
+      3.981666
+    ],
+    [
+      "Country_MAC",
+      3.914083
+    ],
+    [
+      "Country_UMI",
+      3.857859
+    ],
+    [
+      "Country_MDV",
+      3.491831
+    ],
+    [
+      "Country_GHA",
+      3.480889
+    ]
+  ],
+  "comparison": [
+    {
+      "representation": "raw",
+      "model": "histgb_plain",
+      "n_features": 221,
+      "roc_auc_mean": 0.88572,
+      "roc_auc_std": 0.001375,
+      "pr_auc_mean": 0.777273,
+      "pr_auc_std": 0.002443
+    },
+    {
+      "representation": "raw",
+      "model": "rf_250_balanced",
+      "n_features": 221,
+      "roc_auc_mean": 0.872159,
+      "roc_auc_std": 0.000843,
+      "pr_auc_mean": 0.750924,
+      "pr_auc_std": 0.001158
+    },
+    {
+      "representation": "raw",
+      "model": "logreg_l2_balanced",
+      "n_features": 221,
+      "roc_auc_mean": 0.808827,
+      "roc_auc_std": 0.002625,
+      "pr_auc_mean": 0.657211,
+      "pr_auc_std": 0.007188
+    },
+    {
+      "representation": "pca",
+      "model": "histgb_plain",
+      "n_features": 50,
+      "roc_auc_mean": 0.854319,
+      "roc_auc_std": 0.001812,
+      "pr_auc_mean": 0.732917,
+      "pr_auc_std": 0.001807
+    },
+    {
+      "representation": "pca",
+      "model": "rf_250_balanced",
+      "n_features": 50,
+      "roc_auc_mean": 0.854062,
+      "roc_auc_std": 0.002703,
+      "pr_auc_mean": 0.726945,
+      "pr_auc_std": 0.00275
+    },
+    {
+      "representation": "pca",
+      "model": "logreg_l2_balanced",
+      "n_features": 50,
+      "roc_auc_mean": 0.801894,
+      "roc_auc_std": 0.002051,
+      "pr_auc_mean": 0.642276,
+      "pr_auc_std": 0.0049
+    },
+    {
+      "representation": "lda",
+      "model": "histgb_plain",
+      "n_features": 1,
+      "roc_auc_mean": 0.802909,
+      "roc_auc_std": 0.002556,
+      "pr_auc_mean": 0.655225,
+      "pr_auc_std": 0.006931
+    },
+    {
+      "representation": "lda",
+      "model": "rf_250_balanced",
+      "n_features": 1,
+      "roc_auc_mean": 0.755874,
+      "roc_auc_std": 0.00451,
+      "pr_auc_mean": 0.593038,
+      "pr_auc_std": 0.008929
+    },
+    {
+      "representation": "lda",
+      "model": "logreg_l2_balanced",
+      "n_features": 1,
+      "roc_auc_mean": 0.804536,
+      "roc_auc_std": 0.002351,
+      "pr_auc_mean": 0.660141,
+      "pr_auc_std": 0.007135
+    }
+  ],
+  "versions": {
+    "python": "3.10.11",
+    "sklearn": "1.7.2",
+    "numpy": "2.2.6",
+    "pandas": "2.3.3"
+  }
+}

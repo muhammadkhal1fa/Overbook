@@ -1,10 +1,12 @@
-# Khalifa ML — classification data pipeline (Deliverable 1)
+﻿> Historical: the classification pipeline is consolidated into `classification/{data,models,run,report,serve}.py` - see `classification/README.md`.
+
+# Khalifa ML â€” classification data pipeline (Deliverable 1)
 
 Scope: data reading + cleaning pipeline. Model research and the experiment harness are a separate pass.
 
 ## Data source (pointer, never copied into this repo)
 
-- **Booking-level dataset:** `F:/Notes/Projects/BUILD_ARTIFACT/cse382-hotel-ml/data/H2.csv` — 79,330 rows, 32 columns, target `IsCanceled`.
+- **Booking-level dataset:** `F:/Notes/Projects/BUILD_ARTIFACT/cse382-hotel-ml/data/H2.csv` â€” 79,330 rows, 32 columns, target `IsCanceled`.
 - Hotel app and Django models: `F:/Notes/Knowledge_Library/hotel-ml-classification/`
 - CSE382 course pack: `F:/Notes/Projects/LEARN/semester-three/work/CSE382/`
 
@@ -43,3 +45,4 @@ Every script supports `--help`; all derived files land in gitignored `data/proce
 ## Environment
 
 Python 3.10.11; pandas 2.3.3, scikit-learn 1.7.2. Holdout lock = SHA-256 record plus read-only file attribute.
+

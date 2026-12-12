@@ -1,0 +1,6 @@
+n_components,explained_variance_ratio,cumulative_variance
+2,0.351607,0.351607
+5,0.771011,0.771011
+10,0.991463,0.991463
+20,1.0,1.0
+22,1.0,1.0

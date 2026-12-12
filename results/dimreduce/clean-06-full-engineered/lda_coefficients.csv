@@ -1,0 +1,35 @@
+base_feature,abs_coefficient_sum,rank
+DistributionChannel_Undefined,5.09348218,1
+DepositType_Non Refund,1.90212080,2
+DepositType_No Deposit,1.87625991,3
+MarketSegment_Undefined,1.26717465,4
+MarketSegment_Offline TA/TO,0.91113463,5
+MarketSegment_Complementary,0.84734963,6
+lead_time_bucket_zero,0.84574233,7
+MarketSegment_Groups,0.71426284,8
+MarketSegment_Online TA,0.65479395,9
+TotalOfSpecialRequests,0.62925394,10
+lead_time_bucket_week,0.56037027,11
+DepositType_Refundable,0.38895187,12
+MarketSegment_Aviation,0.38851957,13
+LeadTime,0.29800322,14
+RequiredCarParkingSpaces,0.25975614,15
+lead_time_bucket_quarter,0.25022553,16
+DistributionChannel_GDS,0.23865013,17
+ADR,0.17858020,18
+lead_time_bucket_long,0.15836108,19
+MarketSegment_Direct,0.15744560,20
+PreviousCancellations,0.14825417,21
+total_nights,0.14647731,22
+lead_time_bucket_month,0.13095361,23
+arrival_month_cos,0.08842583,24
+MarketSegment_Corporate,0.07611657,25
+DistributionChannel_TA/TO,0.07551986,26
+DistributionChannel_Direct,0.06887476,27
+DistributionChannel_Corporate,0.06408871,28
+Agent,0.05692459,29
+is_company,0.03541960,30
+total_guests,0.03348850,31
+has_children,0.02185306,32
+arrival_month_sin,0.01409250,33
+adr_per_guest,0.01087696,34

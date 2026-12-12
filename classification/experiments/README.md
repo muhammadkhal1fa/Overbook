@@ -1,6 +1,8 @@
+﻿> Historical: the classification pipeline is consolidated into `classification/{data,models,run,report,serve}.py` - see `classification/README.md`.
+
 # Brute-force classification experiment system
 
-Scope: repeatable, wide model × preprocessing × fold search on the City Hotel (H2) `IsCanceled` binary label. Research behind the registry is in `../research/model-landscape.md`.
+Scope: repeatable, wide model Ã— preprocessing Ã— fold search on the City Hotel (H2) `IsCanceled` binary label. Research behind the registry is in `../research/model-landscape.md`.
 
 ## Data and holdout rule
 
@@ -96,14 +98,14 @@ consequences, which must be stated whenever a "winner" is chosen:
 
 What honest measurement would require, if it is ever worth the CPU:
 
-1. **Nested CV** — outer 5-fold split for evaluation, inner 3-fold `RandomizedSearchCV` refit
+1. **Nested CV** â€” outer 5-fold split for evaluation, inner 3-fold `RandomizedSearchCV` refit
    inside each outer training fold, so the reported score never sees the rows used to pick the
    parameters. This costs about `inner_trials x inner_folds x outer_folds` fits (48 x 3 x 5 =
    720 fits for the histgb search above) and must be a separate script, not a change to
    `run_matrix.py`.
-2. **Repeated CV across seeds** — at least 3-5 seeds x 5 folds, reporting mean and std, which is
+2. **Repeated CV across seeds** â€” at least 3-5 seeds x 5 folds, reporting mean and std, which is
    already the format the earlier 3-seed runs used (`--seeds 42,7,2026`).
-3. **A frozen report rule** — adopt a change only when the nested-CV mean exceeds the incumbent
+3. **A frozen report rule** â€” adopt a change only when the nested-CV mean exceeds the incumbent
    by more than the fold std and Brier/log loss do not regress.
 
 This is a flag, not a rewrite: `run_matrix.py` and `report.py` still produce plain CV rankings,
@@ -112,6 +114,7 @@ and the holdout stays single-use (already scored at 0.8854). Treat any plain-CV 
 
 ## Interpreting results
 
-`rank` orders complete (`OK`) variants by mean fold ROC-AUC, descending. PR-AUC is the second ranking signal when AUCs are close; F1 at threshold 0.5, Brier score and log loss expose probability quality. `roc_auc_std` shows fold instability — a variant with slightly lower AUC but much lower std is often the safer pick. `folds_ok`, `folds_failed`, `folds_skipped` and `failures.csv` must be checked before trusting a ranking: a variant with incomplete folds is labelled `INCOMPLETE` and placed below complete ones, never silently averaged away.
+`rank` orders complete (`OK`) variants by mean fold ROC-AUC, descending. PR-AUC is the second ranking signal when AUCs are close; F1 at threshold 0.5, Brier score and log loss expose probability quality. `roc_auc_std` shows fold instability â€” a variant with slightly lower AUC but much lower std is often the safer pick. `folds_ok`, `folds_failed`, `folds_skipped` and `failures.csv` must be checked before trusting a ranking: a variant with incomplete folds is labelled `INCOMPLETE` and placed below complete ones, never silently averaged away.
 
-This project is deliberately brute-force: prefer breadth of variants and repeatable trials over tuning one champion. The final holdout audit is the only place the 20% holdout is scored, and it is single-use by convention — record its result and do not iterate on it.
+This project is deliberately brute-force: prefer breadth of variants and repeatable trials over tuning one champion. The final holdout audit is the only place the 20% holdout is scored, and it is single-use by convention â€” record its result and do not iterate on it.
+
