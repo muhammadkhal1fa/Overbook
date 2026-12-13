@@ -51,6 +51,26 @@ cd classification
 python -m pytest -q
 ```
 
+### Preprocessing layers
+
+Model preparation is split into two explicit layers:
+
+- **Row-local, stateless** - `prepare_xy` strips whitespace and maps `"NULL"` and
+  empty strings to a single `"Unknown"` category. Because it depends only on the
+  row itself, it can run once before cross-validation without leaking across folds.
+- **Per fold, stateful** - imputation, scaling, one-hot vocabulary, and
+  rare-category grouping are fit on the nine training folds only.
+
+The splitter reuses the same missing-token definition, so `split_v2` is unchanged.
+See `classification/docs/decisions/0005-categorical-normalization.md`.
+
+Audit the invariants and fail on drift:
+
+```powershell
+cd classification
+python -m src.data.audit --check
+```
+
 ## Data
 
 `H2.csv` is not committed to Git.

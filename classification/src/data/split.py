@@ -11,6 +11,8 @@ import pandas as pd
 import yaml
 from sklearn.model_selection import StratifiedGroupKFold
 
+from src.preprocessing.normalize import missing_token_replacements
+
 TARGET_COLUMN = "IsCanceled"
 MISSING_SENTINEL = "__MISSING__"
 SPLIT_ORDER = ("train", "validation", "test")
@@ -43,7 +45,9 @@ def build_group_key(df: pd.DataFrame, config: dict[str, Any]) -> pd.Series:
     for column in feature_frame.columns:
         if _is_text_column(feature_frame[column]):
             feature_frame[column] = feature_frame[column].astype("string").str.strip()
-            feature_frame[column] = feature_frame[column].replace({"NULL": pd.NA})
+            feature_frame[column] = feature_frame[column].replace(
+                missing_token_replacements()
+            )
 
     feature_frame = feature_frame.astype("string").fillna(MISSING_SENTINEL)
     return feature_frame.agg("|".join, axis=1)

@@ -11,6 +11,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from src.data.split import REPO_ROOT, load_dataframe
+from src.preprocessing.normalize import normalize_categoricals
 
 
 def feature_columns(config: dict[str, Any]) -> list[str]:
@@ -69,6 +70,11 @@ def prepare_xy(
         raise ValueError(f"Missing target column: {target}")
 
     X = df[features].copy()
+    # Row-local, stateless cleaning: strip whitespace and map sentinel
+    # strings ("NULL", "") to a single missing category. Because this is
+    # stateless it is safe to apply once, before cross-validation, and it
+    # keeps model inputs consistent with the group key used for splitting.
+    X = normalize_categoricals(X, config["features"]["categorical"])
     y = df[target].astype(int).to_numpy()
     return X, y
 
