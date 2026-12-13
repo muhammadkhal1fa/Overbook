@@ -57,6 +57,29 @@ colab/modern_benchmark.ipynb  one pasteable notebook that does setup, data uploa
 | ensemble | 3 | voting + two stackings | combine decorrelated families |
 | modern | 6 | xRFM, GRANDE, RuleFit, EBM, additive HGB, AdaBoost | 2025-26 method coverage |
 
+## Presentation set
+
+All 47 variants stay registered so every past result remains reproducible, but the submitted
+report presents 14 variants in 6 families:
+
+| family | presented variants |
+|---|---|
+| linear | `logreg_l2_balanced`, `logreg_l1_balanced` |
+| bagging | `rf_250_balanced` |
+| boosting | `histgb_plain` (baseline), `histgb_optuna`, `lgbm_optuna`, `xgb_optuna`, `catboost_optuna` |
+| kernel | `svm_rbf_tuned` |
+| deep | `mlp_128_64` |
+| modern | `hgb_no_interactions`, `adaboost_d3`, `rulefit_300`, `xrfm_d` |
+
+Cut from the presentation, kept in the registry and the research notes:
+- **calibration** and **ensemble** as families - they are techniques applied on top of other
+  models, already covered in the techniques section (`calibrated_histgb_sigmoid`, `ensemble_stacking_next`).
+- duplicate configurations of the same method (`histgb_tuned`, `lgbm_tuned`, `xgb_tuned`,
+  `catboost_tuned`, extra RF/ET/MLP/SGD/logreg settings).
+
+This set still covers every requirement: 4 baseline/tuned pairs, PCA/LDA across families,
+a leakage audit, and a modern-methods showcase.
+
 ## Invariants
 
 - Prediction point: the instant the guest clicks Book Now. No post-booking field is ever a feature.

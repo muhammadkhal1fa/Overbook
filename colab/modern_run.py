@@ -20,7 +20,7 @@ from classification.models import VARIANTS, missing_dependencies
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Run every runnable modern-family variant.")
-    parser.add_argument("--data", default="train.csv", help="Development CSV (processed train split).")
+    parser.add_argument("--data", default="/content/train.csv", help="Development CSV (processed train split).")
     parser.add_argument("--out", default="modern_results", help="Results directory.")
     parser.add_argument("--folds", type=int, default=5)
     parser.add_argument("--seeds", default="42")
