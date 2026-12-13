@@ -50,12 +50,13 @@ from classification.data import (
     prepare_inference_frame,
     sha256_file,
 )
+from classification.models import VARIANT_NAMES, build_pipeline as build_registry_pipeline
 
 SEED = 42
 MODEL_NAME = "logistic_classifier"
 MODEL_DESCRIPTION = "scaled L2 logistic regression (binary classifier, balanced class weights)"
 DEFAULT_ARTIFACT_DIR = Path(__file__).resolve().parent / "artifacts"
-DEFAULT_ARTIFACT = DEFAULT_ARTIFACT_DIR / f"{MODEL_NAME}.joblib"
+DEFAULT_ARTIFACT = DEFAULT_ARTIFACT_DIR / "histgb_plain.joblib"
 
 
 def build_model(seed: int = SEED) -> LogisticRegression:
@@ -165,6 +166,8 @@ def train_classification(
     seed: int = SEED,
     save: bool = True,
     out_dir=None,
+    variant: str | None = None,
+    threshold_override: float | None = None,
 ) -> dict[str, Any]:
     src = Path(data_path)
     df = load_classification_frame(src)
@@ -182,18 +185,22 @@ def train_classification(
     y_val = y[split["val"]]
     y_test = y[split["test"]]
 
-    pipe = build_pipeline(seed=seed)
+    if variant:
+        pipe = build_registry_pipeline(variant, seed=seed)
+    else:
+        pipe = build_pipeline(seed=seed)
     pipe.fit(X_train, y_train)
 
     val_proba = pipe.predict_proba(X_val)[:, 1]
-    threshold, val_best_f1 = tune_threshold(y_val, val_proba)
+    tuned_threshold, val_best_f1 = tune_threshold(y_val, val_proba)
+    threshold = float(threshold_override) if threshold_override is not None else tuned_threshold
     test_proba = pipe.predict_proba(X_test)[:, 1]
 
     result: dict[str, Any] = {
         "task": "classification",
         "target": TARGET,
-        "model": MODEL_NAME,
-        "model_description": MODEL_DESCRIPTION,
+        "model": variant or MODEL_NAME,
+        "model_description": MODEL_DESCRIPTION if not variant else f"experiment variant {variant}",
         "seed": seed,
         "rows": int(len(df)),
         "n_features": int(len(FEATURES)),
@@ -224,12 +231,13 @@ def train_classification(
 def save_artifact(result: dict[str, Any], out_dir=None) -> Path:
     out = Path(out_dir) if out_dir is not None else DEFAULT_ARTIFACT_DIR
     out.mkdir(parents=True, exist_ok=True)
-    artifact_path = out / f"{MODEL_NAME}.joblib"
+    name = str(result["model"])
+    artifact_path = out / f"{name}.joblib"
 
     payload = {
         "task": "classification",
         "target": TARGET,
-        "model_name": MODEL_NAME,
+        "model_name": name,
         "model_description": MODEL_DESCRIPTION,
         "pipeline": result["pipeline"],
         "threshold": float(result["threshold"]),
@@ -250,7 +258,7 @@ def save_artifact(result: dict[str, Any], out_dir=None) -> Path:
         "target": TARGET,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "models": {
-            MODEL_NAME: {
+            name: {
                 "artifact": artifact_path.name,
                 "sha256": digest,
                 "algorithm": "LogisticRegression (binary classifier)",
@@ -311,6 +319,8 @@ def cmd_train(args):
         seed=args.seed,
         save=not args.no_save,
         out_dir=args.out_dir,
+        variant=args.variant,
+        threshold_override=args.threshold,
     )
     summary = {
         "task": result["task"],
@@ -347,6 +357,8 @@ def main(argv=None):
     p.add_argument("--sample", type=int, default=None)
     p.add_argument("--seed", type=int, default=SEED)
     p.add_argument("--out-dir", default=str(DEFAULT_ARTIFACT_DIR))
+    p.add_argument("--variant", choices=list(VARIANT_NAMES), default=None, help="Experiment variant to serve instead of the logistic baseline.")
+    p.add_argument("--threshold", type=float, default=None, help="Override the validation-tuned decision threshold.")
     p.add_argument("--no-save", action="store_true")
     p.set_defaults(func=cmd_train)
 

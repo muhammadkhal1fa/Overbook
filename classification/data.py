@@ -587,6 +587,8 @@ def parse_date_columns(frame):
     for column in result.columns:
         lowered = str(column).lower()
         if any(hint in lowered for hint in DATE_HINTS) and not lowered.endswith("_id"):
+            if pd.api.types.is_numeric_dtype(result[column]):
+                continue
             converted = pd.to_datetime(result[column], errors="coerce")
             if converted.notna().any():
                 result[column] = converted

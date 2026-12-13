@@ -1,13 +1,13 @@
 {
   "task": "classification",
   "target": "IsCanceled",
-  "generated_at": "2026-12-10T14:02:15.045263+00:00",
+  "generated_at": "2026-12-13T02:22:55.404318+00:00",
   "models": {
-    "logistic_classifier": {
-      "artifact": "logistic_classifier.joblib",
-      "sha256": "f6113dd984eb8c8e1a3413a4bc84c4a1675d3a19c701f8946aa604c5035b7bf4",
+    "histgb_plain": {
+      "artifact": "histgb_plain.joblib",
+      "sha256": "433b9a3feae5e1319a00df8a8fa9a350dd86897617dde0787668d996635d36af",
       "algorithm": "LogisticRegression (binary classifier)",
-      "threshold": 0.44,
+      "threshold": 0.35,
       "features": 34,
       "rows": 79330,
       "split_sizes": {
@@ -16,13 +16,13 @@
         "test": 16026
       },
       "sklearn_version": "1.7.2",
-      "validation_f1_tuned": 0.79644921552436,
-      "test_accuracy": 0.7992636964931985,
-      "test_precision": 0.7247793618465717,
-      "test_recall": 0.8177083333333334,
-      "test_f1": 0.7684445404160368,
-      "test_roc_auc": 0.891810717891073,
-      "test_pr_auc": 0.8697352768038634,
+      "validation_f1_tuned": 0.8311148086522463,
+      "test_accuracy": 0.8438162985149132,
+      "test_precision": 0.7773184511506132,
+      "test_recall": 0.8641237745098039,
+      "test_f1": 0.8184258251722887,
+      "test_roc_auc": 0.9344352261724862,
+      "test_pr_auc": 0.9191055174171772,
       "data_sha256": "6796f5b9b2b9e7281662b29730fc2880f8e614107d0d14d09be2ede1a6e605a4"
     }
   }

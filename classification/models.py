@@ -406,6 +406,52 @@ def _catboost_optuna(seed: int) -> Any:
     )
 
 
+def _xrfm_d(seed: int) -> Any:
+    XRFM_D_Classifier = getattr(importlib.import_module("pytabkit"), "XRFM_D_Classifier")
+    return XRFM_D_Classifier(device="cpu", random_state=seed, n_cv=1, n_refit=0)
+
+
+def _grande_torch(seed: int) -> Any:
+    GRANDEClassifier = getattr(importlib.import_module("GRANDE"), "GRANDEClassifier")
+    return GRANDEClassifier(random_state=seed)
+
+
+def _rulefit_300(seed: int) -> Any:
+    RuleFitClassifier = getattr(importlib.import_module("imodels"), "RuleFitClassifier")
+    return RuleFitClassifier(n_estimators=200, tree_size=4, max_rules=300, cv=True, random_state=seed)
+
+
+def _ebm_modern(seed: int) -> Any:
+    ExplainableBoostingClassifier = getattr(
+        importlib.import_module("interpret.glassbox"), "ExplainableBoostingClassifier"
+    )
+    return ExplainableBoostingClassifier(random_state=seed, interactions=10)
+
+
+def _hgb_no_interactions(seed: int) -> HistGradientBoostingClassifier:
+    return HistGradientBoostingClassifier(
+        max_iter=200,
+        learning_rate=0.06,
+        max_leaf_nodes=31,
+        early_stopping=True,
+        validation_fraction=0.1,
+        interaction_cst="no_interactions",
+        random_state=seed,
+    )
+
+
+def _adaboost_d3(seed: int) -> Any:
+    from sklearn.ensemble import AdaBoostClassifier
+    from sklearn.tree import DecisionTreeClassifier
+
+    return AdaBoostClassifier(
+        estimator=DecisionTreeClassifier(max_depth=3),
+        n_estimators=300,
+        learning_rate=0.5,
+        random_state=seed,
+    )
+
+
 def _xgb(seed: int) -> Any:
     XGBClassifier = getattr(importlib.import_module("xgboost"), "XGBClassifier")
     return XGBClassifier(
@@ -698,6 +744,12 @@ VARIANTS: tuple[Variant, ...] = (
     Variant("lgbm_optuna", "boosting", "ordinal", "TPE-searched LightGBM, 15 Optuna trials", _lgbm_optuna, ("lightgbm",)),
     Variant("xgb_optuna", "boosting", "ohe_unscaled", "TPE-searched XGBoost, 8 Optuna trials", _xgb_optuna, ("xgboost",)),
     Variant("catboost_optuna", "boosting", "ohe_unscaled", "TPE-searched CatBoost, 4 Optuna trials", _catboost_optuna, ("catboost",)),
+    Variant("xrfm_d", "modern", "ordinal", "xRFM feature-learning kernel machine, pytabkit defaults, CPU", _xrfm_d, ("pytabkit",)),
+    Variant("grande_torch", "modern", "ordinal", "GRANDE gradient-based axis-aligned tree ensemble (PyTorch)", _grande_torch, ("GRANDE",)),
+    Variant("rulefit_300", "modern", "ohe_unscaled", "RuleFit L1 logistic over 200 trees of rules, 300-term budget", _rulefit_300, ("imodels",)),
+    Variant("ebm_modern", "modern", "ohe_unscaled", "Explainable Boosting Machine with pairwise interactions", _ebm_modern, ("interpret",)),
+    Variant("hgb_no_interactions", "modern", "ordinal", "histogram GBDT restricted to additive effects (interaction_cst)", _hgb_no_interactions),
+    Variant("adaboost_d3", "modern", "ordinal", "AdaBoost with depth-3 trees, 300 rounds", _adaboost_d3),
 )
 
 VARIANT_NAMES = tuple(v.name for v in VARIANTS)

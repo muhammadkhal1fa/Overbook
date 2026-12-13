@@ -33,6 +33,19 @@ python classification/serve.py train --data H2.csv
 python classification/serve.py predict --input bookings.csv
 ```
 
+## Optional model families
+
+`modern` variants import their package lazily and are logged as `skipped` (with the missing
+package named) when it is absent:
+
+| variant | install |
+|---|---|
+| `xrfm_d` | `pip install pytabkit` |
+| `grande_torch` | `pip install "git+https://github.com/s-marton/GRANDE.git"` |
+| `rulefit_300` | `pip install imodels` |
+| `ebm_modern` | `pip install interpret` |
+| `hgb_no_interactions`, `adaboost_d3` | none (scikit-learn only) |
+
 ## Rules
 
 - Prediction point: the instant the guest clicks Book Now. `ReservationStatus`,
