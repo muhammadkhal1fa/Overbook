@@ -130,5 +130,6 @@ Reason: the CatBoost+LightGBM probability blend is the current best test ROC-AUC
 ## Commit and date
 
 - Date: 2026-12-11
-- Commit at run time: `fe70b60-dirty`
+- Commit at run time: `fe70b60-dirty` (ensemble script and metadata uncommitted)
+- Shipped in commit: `a4edac9` (`exp(classification): add exp-0005 catboost+lightgbm ensemble`)
 - Owner: Ali-Abdelgawad
