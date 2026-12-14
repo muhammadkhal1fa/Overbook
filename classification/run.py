@@ -54,6 +54,8 @@ from classification.models import (
     TARGET,
     TUNED_PARAMS,
     build_pipeline,
+    gpu_available,
+    lgbm_device,
     missing_dependencies,
     select_variants,
     variant_by_name,
@@ -370,6 +372,7 @@ def cmd_matrix(args) -> int:
             "representations": representations,
             "variants": sorted({variant.name for variant in variants} | set(manifest.get("variants", []))),
             "max_trials": args.max_trials,
+            "device": {"gpu_available": gpu_available(), "lgbm_device": lgbm_device()},
             "versions": {
                 "python": platform.python_version(),
                 "sklearn": sklearn.__version__,

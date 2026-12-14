@@ -3,9 +3,12 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import os
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Callable
 
+import numpy as np
 from sklearn.decomposition import PCA
 from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 from sklearn.ensemble import RandomForestClassifier
@@ -17,6 +20,34 @@ from classification.features import build_preprocessor
 from classification.schema import TARGET
 
 REPRESENTATIONS = ("raw", "pca", "lda")
+
+
+def gpu_available() -> bool:
+    if os.environ.get("OVERBOOK_DEVICE", "auto").lower() == "cpu":
+        return False
+    if importlib.util.find_spec("torch") is None:
+        return False
+    import torch
+
+    return bool(torch.cuda.is_available())
+
+
+@lru_cache(maxsize=1)
+def lgbm_gpu_supported() -> bool:
+    if not gpu_available():
+        return False
+    try:
+        rng = np.random.default_rng(0)
+        X = rng.random((64, 3))
+        y = rng.integers(0, 2, 64)
+        _lightgbm()(n_estimators=1, num_leaves=2, min_child_samples=1, device="gpu", verbosity=-1).fit(X, y)
+        return True
+    except Exception:
+        return False
+
+
+def lgbm_device() -> str:
+    return "gpu" if lgbm_gpu_supported() else "cpu"
 
 TUNED_PARAMS = {
     "logreg": {
@@ -116,6 +147,7 @@ def _lgbm_baseline(seed: int) -> Any:
         min_child_samples=30,
         cat_smooth=10.0,
         min_data_per_group=100,
+        device=lgbm_device(),
         verbosity=-1,
         n_jobs=4,
         random_state=seed,
@@ -126,6 +158,7 @@ def _lgbm_tuned(seed: int) -> Any:
     params = dict(TUNED_PARAMS["lgbm"])
     return _lightgbm()(
         **params,
+        device=lgbm_device(),
         verbosity=-1,
         n_jobs=4,
         random_state=seed,
