@@ -1,3 +1,6 @@
+> [!NOTE]
+> **Historical Phase-1 Report (Deduplicated 52,580-row / 41-Variant Era):** Preserved for audit trail. The current canonical pipeline keeps all valid room rows with coarse grouping, 4 families / 8 variants, and triple-view evaluation — see `docs/METHODS-AND-CHOICES.md` and `docs/ARCHITECTURE.md`.
+
 # Overbook - Classification Report
 
 City Hotel (H2) booking-cancellation classification - CSE382 Task B.

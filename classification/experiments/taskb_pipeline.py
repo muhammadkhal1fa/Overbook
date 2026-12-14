@@ -227,7 +227,7 @@ def step_serve() -> None:
     log(f"serve: training artifact for {best} (threshold {threshold})")
     serve_module.main([
         "train", "--data", str(TRAIN_PATH), "--variant", best,
-        "--out-dir", str(ARTIFACTS),
+        "--out-dir", str(ARTIFACTS), "--threshold", str(threshold),
     ])
     mark("serve", {"champion": best, "threshold": threshold})
 

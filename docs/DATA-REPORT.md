@@ -1,3 +1,6 @@
+> [!NOTE]
+> **Historical Phase-1 Report (Deduplicated 52,580-row Era):** The scores and 52,580-row split below come from the earlier deduplicated phase-1 exploration. The current canonical pipeline keeps all valid room rows (~79.1k after dropping ~0.23% impossible PMS glitches) with coarse reservation grouping, triple-view metrics, and 4 canonical model families — see `docs/METHODS-AND-CHOICES.md` and `docs/ARCHITECTURE.md`.
+
 # Overbook - Data Report ("Discoveries")
 
 City Hotel (H2) booking data · target `IsCanceled` · compiled 2026-12-13 from this project's own outputs.

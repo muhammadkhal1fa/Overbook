@@ -1,89 +1,78 @@
-# Overbook architecture
+# Overbook Classification Architecture
 
-One repo, five layers, five core scripts plus Colab helpers.
+Canonical architecture for `Adham-Classification` (City Hotel `H2.csv`, CSE382 Task B).
+
+> **Historical note:** Earlier phase-1 exploration benchmarked 41–47 model variants on a deduplicated 52,580-row split (preserved in `docs/PROJECT-REPORT.md`, `docs/DATA-REPORT.md`, and `docs/classification-report.md`). The current canonical codebase consolidates into the clean 4-family keep-all pipeline documented below.
 
 ```text
-H2.csv  (pointer only, never in the repo)
+H2.csv  (pointer only, never committed to git)
+   |
+   v
+[0] SCHEMA        classification/schema.py
+    24 PREBOOKING_COLUMNS (15 numeric incl. IsCompany + 9 categorical incl. Agent),
+    9-column BANNED leakage firewall, fine_group_key, coarse_group_key
    |
    v
 [1] DATA          classification/data.py
     prepare | inspect | leakage | clean | split | pipeline-spec
-    -> data/processed/{clean,train,holdout}.csv + holdout.lock.json (SHA-256)
-    -> data/processed_nodedup/  (same chain, --keep-duplicates)
-    feature contract: 34 FEATURES + IsCanceled, leakage firewall BANNED
+    -> normalise (strip first, 8 NA markers, IsCompany, clean_agent_id)
+    -> drop_impossible_glitches (TotalGuests==0, Babies>4, ADR>1000, ADR<0; keeps all valid room rows)
+    -> 80/20 coarse-grouped StratifiedGroupKFold -> data/processed/{clean,train,holdout}.csv + holdout.lock.json (SHA-256)
    |
    v
-[2] MODELS        classification/models.py
-    47 variants / 8 families, preprocessing branches (ordinal, ohe_*, target_enc),
-    representation axis raw | pca | lda, build_pipeline(name, seed, representation)
+[2] FEATURES      classification/features.py
+    BookingFeatureEngineer (24 raw -> 50 engineered, or 24 raw-only for ablation)
+    4 preprocessing branches (all fitted strictly inside training folds):
+      - native_cat          (LightGBM: median+indicator, RareCategoryGrouper -> pandas category)
+      - tree_target_enc     (RandomForest: median+indicator, CoarseGroupTargetEncoder + FrequencyEncoder + OHE)
+      - linear_neural       (LogReg, MLP: SignedLog1p+RobustScaler, StandardScaler, CoarseGroupTargetEncoder + Freq + OHE)
+      - linear_unsupervised (PCA, LDA: ZERO target encoding; SignedLog1p+RobustScaler, StandardScaler, RareCategoryGrouper+OHE)
    |
    v
-[3] EXPERIMENTS   classification/run.py
-    matrix  -> trials.jsonl + predictions/*.npz (+ optional models/*.joblib)
-    tune    -> Optuna TPE studies (*_optuna_search.json)
-    sweep   -> threshold business tables
-    audit   -> final_audit.json   (single use, verifies the holdout lock)
+[3] MODELS        classification/models.py
+    4 families / 8 registered variants (baseline + Optuna-tuned per family),
+    representation axis raw | pca | lda, feature_set engineered | raw,
+    build_pipeline(name, seed, representation, feature_set)
    |
    v
-[4] EVIDENCE      classification/report.py
-    leaderboard -> leaderboard.md/.csv, failures.csv
-    compare     -> merged dev/holdout leaderboards + plots
-    dimreduce   -> PCA/LDA study per family
+[4] EXPERIMENTS   classification/run.py
+    matrix           -> trials.jsonl + predictions/*.npz (triple-view + coarse-block bootstrap)
+    tune             -> Optuna TPE studies (*_optuna.json)
+    feature-ablation -> Raw-24 vs Engineered 5-fold coarse-grouped ablation
+    dimreduce        -> strictly unsupervised per-fold PCA(95%) / LDA(1) study across 4 families
+    dedup-ablation   -> keep-all grouped vs dedup-train grouped vs keep-all random
+    temporal-check   -> forward-in-time drift sanity check (< 2017-01-01 vs >= 2017-01-01)
+    sweep            -> calibration (Brier, log loss, 10-bin ECE) + threshold/cost table (FN:FP 1:2, 1:3)
+    audit            -> final_audit.json + curves + permutation importance (single use, SHA-256 lock)
    |
    v
-[5] SERVING       classification/serve.py
-    train   -> classification/artifacts/<variant>.joblib + manifest.json
-    predict -> cancel_probability for raw H2 rows or engineered features
+[5] EVIDENCE      classification/report.py
+    leaderboard | compare | dimreduce | write-report
+   |
+   v
+[6] SERVING       classification/serve.py
+    train   -> classification/artifacts/<variant>.joblib + manifest.json (with SHA-256 & threshold)
+    predict -> cancel_probability for 24 pre-booking fields (JSON or CSV; rejects banned columns)
 ```
 
-Colab helpers (`colab/`):
+Orchestration & Colab helpers:
+- `classification/experiments/taskb_pipeline.py` — resumable end-to-end runner (`tune -> patch -> matrix -> dimreduce -> dedup-ablation -> temporal-check -> sweep -> serve -> audit -> report`).
+- `colab/taskb_full_pipeline.ipynb` & `colab/AGENT-PROMPT.md` — single merged Colab runner.
 
-```text
-colab/modern_setup.py   install + verify optional modern-family packages
-colab/modern_run.py     run every runnable modern variant, then the leaderboard
-colab/modern_benchmark.ipynb  one pasteable notebook that does setup, data upload and run
-```
+## Registered Model Families (12 Canonical Variants)
 
-## Model families (47 variants)
-
-| family | n | what it is | role in the project |
-|---|---:|---|---|
-| linear | 7 | LogisticRegression (L2/L1, weighted, rare-OHE, robust) + SGD | interpretable floor |
-| bagging | 5 | RandomForest, ExtraTrees | variance reduction, strong non-boosting baseline |
-| boosting | 17 | HistGB, XGBoost, LightGBM, CatBoost (baseline + tuned + Optuna) | the winning family |
-| kernel | 2 | RBF-SVM baseline/tuned | nonlinear margin baseline (weak here) |
-| deep | 2 | MLP 64 / 128-64 | neural baseline |
-| calibration | 5 | sigmoid/isotonic wrappers | probability-quality technique |
-| ensemble | 3 | voting + two stackings | combine decorrelated families |
-| modern | 6 | xRFM, GRANDE, RuleFit, EBM, additive HGB, AdaBoost | 2025-26 method coverage |
-
-## Presentation set
-
-All 47 variants stay registered so every past result remains reproducible, but the submitted
-report presents 14 variants in 6 families:
-
-| family | presented variants |
-|---|---|
-| linear | `logreg_l2_balanced`, `logreg_l1_balanced` |
-| bagging | `rf_250_balanced` |
-| boosting | `histgb_plain` (baseline), `histgb_optuna`, `lgbm_optuna`, `xgb_optuna`, `catboost_optuna` |
-| kernel | `svm_rbf_tuned` |
-| deep | `mlp_128_64` |
-| modern | `hgb_no_interactions`, `adaboost_d3`, `rulefit_300`, `xrfm_d` |
-
-Cut from the presentation, kept in the registry and the research notes:
-- **calibration** and **ensemble** as families - they are techniques applied on top of other
-  models, already covered in the techniques section (`calibrated_histgb_sigmoid`, `ensemble_stacking_next`).
-- duplicate configurations of the same method (`histgb_tuned`, `lgbm_tuned`, `xgb_tuned`,
-  `catboost_tuned`, extra RF/ET/MLP/SGD/logreg settings).
-
-This set still covers every requirement: 4 baseline/tuned pairs, PCA/LDA across families,
-a leakage audit, and a modern-methods showcase.
+| family | variants | preprocessing | role |
+| --- | --- | --- | --- |
+| `linear` | `logreg_baseline`, `logreg_tuned` | `linear_neural` | interpretable linear baseline & tuned challenger |
+| `bagging` | `rf_baseline`, `rf_tuned` | `tree_target_enc` | variance-reducing non-boosting tree ensemble |
+| `boosting` | `lgbm_baseline`, `lgbm_tuned`, `catboost_baseline`, `catboost_tuned`, `xgboost_baseline`, `xgboost_tuned` | `native_cat` / `catboost_cat` | primary high-performing tabular family (per-fold native categorical splits + optional GPU + OOF ensemble via `run.py ensemble`) |
+| `neural` | `mlp_baseline`, `mlp_tuned` | `linear_neural` | deep/neural tabular paradigm |
 
 ## Invariants
 
-- Prediction point: the instant the guest clicks Book Now. No post-booking field is ever a feature.
-- Every data-dependent transform is fitted inside the sklearn pipeline on training folds only.
-- The holdout is read exactly once, by `run.py audit --confirm-final`, after the SHA-256 lock check.
-- `H2.csv` and generated data/results stay out of git; only code, docs and tracked summaries are committed.
-- Failed and skipped trials are always surfaced, never silently dropped.
+- **Prediction point:** the instant the guest clicks Book Now. No post-booking field is ever a feature.
+- **Zero leakage inside folds:** every stateful transform (`SimpleImputer`, scalers, `RareCategoryGrouper`, `FrequencyEncoder`, `CoarseGroupTargetEncoder`, `PCA`, `LDA`) fits strictly inside each training fold.
+- **Strictly unsupervised PCA:** PCA never consumes target-encoded features (`linear_unsupervised` only).
+- **Group-aware splits & target encoding:** outer split, CV folds, and internal target-encoding folds all respect `coarse_group_key`.
+- **Single-use holdout:** `holdout.csv` is read-only and SHA-256 locked, read once by `run.py audit --confirm-final`.
+- **No silent drops:** failed or skipped trials are always logged and surfaced in leaderboards.

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import itertools
 import json
 import platform
 import statistics
@@ -28,6 +29,7 @@ from sklearn.metrics import (
     brier_score_loss,
     f1_score,
     log_loss,
+    precision_recall_curve,
     precision_score,
     recall_score,
     roc_auc_score,
@@ -71,14 +73,24 @@ DEFAULT_SWEEP_OUT = RESULTS / "sweep"
 DEFAULT_HOLDOUT = ROOT / "data" / "processed" / "holdout.csv"
 DEFAULT_LOCK = ROOT / "data" / "processed" / "holdout.lock.json"
 
-TUNE_TRIALS = {"logreg": 25, "rf": 15, "lgbm": 35, "mlp": 15}
+TUNE_TRIALS = {
+    "logreg": 40,
+    "rf": 25,
+    "lgbm": 60,
+    "catboost": 30,
+    "xgboost": 50,
+    "mlp": 20,
+}
 TUNE_BASE_VARIANTS = {
     "logreg": "logreg_baseline",
     "rf": "rf_baseline",
     "lgbm": "lgbm_baseline",
+    "catboost": "catboost_baseline",
+    "xgboost": "xgboost_baseline",
     "mlp": "mlp_baseline",
 }
 DIMREDUCE_MODELS = ("logreg_baseline", "mlp_baseline", "rf_baseline", "lgbm_baseline")
+TREE_DENSE_CONTROL_MODELS = {"rf_baseline", "rf_tuned", "lgbm_baseline", "lgbm_tuned", "catboost_baseline", "catboost_tuned", "xgboost_baseline", "xgboost_tuned"}
 
 
 def load_dev(path: Path) -> pd.DataFrame:
@@ -142,35 +154,147 @@ def compute_all_views(y_true, proba, fine_keys, threshold: float = 0.5) -> dict[
     return views
 
 
-def block_bootstrap_ci(y_true, proba, fine_keys, coarse_keys, n_boot: int = 300, seed: int = 42) -> dict[str, Any]:
+def find_f1_threshold(y_true: np.ndarray, proba: np.ndarray) -> tuple[float, float]:
+    """Exact F1-optimal probability threshold from the precision-recall curve."""
+    y = np.asarray(y_true, dtype=int)
+    p = np.asarray(proba, dtype=float)
+    if len(np.unique(y)) < 2:
+        return 0.5, 0.0
+    precision, recall, thresholds = precision_recall_curve(y, p)
+    if len(thresholds) == 0:
+        return 0.5, 0.0
+    numerator = 2.0 * precision[:-1] * recall[:-1]
+    denominator = precision[:-1] + recall[:-1]
+    f1 = np.divide(numerator, denominator, out=np.zeros_like(numerator), where=denominator > 0)
+    best_idx = int(np.argmax(f1))
+    return float(thresholds[best_idx]), float(f1[best_idx])
+
+
+def _sorted_blocks(coarse_keys: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    order = np.argsort(coarse_keys, kind="stable")
+    sorted_keys = coarse_keys[order]
+    unique, _, lengths = np.unique(sorted_keys, return_index=True, return_counts=True)
+    return order, unique, lengths
+
+
+def _resample_block_indices(
+    order: np.ndarray,
+    n_blocks: int,
+    lengths: np.ndarray,
+    rng: np.random.Generator,
+) -> np.ndarray:
+    drawn = rng.integers(0, n_blocks, size=n_blocks)
+    counts = np.bincount(drawn, minlength=n_blocks)
+    multiplicity = np.repeat(counts, lengths)
+    return np.repeat(order, multiplicity)
+
+
+def block_bootstrap_ci(y_true, proba, fine_keys, coarse_keys, n_boot: int = 2000, seed: int = 42) -> dict[str, Any]:
+    """Fast vectorized coarse-block bootstrap 95% CIs (default 2,000 replicates)."""
     y = np.asarray(y_true, dtype=int)
     p = np.asarray(proba, dtype=float)
     weights = 1.0 / fine_block_sizes(fine_keys)
-    codes = pd.factorize(pd.Series(np.asarray(coarse_keys)))[0]
-    n_blocks = int(codes.max()) + 1
-    block_rows = [np.flatnonzero(codes == block) for block in range(n_blocks)]
+    order, unique_blocks, lengths = _sorted_blocks(np.asarray(coarse_keys))
+    n_blocks = int(len(unique_blocks))
     rng = np.random.default_rng(seed)
     row_aucs: list[float] = []
     block_aucs: list[float] = []
     for _ in range(n_boot):
-        drawn = rng.integers(0, n_blocks, n_blocks)
-        idx = np.concatenate([block_rows[block] for block in drawn])
+        idx = _resample_block_indices(order, n_blocks, lengths, rng)
         yy, pp = y[idx], p[idx]
-        if len(np.unique(yy)) < 2:
+        if yy.min() == yy.max():
             continue
         row_aucs.append(float(roc_auc_score(yy, pp)))
         block_aucs.append(float(roc_auc_score(yy, pp, sample_weight=weights[idx])))
 
     def ci(values: list[float]) -> dict[str, Any]:
-        arr = np.asarray(values)
+        arr = np.asarray(values, dtype=float)
         return {
             "mean": float(arr.mean()) if len(arr) else None,
+            "std": float(arr.std(ddof=1)) if len(arr) > 1 else None,
             "ci_low": float(np.percentile(arr, 2.5)) if len(arr) else None,
             "ci_high": float(np.percentile(arr, 97.5)) if len(arr) else None,
             "n_boot": int(len(arr)),
         }
 
-    return {"row_weighted_roc_auc": ci(row_aucs), "block_uniform_roc_auc": ci(block_aucs)}
+    return {
+        "n_blocks": n_blocks,
+        "n_rows": int(len(y)),
+        "row_weighted_roc_auc": ci(row_aucs),
+        "block_uniform_roc_auc": ci(block_aucs),
+    }
+
+
+def paired_block_bootstrap(
+    y_true,
+    prob_left,
+    prob_right,
+    fine_keys,
+    coarse_keys,
+    *,
+    n_boot: int = 2000,
+    seed: int = 42,
+    alpha: float = 0.05,
+) -> dict[str, Any]:
+    """Paired coarse-block bootstrap for ``left - right`` across row & block-uniform ROC-AUC.
+
+    Resamples whole coarse reservation blocks identically for both models, returning
+    the observed delta, 95% percentile CI, and one-sided ``p_direction``.
+    """
+    y = np.asarray(y_true, dtype=int)
+    p_left = np.asarray(prob_left, dtype=float)
+    p_right = np.asarray(prob_right, dtype=float)
+    weights = 1.0 / fine_block_sizes(fine_keys)
+    coarse = np.asarray(coarse_keys)
+    if not (len(y) == len(p_left) == len(p_right) == len(coarse)):
+        raise ValueError("All arrays must have the same length.")
+
+    obs_row = float(roc_auc_score(y, p_left) - roc_auc_score(y, p_right))
+    obs_block = float(
+        roc_auc_score(y, p_left, sample_weight=weights)
+        - roc_auc_score(y, p_right, sample_weight=weights)
+    )
+    order, unique_blocks, lengths = _sorted_blocks(coarse)
+    n_blocks = int(len(unique_blocks))
+    rng = np.random.default_rng(seed)
+
+    row_deltas: list[float] = []
+    block_deltas: list[float] = []
+    for _ in range(n_boot):
+        idx = _resample_block_indices(order, n_blocks, lengths, rng)
+        yy = y[idx]
+        if yy.min() == yy.max():
+            continue
+        pl, pr, ww = p_left[idx], p_right[idx], weights[idx]
+        row_deltas.append(float(roc_auc_score(yy, pl) - roc_auc_score(yy, pr)))
+        block_deltas.append(
+            float(roc_auc_score(yy, pl, sample_weight=ww) - roc_auc_score(yy, pr, sample_weight=ww))
+        )
+
+    def summarise(observed: float, values: list[float]) -> dict[str, Any]:
+        arr = np.asarray(values, dtype=float)
+        if arr.size == 0:
+            return {"observed": observed, "mean": None, "std": None, "ci_low": None, "ci_high": None, "p_direction": None, "n_boot": 0}
+        low, high = np.quantile(arr, [alpha / 2.0, 1.0 - alpha / 2.0])
+        p_dir = float(np.mean(arr <= 0.0)) if observed > 0 else float(np.mean(arr >= 0.0))
+        return {
+            "observed": observed,
+            "mean": float(arr.mean()),
+            "std": float(arr.std(ddof=1)) if arr.size > 1 else 0.0,
+            "ci_low": float(low),
+            "ci_high": float(high),
+            "p_direction": p_dir,
+            "n_boot": int(arr.size),
+        }
+
+    return {
+        "n_blocks": n_blocks,
+        "n_rows": int(len(y)),
+        "alpha": float(alpha),
+        "seed": int(seed),
+        "row_weighted_roc_auc": summarise(obs_row, row_deltas),
+        "block_uniform_roc_auc": summarise(obs_block, block_deltas),
+    }
 
 
 def expected_calibration_error(y_true: np.ndarray, proba: np.ndarray, bins: int = 10) -> float:
@@ -219,7 +343,7 @@ def run_fold(
         "variant": variant.name,
         "representation": representation,
         "family": variant.family,
-        "preprocessing": variant.preprocessing if representation == "raw" else "linear_neural",
+        "preprocessing": variant.preprocessing if representation == "raw" else "linear_unsupervised",
         "description": variant.description,
         "seed": seed,
         "fold": fold,
@@ -493,6 +617,28 @@ def suggest_params(family: str, trial: Any) -> dict[str, Any]:
             "model__min_data_per_group": trial.suggest_int("min_data_per_group", 50, 300),
             "model__cat_smooth": trial.suggest_float("cat_smooth", 5.0, 80.0),
         }
+    if family == "catboost":
+        return {
+            "model__iterations": trial.suggest_int("iterations", 400, 1200, step=100),
+            "model__learning_rate": trial.suggest_float("learning_rate", 0.02, 0.12, log=True),
+            "model__depth": trial.suggest_int("depth", 4, 8),
+            "model__l2_leaf_reg": trial.suggest_float("l2_leaf_reg", 1.0, 20.0, log=True),
+            "model__random_strength": trial.suggest_float("random_strength", 0.0, 2.0),
+            "model__bagging_temperature": trial.suggest_float("bagging_temperature", 0.0, 1.0),
+            "model__border_count": trial.suggest_categorical("border_count", [64, 128, 254]),
+        }
+    if family == "xgboost":
+        return {
+            "model__n_estimators": trial.suggest_int("n_estimators", 300, 1200, step=100),
+            "model__learning_rate": trial.suggest_float("learning_rate", 0.02, 0.15, log=True),
+            "model__max_depth": trial.suggest_int("max_depth", 3, 8),
+            "model__min_child_weight": trial.suggest_float("min_child_weight", 1.0, 30.0, log=True),
+            "model__subsample": trial.suggest_float("subsample", 0.6, 1.0),
+            "model__colsample_bytree": trial.suggest_float("colsample_bytree", 0.5, 1.0),
+            "model__reg_lambda": trial.suggest_float("reg_lambda", 1e-2, 10.0, log=True),
+            "model__reg_alpha": trial.suggest_float("reg_alpha", 1e-3, 5.0, log=True),
+            "model__gamma": trial.suggest_float("gamma", 0.0, 3.0),
+        }
     if family == "mlp":
         layers = trial.suggest_categorical(
             "hidden_layer_sizes", ["(64,)", "(128,)", "(128, 64)", "(256, 128)", "(128, 64, 32)"]
@@ -515,45 +661,78 @@ def cmd_tune(args) -> int:
         print(f"BLOCKED: development CSV not found: {data_path}")
         return 1
     frame = load_dev(data_path)
+    data_hash = sha256_file(data_path)
     X = frame[PREBOOKING_COLUMNS].copy()
     y = frame[TARGET].to_numpy(dtype=int)
     groups = coarse_group_key(frame)
+    fine_keys = fine_group_key(frame)
+    fine_weights = 1.0 / fine_block_sizes(fine_keys)
     splitter = StratifiedGroupKFold(n_splits=args.folds, shuffle=True, random_state=args.seed)
     fold_indices = list(splitter.split(X, y, groups))
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     optuna.logging.set_verbosity(optuna.logging.WARNING)
-    families = args.family or list(TUNE_BASE_VARIANTS)
+    families = args.family or ["logreg", "rf", "lgbm", "mlp"]
+    objective_metric = getattr(args, "metric", "row_auc")
 
     for family in families:
+        variant = variant_by_name(TUNE_BASE_VARIANTS[family])
+        missing = missing_dependencies(variant)
+        if missing:
+            print(f"SKIP tune/{family}: missing package(s): {', '.join(missing)}")
+            continue
         base = build_pipeline(TUNE_BASE_VARIANTS[family], seed=args.seed)
         n_trials = args.trials if args.trials is not None else TUNE_TRIALS[family]
 
         def objective(trial, base=base, family=family):
-            estimator = clone(base).set_params(**suggest_params(family, trial))
-            scores = cross_val_score(estimator, X, y, cv=fold_indices, scoring="roc_auc", n_jobs=1)
-            return float(np.mean(scores))
+            params = suggest_params(family, trial)
+            fold_scores: list[float] = []
+            for step, (train_idx, val_idx) in enumerate(fold_indices, start=1):
+                estimator = clone(base).set_params(**params)
+                estimator.fit(X.iloc[train_idx], y[train_idx])
+                proba = estimator.predict_proba(X.iloc[val_idx])[:, 1]
+                row_auc = float(roc_auc_score(y[val_idx], proba))
+                if objective_metric == "block_auc":
+                    score = float(roc_auc_score(y[val_idx], proba, sample_weight=fine_weights[val_idx]))
+                elif objective_metric == "balanced_auc":
+                    blk = float(roc_auc_score(y[val_idx], proba, sample_weight=fine_weights[val_idx]))
+                    score = 0.5 * (row_auc + blk)
+                else:
+                    score = row_auc
+                fold_scores.append(score)
+                trial.report(float(np.mean(fold_scores)), step)
+                if trial.should_prune():
+                    raise optuna.TrialPruned()
+            return float(np.mean(fold_scores))
 
         started = time.perf_counter()
         json_path = out / f"{family}_optuna.json"
+        csv_path = out / f"{family}_trials.csv"
+        storage_path = out / f"{family}_study.db"
+        if getattr(args, "fresh", False) and storage_path.exists():
+            storage_path.unlink()
 
         def persist(study, trial=None):
             completed = [t for t in study.trials if t.value is not None]
             if not completed:
                 return
             ranked = sorted(completed, key=lambda t: -t.value)
+            pruned_count = sum(t.state == optuna.trial.TrialState.PRUNED for t in study.trials)
             payload = {
                 "engine": "optuna",
-                "sampler": "TPESampler",
+                "sampler": "TPESampler(multivariate=True)",
+                "pruner": "MedianPruner(n_startup_trials=5, n_warmup_steps=3)",
                 "family": family,
                 "base_variant": TUNE_BASE_VARIANTS[family],
-                "scoring": "roc_auc",
-                "cv": "StratifiedGroupKFold",
+                "scoring": objective_metric,
+                "cv": "StratifiedGroupKFold(coarse_group_key)",
+                "data_sha256": data_hash,
                 "folds": args.folds,
                 "seed": args.seed,
                 "n_trials_requested": n_trials,
                 "n_trials_completed": len(completed),
+                "n_trials_pruned": int(pruned_count),
                 "rows": int(len(frame)),
                 "elapsed_s": round(time.perf_counter() - started, 2),
                 "best_value": float(ranked[0].value),
@@ -570,18 +749,31 @@ def cmd_tune(args) -> int:
             }
             json_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
-        study = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=args.seed))
+        # Fingerprint study_name with data_sha256 + folds + seed + metric so stale studies never mix
+        study_name = f"{family}_{objective_metric}_{data_hash[:8]}_f{args.folds}_s{args.seed}"
+        sampler = optuna.samplers.TPESampler(seed=args.seed, multivariate=True, n_startup_trials=8)
+        pruner = optuna.pruners.MedianPruner(n_startup_trials=5, n_warmup_steps=3)
+        study = optuna.create_study(
+            study_name=study_name,
+            direction="maximize",
+            sampler=sampler,
+            pruner=pruner,
+            storage=f"sqlite:///{storage_path.as_posix()}",
+            load_if_exists=True,
+        )
         study.optimize(objective, n_trials=n_trials, callbacks=[persist], catch=(Exception,))
         persist(study)
+        study.trials_dataframe(attrs=("number", "state", "value", "duration", "params")).to_csv(csv_path, index=False)
 
         completed = [trial for trial in study.trials if trial.value is not None]
         if not completed:
             print(f"BLOCKED: no completed trials for {family}")
             return 1
         ranked = sorted(completed, key=lambda trial: -trial.value)
-        print(f"== {family} (base {TUNE_BASE_VARIANTS[family]}) ==")
-        print(f"rows={len(frame)} folds={args.folds} trials={len(completed)} elapsed={time.perf_counter() - started:.1f}s")
-        print(f"best_cv_roc_auc={ranked[0].value:.4f} params={ranked[0].params}")
+        pruned_count = sum(t.state == optuna.trial.TrialState.PRUNED for t in study.trials)
+        print(f"== {family} (base {TUNE_BASE_VARIANTS[family]}, {objective_metric}) ==")
+        print(f"rows={len(frame)} folds={args.folds} completed={len(completed)} pruned={pruned_count} elapsed={time.perf_counter() - started:.1f}s")
+        print(f"best_cv_{objective_metric}={ranked[0].value:.4f} params={ranked[0].params}")
         print(f"json -> {json_path}")
     return 0
 
@@ -591,11 +783,10 @@ def base_feature_name(name: str) -> str:
         return name[len("missingindicator_"):]
     if name.endswith("_freq"):
         return name[:-5]
-    for column in sorted(LOW_CARD_CAT_COLS, key=len, reverse=True):
+    if name.endswith("_te"):
+        return name[:-3]
+    for column in sorted(ENGINEERED_CAT_COLS, key=len, reverse=True):
         if name == column or name.startswith(column + "_"):
-            return column
-    for column in sorted(HIGH_CARD_CAT_COLS, key=len, reverse=True):
-        if name == column:
             return column
     for column in sorted(ENGINEERED_NUMERIC_COLS, key=len, reverse=True):
         if name == column:
@@ -623,8 +814,9 @@ def cmd_dimreduce(args) -> int:
 
     curves = []
     for train_idx, _ in fold_indices:
-        pre = build_preprocessor("linear_neural")
-        Xt = pre.fit_transform(X.iloc[train_idx], y[train_idx])
+        pre = build_preprocessor("linear_unsupervised")
+        # Strictly unsupervised fit: never pass y to PCA preprocessing
+        Xt = pre.fit_transform(X.iloc[train_idx])
         Xt = np.asarray(Xt, dtype=float)
         pca = PCA(n_components=min(Xt.shape[0], Xt.shape[1]), random_state=args.seed)
         pca.fit(Xt)
@@ -652,8 +844,14 @@ def cmd_dimreduce(args) -> int:
     plt.close(fig)
 
     comparison = []
-    for representation in ("raw", "pca", "lda"):
-        for model_name in args.models or DIMREDUCE_MODELS:
+    for model_name in args.models or DIMREDUCE_MODELS:
+        variant = variant_by_name(model_name)
+        if missing_dependencies(variant):
+            print(f"SKIP dimreduce/{model_name}: missing {', '.join(missing_dependencies(variant))}")
+            continue
+        # Include dense_control (unsupervised OHE, no PCA) for tree models to isolate encoding vs rotation
+        reps = ("raw", "dense_control", "pca", "lda") if model_name in TREE_DENSE_CONTROL_MODELS else ("raw", "pca", "lda")
+        for representation in reps:
             rows, blocks, singles, prs, walls = [], [], [], [], []
             n_features = None
             for train_idx, val_idx in fold_indices:
@@ -682,7 +880,7 @@ def cmd_dimreduce(args) -> int:
                 }
             )
             print(
-                f"{representation:4} {model_name:18} row={np.mean(rows):.4f} "
+                f"{representation:13} {model_name:18} row={np.mean(rows):.4f} "
                 f"block={np.nanmean(blocks):.4f} singleton={np.nanmean(singles):.4f} pr={np.mean(prs):.4f}"
             )
     pd.DataFrame(comparison).to_csv(out / "dimreduce_comparison.csv", index=False)
@@ -690,7 +888,7 @@ def cmd_dimreduce(args) -> int:
     lda_sums: dict[str, float] = {}
     for train_idx, _ in fold_indices:
         pipeline = Pipeline(
-            [("preprocess", build_preprocessor("linear_neural")), ("lda", LinearDiscriminantAnalysis())]
+            [("preprocess", build_preprocessor("linear_unsupervised")), ("lda", LinearDiscriminantAnalysis())]
         )
         pipeline.fit(X.iloc[train_idx], y[train_idx])
         names = pipeline.named_steps["preprocess"].get_feature_names_out()
@@ -706,12 +904,13 @@ def cmd_dimreduce(args) -> int:
             writer.writerow([base, f"{weight:.8f}", rank])
 
     pca_pipeline = Pipeline(
-        [("preprocess", build_preprocessor("linear_neural")), ("pca", PCA(n_components=0.95, random_state=args.seed))]
+        [("preprocess", build_preprocessor("linear_unsupervised")), ("pca", PCA(n_components=0.95, random_state=args.seed))]
     )
-    pca_pipeline.fit(X, y)
+    # Strictly unsupervised PCA fit (no y)
+    pca_pipeline.fit(X)
     joblib.dump(pca_pipeline, out / "pca_pipeline.joblib", compress=3)
     lda_pipeline = Pipeline(
-        [("preprocess", build_preprocessor("linear_neural")), ("lda", LinearDiscriminantAnalysis())]
+        [("preprocess", build_preprocessor("linear_unsupervised")), ("lda", LinearDiscriminantAnalysis())]
     )
     lda_pipeline.fit(X, y)
     joblib.dump(lda_pipeline, out / "lda_pipeline.joblib", compress=3)
@@ -813,6 +1012,85 @@ def cmd_dedup_ablation(args) -> int:
             f"singleton={singleton['mean']:.4f} brier={result['row_weighted_brier']['mean']:.4f}"
         )
     print(f"json -> {out / 'dedup_ablation.json'}")
+    return 0
+
+
+def cmd_feature_ablation(args) -> int:
+    """Dev-only 5-fold coarse-grouped ablation: Raw 24 pre-booking vs +Engineered features."""
+    data_path = Path(args.data)
+    if not data_path.exists():
+        print(f"BLOCKED: development CSV not found: {data_path}")
+        return 1
+    frame = load_dev(data_path)
+    X = frame[PREBOOKING_COLUMNS].copy()
+    y = frame[TARGET].to_numpy(dtype=int)
+    groups = coarse_group_key(frame)
+    fine = fine_group_key(frame)
+    splitter = StratifiedGroupKFold(n_splits=args.folds, shuffle=True, random_state=args.seed)
+    fold_indices = list(splitter.split(X, y, groups))
+
+    models = args.models or list(DIMREDUCE_MODELS)
+    rows: list[dict[str, Any]] = []
+    for model_name in models:
+        variant = variant_by_name(model_name)
+        missing = missing_dependencies(variant)
+        if missing:
+            rows.append(
+                {
+                    "variant": model_name,
+                    "feature_set": "skipped",
+                    "status": "skipped",
+                    "error": f"missing package(s): {', '.join(missing)}",
+                }
+            )
+            print(f"SKIP {model_name}: missing {', '.join(missing)}")
+            continue
+        for feature_set in ("raw", "engineered"):
+            row_aucs, block_aucs, single_aucs, briers, walls = [], [], [], [], []
+            for train_idx, val_idx in fold_indices:
+                started = time.perf_counter()
+                pipeline = build_pipeline(model_name, seed=args.seed, representation="raw", feature_set=feature_set)
+                pipeline.fit(X.iloc[train_idx], y[train_idx])
+                proba = pipeline.predict_proba(X.iloc[val_idx])[:, 1]
+                views = compute_all_views(y[val_idx], proba, fine[val_idx])
+                row_aucs.append(views["row_weighted"]["roc_auc"])
+                briers.append(views["row_weighted"]["brier"])
+                block_aucs.append(views["block_uniform"].get("roc_auc", np.nan))
+                single_aucs.append(views["singleton_only"].get("roc_auc", np.nan))
+                walls.append(time.perf_counter() - started)
+            entry = {
+                "variant": model_name,
+                "feature_set": feature_set,
+                "status": "ok",
+                "row_auc_mean": round(float(np.mean(row_aucs)), 6),
+                "row_auc_std": round(float(np.std(row_aucs)), 6),
+                "block_auc_mean": round(float(np.nanmean(block_aucs)), 6),
+                "singleton_auc_mean": round(float(np.nanmean(single_aucs)), 6),
+                "brier_mean": round(float(np.mean(briers)), 6),
+                "wall_s_mean": round(float(np.mean(walls)), 3),
+            }
+            rows.append(entry)
+            print(
+                f"{model_name:18} {feature_set:10} row={entry['row_auc_mean']:.4f} "
+                f"block={entry['block_auc_mean']:.4f} singleton={entry['singleton_auc_mean']:.4f} "
+                f"brier={entry['brier_mean']:.4f}"
+            )
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(rows).to_csv(out / "feature_ablation.csv", index=False)
+    payload = {
+        "status": "complete",
+        "finished_at": datetime.now(timezone.utc).isoformat(),
+        "data": str(data_path),
+        "data_sha256": sha256_file(data_path),
+        "rows": int(len(frame)),
+        "folds": args.folds,
+        "seed": args.seed,
+        "results": rows,
+    }
+    (out / "feature_ablation.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    print(f"outputs -> {out / 'feature_ablation.csv'}")
     return 0
 
 
@@ -968,6 +1246,7 @@ def cmd_sweep(args) -> int:
         for label, fn_weight, fp_weight in (("cost_1_2", 1.0, 2.0), ("cost_1_3", 1.0, 3.0)):
             row[label] = round((fn_weight * fn + fp_weight * fp) * scale, 1)
         rows.append(row)
+    exact_thr, exact_f1 = find_f1_threshold(y_true, proba)
     best_f1 = max(rows, key=lambda row: row["f1"])
     payload = {
         "results_dir": str(results),
@@ -976,7 +1255,9 @@ def cmd_sweep(args) -> int:
         "folds": folds,
         "rows": int(len(y_true)),
         "bookings": args.bookings,
-        "best_f1_threshold": best_f1["threshold"],
+        "best_f1_threshold": round(float(exact_thr), 6),
+        "best_f1_exact": round(float(exact_f1), 6),
+        "best_f1_grid_threshold": best_f1["threshold"],
         "table": rows,
     }
     (out / "threshold_sweep.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
@@ -985,7 +1266,7 @@ def cmd_sweep(args) -> int:
         "# Threshold sweep (development OOF)",
         "",
         f"Variant `{champion}`, seed {args.seed}, {folds} folds, {len(y_true)} rows, scaled to {args.bookings:,} bookings.",
-        f"Best F1 threshold: **{best_f1['threshold']:.2f}** (F1={best_f1['f1']:.4f}).",
+        f"Exact OOF F1-optimal threshold: **{exact_thr:.4f}** (F1={exact_f1:.4f}); best 0.05-grid point: **{best_f1['threshold']:.2f}** (F1={best_f1['f1']:.4f}).",
         "",
         "| thr | precision | recall | F1 | flagged/10k | caught/10k | missed/10k | false alarms/10k | cost FN:FP=1:2 | cost FN:FP=1:3 |",
         "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
@@ -1047,6 +1328,171 @@ def save_curves(y_true: np.ndarray, proba: np.ndarray, out: Path, threshold: flo
     plt.close(fig)
     artifacts.append(str(path))
     return artifacts
+
+
+def _logit(proba: np.ndarray, eps: float = 1e-6) -> np.ndarray:
+    clipped = np.clip(np.asarray(proba, dtype=float), eps, 1.0 - eps)
+    return np.log(clipped / (1.0 - clipped))
+
+
+def _sigmoid(value: np.ndarray) -> np.ndarray:
+    return 1.0 / (1.0 + np.exp(-np.clip(value, -50.0, 50.0)))
+
+
+def cmd_bootstrap(args) -> int:
+    """Paired coarse-block bootstrap comparing two variants' pooled OOF predictions."""
+    results = Path(args.results)
+    left = load_predictions(results, args.left, args.seed, args.left_repr)
+    right = load_predictions(results, args.right, args.seed, args.right_repr)
+    if not np.array_equal(left["y_true"], right["y_true"]):
+        raise SystemExit("BLOCKED: prediction files are not aligned on y_true")
+    if left["fine_keys"] is None or left["coarse_keys"] is None:
+        raise SystemExit("BLOCKED: prediction .npz files missing fine_keys/coarse_keys")
+    if not np.array_equal(left["coarse_keys"], right["coarse_keys"]):
+        raise SystemExit("BLOCKED: prediction files are not aligned on coarse_keys")
+
+    result = paired_block_bootstrap(
+        left["y_true"],
+        left["proba"],
+        right["proba"],
+        left["fine_keys"],
+        left["coarse_keys"],
+        n_boot=args.n_boot,
+        seed=args.seed,
+        alpha=args.alpha,
+    )
+    payload = {
+        "left": f"{args.left} ({args.left_repr})",
+        "right": f"{args.right} ({args.right_repr})",
+        "results_dir": str(results),
+        **result,
+    }
+    out_path = Path(args.out) if args.out else results / "bootstrap" / f"{args.left}_{args.left_repr}_vs_{args.right}_{args.right_repr}.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    print(json.dumps(payload, indent=2))
+    print(f"json -> {out_path}")
+    return 0
+
+
+def cmd_ensemble(args) -> int:
+    """Leakage-free unfitted OOF probability/logit ensemble evaluation (no meta-overfitting)."""
+    results = Path(args.results)
+    pred_dir = results / "predictions"
+    if not pred_dir.exists():
+        print(f"BLOCKED: predictions directory not found: {pred_dir}")
+        return 1
+
+    variants = list(args.variant)
+    if not variants:
+        discovered = sorted({
+            path.name.split(f"__seed{args.seed}__fold")[0]
+            for path in pred_dir.glob(f"*__seed{args.seed}__fold*.npz")
+            if "__pca__" not in path.name and "__lda__" not in path.name and "__dense_control__" not in path.name
+        })
+        variants = discovered
+    if len(variants) < 2:
+        print(f"BLOCKED: ensemble needs at least 2 raw variants for seed {args.seed}; found {variants}")
+        return 1
+
+    loaded: dict[str, dict[str, Any]] = {}
+    ref_y = ref_fine = ref_coarse = None
+    for name in variants:
+        data = load_predictions(results, name, args.seed, "raw")
+        if ref_y is None:
+            ref_y, ref_fine, ref_coarse = data["y_true"], data["fine_keys"], data["coarse_keys"]
+        else:
+            if not np.array_equal(ref_y, data["y_true"]):
+                raise SystemExit(f"BLOCKED: y_true mismatch for {name}")
+            if ref_coarse is not None and data["coarse_keys"] is not None and not np.array_equal(ref_coarse, data["coarse_keys"]):
+                raise SystemExit(f"BLOCKED: coarse_keys mismatch for {name}")
+        loaded[name] = data
+
+    if ref_fine is None or ref_coarse is None:
+        raise SystemExit("BLOCKED: OOF predictions missing fine_keys/coarse_keys")
+
+    single_scores = {}
+    for name, data in loaded.items():
+        single_scores[name] = float(roc_auc_score(ref_y, data["proba"]))
+    best_single = max(single_scores, key=single_scores.get)
+
+    candidates: list[dict[str, Any]] = []
+    candidate_probas: dict[str, np.ndarray] = {}
+    max_size = min(3, len(variants))
+    for size in range(2, max_size + 1):
+        for combo in itertools.combinations(variants, size):
+            stack_p = np.column_stack([loaded[m]["proba"] for m in combo])
+            for kind, proba in (
+                ("mean_prob", stack_p.mean(axis=1)),
+                ("mean_logit", _sigmoid(np.column_stack([_logit(loaded[m]["proba"]) for m in combo]).mean(axis=1))),
+            ):
+                cname = f"{kind}__" + "+".join(combo)
+                thr, best_f1 = find_f1_threshold(ref_y, proba)
+                views = compute_all_views(ref_y, proba, ref_fine, threshold=thr)
+                ece = expected_calibration_error(ref_y, proba, bins=10)
+                candidate_probas[cname] = proba
+                candidates.append(
+                    {
+                        "candidate": cname,
+                        "type": kind,
+                        "models": "+".join(combo),
+                        "n_models": size,
+                        "row_roc_auc": round(views["row_weighted"]["roc_auc"], 6),
+                        "block_roc_auc": round(views["block_uniform"].get("roc_auc", float("nan")), 6),
+                        "singleton_roc_auc": round(views["singleton_only"].get("roc_auc", float("nan")), 6),
+                        "pr_auc": round(views["row_weighted"]["pr_auc"], 6),
+                        "brier": round(views["row_weighted"]["brier"], 6),
+                        "log_loss": round(views["row_weighted"]["log_loss"], 6),
+                        "ece_10": round(ece, 6),
+                        "threshold": round(thr, 6),
+                        "f1": round(best_f1, 6),
+                    }
+                )
+
+    candidates.sort(key=lambda r: (r["row_roc_auc"], r["block_roc_auc"]), reverse=True)
+    winner = candidates[0]
+    boot = paired_block_bootstrap(
+        ref_y,
+        candidate_probas[winner["candidate"]],
+        loaded[best_single]["proba"],
+        ref_fine,
+        ref_coarse,
+        n_boot=args.n_boot,
+        seed=args.seed,
+    )
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(candidates).to_csv(out / "candidate_comparison.csv", index=False)
+    np.savez_compressed(
+        out / "oof_predictions.npz",
+        y_true=ref_y,
+        proba=candidate_probas[winner["candidate"]],
+        fine_keys=np.asarray(ref_fine, dtype=np.uint64),
+        coarse_keys=np.asarray(ref_coarse, dtype=np.uint64),
+    )
+    summary = {
+        "status": "complete",
+        "finished_at": datetime.now(timezone.utc).isoformat(),
+        "results_dir": str(results),
+        "seed": args.seed,
+        "base_single_row_auc": single_scores,
+        "best_single": best_single,
+        "winner": winner,
+        "paired_bootstrap_vs_best_single": boot,
+        "candidates_evaluated": len(candidates),
+    }
+    (out / "ensemble_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print(f"best_single: {best_single} row_auc={single_scores[best_single]:.4f}")
+    print(
+        f"winner: {winner['candidate']} row={winner['row_roc_auc']:.4f} "
+        f"block={winner['block_roc_auc']:.4f} singleton={winner['singleton_roc_auc']:.4f} "
+        f"brier={winner['brier']:.4f} ece={winner['ece_10']:.4f}"
+    )
+    rb = boot["row_weighted_roc_auc"]
+    print(f"paired delta vs {best_single}: {rb['observed']:+.4f} 95% CI ({rb['ci_low']:+.4f}, {rb['ci_high']:+.4f}) p={rb['p_direction']:.4f}")
+    print(f"outputs -> {out}")
+    return 0
 
 
 def cmd_audit(args) -> int:
@@ -1201,13 +1647,15 @@ def main(argv=None) -> int:
     p.add_argument("--no-predictions", action="store_true")
     p.set_defaults(func=cmd_matrix)
 
-    p = sub.add_parser("tune", help="Optuna (TPE) hyperparameter search per model family.")
+    p = sub.add_parser("tune", help="Optuna (multivariate TPE + MedianPruner + SQLite) search per model family.")
     p.add_argument("--data", default=str(DEFAULT_DATA))
     p.add_argument("--out", default=str(DEFAULT_TUNE_OUT))
     p.add_argument("--family", action="append", choices=list(TUNE_BASE_VARIANTS), default=[])
     p.add_argument("--folds", type=int, default=5)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--trials", type=int, default=None, help="Override the per-family trial budget.")
+    p.add_argument("--metric", choices=["row_auc", "block_auc", "balanced_auc"], default="row_auc")
+    p.add_argument("--fresh", action="store_true", help="Delete existing SQLite study before searching.")
     p.set_defaults(func=cmd_tune)
 
     p = sub.add_parser("dimreduce", help="Leakage-free PCA/LDA study on development data.")
@@ -1226,6 +1674,14 @@ def main(argv=None) -> int:
     p.add_argument("--seed", type=int, default=42)
     p.set_defaults(func=cmd_dedup_ablation)
 
+    p = sub.add_parser("feature-ablation", help="Dev-only 5-fold coarse-grouped Raw-24 vs Engineered ablation.")
+    p.add_argument("--data", default=str(DEFAULT_DATA))
+    p.add_argument("--out", default=str(RESULTS / "feature_ablation"))
+    p.add_argument("--folds", type=int, default=5)
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--models", action="append", default=[])
+    p.set_defaults(func=cmd_feature_ablation)
+
     p = sub.add_parser("temporal-check", help="Forward-in-time sanity check on development data.")
     p.add_argument("--data", default=str(DEFAULT_DATA))
     p.add_argument("--out", default=str(RESULTS / "temporal_check"))
@@ -1242,6 +1698,26 @@ def main(argv=None) -> int:
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--bookings", type=int, default=10000)
     p.set_defaults(func=cmd_sweep)
+
+    p = sub.add_parser("bootstrap", help="Paired coarse-block bootstrap comparing two variants on OOF predictions.")
+    p.add_argument("--results", default=str(DEFAULT_OUT))
+    p.add_argument("--left", required=True, help="Challenger variant name.")
+    p.add_argument("--right", required=True, help="Baseline variant name.")
+    p.add_argument("--left-repr", default="raw", choices=list(REPRESENTATIONS))
+    p.add_argument("--right-repr", default="raw", choices=list(REPRESENTATIONS))
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--n-boot", type=int, default=2000)
+    p.add_argument("--alpha", type=float, default=0.05)
+    p.add_argument("--out", default=None)
+    p.set_defaults(func=cmd_bootstrap)
+
+    p = sub.add_parser("ensemble", help="Leakage-free unfitted OOF probability/logit ensemble evaluation.")
+    p.add_argument("--results", default=str(DEFAULT_OUT))
+    p.add_argument("--out", default=str(RESULTS / "ensemble"))
+    p.add_argument("--variant", action="append", default=[])
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--n-boot", type=int, default=2000)
+    p.set_defaults(func=cmd_ensemble)
 
     p = sub.add_parser("audit", help="Single final holdout audit. Requires --confirm-final.")
     p.add_argument("--confirm-final", action="store_true")

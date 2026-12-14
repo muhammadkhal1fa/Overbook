@@ -60,14 +60,66 @@ def test_preprocessors_handle_unseen_and_unique_names(raw_h2):
     unseen["Country"] = "ZZZ_UNSEEN"
     unseen["Agent"] = "ZZZ_UNSEEN"
     unseen["IsCompany"] = True
-    for name in ("native_cat", "tree_target_enc", "linear_neural"):
-        pre = build_preprocessor(name)
-        Xt = pre.fit_transform(X, y)
-        Xv = pre.transform(unseen)
-        assert Xt.shape[0] == len(X)
-        assert Xv.shape[0] == len(unseen)
-        names = list(pre.get_feature_names_out())
-        assert len(names) == len(set(names)), f"duplicate feature names in {name}"
+    for name in ("native_cat", "tree_target_enc", "linear_neural", "linear_unsupervised"):
+        for feature_set in ("engineered", "raw"):
+            pre = build_preprocessor(name, feature_set=feature_set)
+            if name == "linear_unsupervised":
+                Xt = pre.fit_transform(X)
+            else:
+                Xt = pre.fit_transform(X, y)
+            Xv = pre.transform(unseen)
+            assert Xt.shape[0] == len(X)
+            assert Xv.shape[0] == len(unseen)
+            names = list(pre.get_feature_names_out())
+            assert len(names) == len(set(names)), f"duplicate feature names in {name}/{feature_set}"
+
+
+def test_is_no_adult_with_kids_and_zero_guest_adr_safety(raw_h2):
+    X, y = raw_prebooking(raw_h2)
+    sample = X.head(3).copy().reset_index(drop=True)
+    # Row 0: adjoining kids-only room
+    sample.loc[0, "Adults"] = 0
+    sample.loc[0, "Children"] = 2
+    sample.loc[0, "Babies"] = 0
+    # Row 1: live zero-guest edge case (must never divide by zero in ADRPerGuest)
+    sample.loc[1, "Adults"] = 0
+    sample.loc[1, "Children"] = 0
+    sample.loc[1, "Babies"] = 0
+    sample.loc[1, "ADR"] = 120.0
+    # Row 2: normal adult room
+    sample.loc[2, "Adults"] = 2
+    sample.loc[2, "Children"] = 1
+    sample.loc[2, "Babies"] = 0
+
+    out = BookingFeatureEngineer().fit_transform(sample, y[:3])
+    assert list(out["IsNoAdultWithKids"]) == [1.0, 0.0, 0.0]
+    assert np.isfinite(out["ADRPerGuest"]).all()
+    assert out.loc[1, "ADRPerGuest"] == 120.0
+
+
+def test_pca_preprocessing_is_strictly_unsupervised(raw_h2):
+    X, y = raw_prebooking(raw_h2)
+    y_flipped = 1 - y
+    pipe_a = build_pipeline("logreg_baseline", seed=42, representation="pca")
+    pipe_b = build_pipeline("logreg_baseline", seed=42, representation="pca")
+    pipe_a.fit(X, y)
+    pipe_b.fit(X, y_flipped)
+    # Preprocessing + PCA projection must be identical regardless of y!
+    proj_a = pipe_a[:-1].transform(X)
+    proj_b = pipe_b[:-1].transform(X)
+    np.testing.assert_allclose(proj_a, proj_b, atol=1e-10)
+
+
+def test_coarse_group_target_encoder_no_twin_leakage(raw_h2):
+    X, y = raw_prebooking(raw_h2)
+    # Rows 0..19 and 90..109 are exact duplicates in synthetic_raw
+    pre = build_preprocessor("tree_target_enc")
+    Xt = pre.fit_transform(X, y)
+    names = list(pre.get_feature_names_out())
+    te_idx = [i for i, n in enumerate(names) if n.endswith("_te")]
+    assert te_idx
+    # Exact twins must sit in the same internal coarse-group fold, so their OOF TE values match identically
+    np.testing.assert_allclose(Xt[:20, te_idx], Xt[90:110, te_idx], atol=1e-12)
 
 
 def test_native_cat_outputs_pandas_categories(raw_h2):
@@ -79,8 +131,12 @@ def test_native_cat_outputs_pandas_categories(raw_h2):
 
 
 def test_four_family_smoke(raw_h2):
+    from classification.models import missing_dependencies
+
     X, y = raw_prebooking(raw_h2)
     for variant in VARIANTS:
+        if missing_dependencies(variant):
+            continue
         pipeline = build_pipeline(variant.name, seed=42)
         pipeline.fit(X, y)
         proba = pipeline.predict_proba(X)[:, 1]

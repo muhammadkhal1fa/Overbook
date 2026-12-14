@@ -798,33 +798,50 @@ def render_report(results: Path, data_dir: Path, artifacts: Path) -> str:
               "Features are restricted to what is known at the instant the guest clicks Book Now; anything recorded later is banned.",
               f"Prediction point: **{spec.get('prediction_point', 'the instant the guest clicks Book Now')}**.", ""]
 
-    lines += ["## 2. Data understanding and deduplication", "",
+    glitch = dedup.get("glitch_filter") or {}
+    lines += ["## 2. Data understanding, glitch cleanup, and coarse grouping", "",
               f"- Raw rows: {dedup.get('rows_raw', '?')} (31 columns)",
-              f"- Exact duplicate rows removed: {dedup.get('duplicate_rows_removed', '?')}",
-              f"- Deduplicated rows: {dedup.get('rows_after', '?')}",
-              f"- Target rate before dedup: {dedup.get('target_rate_before', '?')} / after: {dedup.get('target_rate_after', '?')}",
+              f"- Impossible PMS glitch rows dropped: {glitch.get('total_glitches_dropped', 0)} "
+              f"(zero guests={glitch.get('zero_guests_dropped', 0)}, babies>4={glitch.get('anomalous_babies_dropped', 0)}, "
+              f"ADR>1000={glitch.get('extreme_adr_dropped', 0)}, ADR<0={glitch.get('negative_adr_dropped', 0)})",
+              f"- Valid room rows kept (no deduplication): {dedup.get('rows', '?')} "
+              f"(exact duplicates={dedup.get('exact_duplicate_rows', '?')}, fine groups={dedup.get('fine_groups', '?')}, "
+              f"coarse groups={dedup.get('coarse_groups', '?')})",
+              f"- Target rate: raw={dedup.get('target_rate_raw', '?')} / clean={dedup.get('target_rate_clean', dedup.get('target_rate_raw', '?'))}",
               f"- Train rows: {lock.get('rows_train', '?')} / locked holdout rows: {lock.get('rows_holdout', '?')}",
               f"- Holdout positive rate: {lock.get('positive_rate_holdout', '?')} (train {lock.get('positive_rate_train', '?')})", ""]
     if ablation:
         lines += ["Three-way duplicate-handling ablation (dev rows only):", "",
-                  "| condition | rows | ROC-AUC |", "| --- | ---: | ---: |"]
+                  "| condition | rows | row ROC-AUC | block ROC-AUC | singleton ROC-AUC | Brier |",
+                  "| --- | ---: | ---: | ---: | ---: | ---: |"]
         for name, result in ablation.get("conditions", {}).items():
-            lines.append(f"| {name} | {result['rows']} | {result['roc_auc_mean']:.4f} ± {result['roc_auc_std']:.4f} |")
+            row_auc = result.get("row_weighted_roc_auc") or {}
+            block_auc = result.get("block_uniform_roc_auc") or {}
+            single_auc = result.get("singleton_roc_auc") or {}
+            brier = result.get("row_weighted_brier") or {}
+            lines.append(
+                f"| {name} | {result.get('rows', '?')} | "
+                f"{row_auc.get('mean', float('nan')):.4f} ± {row_auc.get('std', float('nan')):.4f} | "
+                f"{block_auc.get('mean', float('nan')):.4f} | "
+                f"{single_auc.get('mean', float('nan')):.4f} | "
+                f"{brier.get('mean', float('nan')):.4f} |"
+            )
         lines.append("")
 
     lines += ["## 3. Leakage audit", "",
               "| column | category | reason |", "| --- | --- | --- |"]
-    for entry in leakage.get("dropped", []):
+    for entry in leakage.get("banned_decisions", []):
         lines.append(f"| `{entry['column']}` | {entry['category']} | {entry['reason']} |")
     lines += ["", f"Kept features ({len(leakage.get('feature_columns', []))}): {', '.join(f'`{c}`' for c in leakage.get('feature_columns', []))}.",
-              "The split is grouped on a hash of the 23 pre-booking columns, so identical bookings never straddle train and holdout.", ""]
+              "The split is grouped on `coarse_group_key` (reservation-event key over agency/group bookings, falling back to the 24-field `fine_group_key` for direct bookings), so neither exact twins nor sibling rooms straddle train and holdout.", ""]
 
     lines += ["## 4. Feature engineering and preprocessing", "",
-              f"23 raw pre-booking columns -> {len(spec.get('engineered', {}).get('numeric', []))} numeric + {len(spec.get('engineered', {}).get('categorical', []))} categorical engineered features.",
+              f"24 raw pre-booking columns -> {len(spec.get('engineered', {}).get('numeric', []))} numeric + {len(spec.get('engineered', {}).get('categorical', []))} categorical engineered features.",
               "`Agent` is a categorical ID, never numeric.",
-              "- `native_cat` (LightGBM): median imputation + rare-category grouping to pandas category dtype, native categorical splits.",
-              "- `tree_target_enc` (RandomForest): median imputation, 5-fold target encoding + frequency encoding for high cardinality, one-hot for low cardinality.",
-              "- `linear_neural` (LogReg, MLP, PCA/LDA): signed log1p + robust scaling for skewed numerics, standard scaling elsewhere, target + frequency encoding, one-hot.", ""]
+              "- `native_cat` (LightGBM): median imputation + missing indicator + per-fold rare-category grouping (`Missing` separate from `__OTHER__`) to pandas category dtype, native categorical splits.",
+              "- `tree_target_enc` (RandomForest): median imputation + indicator, coarse-group-aware 5-fold target encoding + frequency encoding for high cardinality, one-hot for low cardinality.",
+              "- `linear_neural` (LogReg, MLP): signed log1p + robust scaling for skewed numerics, standard scaling elsewhere, coarse-group-aware 5-fold target + frequency encoding, one-hot.",
+              "- `linear_unsupervised` (PCA, LDA): purely unsupervised (zero target encoding) signed log1p + robust/standard scaling + per-fold rare-category grouping + one-hot.", ""]
 
     lines += ["## 5. Four model families and Optuna optimization", "",
               "| family | model | trials | best CV ROC-AUC | best params |", "| --- | --- | ---: | ---: | --- |"]
@@ -850,9 +867,16 @@ def render_report(results: Path, data_dir: Path, artifacts: Path) -> str:
         lines += [f"PCA retained {dimreduce.get('retained_n_components')} components for 95% variance (fitted per training fold).",
                   f"LDA top features: {', '.join(f'`{name}`' for name, _ in dimreduce.get('lda_top_features', [])[:8])}.", ""]
         if comparison_csv.exists():
-            lines += ["| representation | model | n_features | ROC-AUC | PR-AUC |", "| --- | --- | ---: | ---: | ---: |"]
+            lines += ["| representation | model | n_features | row ROC-AUC | block ROC-AUC | singleton ROC-AUC | PR-AUC |",
+                      "| --- | --- | ---: | ---: | ---: | ---: | ---: |"]
             for row in csv.DictReader(comparison_csv.open(encoding="utf-8")):
-                lines.append(f"| {row['representation']} | {row['model']} | {row['n_features']} | {float(row['roc_auc_mean']):.4f} ± {float(row['roc_auc_std']):.4f} | {float(row['pr_auc_mean']):.4f} |")
+                lines.append(
+                    f"| {row['representation']} | {row['model']} | {row['n_features']} | "
+                    f"{float(row['row_weighted_roc_auc_mean']):.4f} ± {float(row['row_weighted_roc_auc_std']):.4f} | "
+                    f"{float(row['block_uniform_roc_auc_mean']):.4f} | "
+                    f"{float(row['singleton_roc_auc_mean']):.4f} | "
+                    f"{float(row['row_weighted_pr_auc_mean']):.4f} |"
+                )
             lines.append("")
     else:
         lines += ["Not run yet.", ""]

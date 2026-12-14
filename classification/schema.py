@@ -111,6 +111,14 @@ def _hash_strings(values: pd.Series) -> np.ndarray:
     return pd.util.hash_pandas_object(values, index=False).to_numpy(dtype=np.uint64)
 
 
+def _join_pipe(frame: pd.DataFrame) -> pd.Series:
+    cols = list(frame.columns)
+    first = frame[cols[0]].astype("string")
+    if len(cols) == 1:
+        return first
+    return first.str.cat([frame[col].astype("string") for col in cols[1:]], sep="|")
+
+
 def fine_group_key(df: pd.DataFrame) -> np.ndarray:
     missing = [column for column in PREBOOKING_COLUMNS if column not in df.columns]
     if missing:
@@ -118,7 +126,7 @@ def fine_group_key(df: pd.DataFrame) -> np.ndarray:
     frame = df[PREBOOKING_COLUMNS].astype("string").fillna("<NA>")
     for column in frame.columns:
         frame[column] = frame[column].str.strip()
-    return _hash_strings(frame.agg("|".join, axis=1))
+    return _hash_strings(_join_pipe(frame))
 
 
 def coarse_group_key(df: pd.DataFrame) -> np.ndarray:
@@ -151,5 +159,5 @@ def coarse_group_key(df: pd.DataFrame) -> np.ndarray:
             "deposit": df["DepositType"].astype("string").str.strip(),
         }
     ).fillna("<NA>")
-    coarse_hash = _hash_strings(parts.agg("|".join, axis=1))
+    coarse_hash = _hash_strings(_join_pipe(parts))
     return np.where(is_group.to_numpy(), coarse_hash, fine)
