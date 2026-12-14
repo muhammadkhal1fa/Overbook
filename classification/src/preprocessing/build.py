@@ -11,6 +11,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from src.data.split import REPO_ROOT, load_dataframe
+from src.preprocessing.dimensionality import DenseTransformer, build_reducer
 from src.preprocessing.normalize import normalize_categoricals
 
 
@@ -182,9 +183,12 @@ def build_pipeline(config: dict[str, Any]) -> Pipeline:
         )
 
     classifier = LogisticRegression(**dict(model_config["params"]))
-    return Pipeline(
-        steps=[
-            ("preprocessor", build_preprocessor(config)),
-            ("classifier", classifier),
-        ]
-    )
+    steps: list[tuple[str, Any]] = [
+        ("preprocessor", build_preprocessor(config))
+    ]
+    reducer = build_reducer(config)
+    if reducer is not None:
+        steps.append(("dense", DenseTransformer()))
+        steps.append(("reduction", reducer))
+    steps.append(("classifier", classifier))
+    return Pipeline(steps=steps)

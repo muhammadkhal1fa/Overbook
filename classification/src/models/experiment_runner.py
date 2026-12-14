@@ -23,6 +23,11 @@ from src.evaluation.metrics import (
 )
 from src.evaluation.plots import save_diagnostic_plots
 from src.preprocessing.build import load_development, load_test
+from src.preprocessing.dimensionality import (
+    reduction_type,
+    summarise_folds,
+    summarise_reducer,
+)
 
 METRIC_KEYS = ["roc_auc", "pr_auc", "accuracy", "precision", "recall", "f1"]
 
@@ -132,15 +137,27 @@ def _feature_importance_frame(
     ).sort_values("importance", ascending=False)
 
 
+def _extract_reducer(model: Any) -> Any | None:
+    """Return the fitted reducer inside a model pipeline, if any."""
+    if hasattr(model, "named_steps"):
+        return model.named_steps.get("reduction")
+    return None
+
+
 def run_experiment(
     config_path: Path,
     *,
     prepare_development: PrepareDevelopment,
     prepare_test: PrepareTest,
-    model_factory: ModelFactory,
+    model_factory: ModelFactory | None = None,
+    estimator_factory: Callable[[dict[str, Any]], Any] | None = None,
     extra_versions: dict[str, str] | None = None,
     save_model: SaveModel | None = None,
 ) -> dict[str, Any]:
+    if model_factory is None and estimator_factory is None:
+        raise ValueError(
+            "Either model_factory or estimator_factory must be provided."
+        )
     config = load_config(config_path)
     experiment = config["experiment"]
     experiment_dir = (REPO_ROOT / config["paths"]["experiment_dir"]).resolve()
@@ -168,6 +185,13 @@ def run_experiment(
     oof_probability = np.full(len(development), np.nan, dtype=float)
     fold_masks: dict[int, np.ndarray] = {}
     fit_times: dict[int, float] = {}
+    reduction_records: list[dict[str, Any]] = []
+
+    def make_model() -> Any:
+        if estimator_factory is not None:
+            return estimator_factory(config)
+        return model_factory(config)
+
     cv_start = time.perf_counter()
 
     for fold in cv_folds:
@@ -176,11 +200,16 @@ def run_experiment(
         training_mask = ~validation_mask
         fold_masks[fold] = validation_mask
 
-        model = model_factory(config)
+        model = make_model()
         model.fit(
             X_development.iloc[training_mask],
             y_development[training_mask],
         )
+        reducer = _extract_reducer(model)
+        if reducer is not None:
+            summary = summarise_reducer(reducer)
+            if summary is not None:
+                reduction_records.append({"fold": fold, **summary})
         fit_times[fold] = time.perf_counter() - fold_start
         oof_probability[validation_mask] = model.predict_proba(
             X_development.iloc[validation_mask]
@@ -235,13 +264,23 @@ def run_experiment(
     cv_summary = aggregate_fold_metrics(fold_records, METRIC_KEYS)
     cv_results = pd.DataFrame(fold_records)
     cv_results.to_csv(experiment_dir / "cv_results.csv", index=False)
+    if reduction_records:
+        pd.DataFrame(reduction_records).to_csv(
+            experiment_dir / "reduction_summary.csv", index=False
+        )
 
     test = load_test(config)
     X_test, y_test = prepare_test(test, config, prepare_state)
-    final_model = model_factory(config)
+    final_model = make_model()
     final_fit_start = time.perf_counter()
     final_model.fit(X_development, y_development)
     final_fit_time = time.perf_counter() - final_fit_start
+    final_reducer = _extract_reducer(final_model)
+    final_reduction = (
+        summarise_reducer(final_reducer)
+        if final_reducer is not None
+        else None
+    )
     test_probability = final_model.predict_proba(X_test)[:, 1]
 
     test_metrics = binary_metrics(y_test, test_probability, threshold)
@@ -330,6 +369,11 @@ def run_experiment(
         "cv_folds": len(cv_folds),
         "cv_time_seconds": cv_time,
         "training_time_seconds": final_fit_time,
+        "reduction": {
+            "type": reduction_type(config),
+            "per_fold": summarise_folds(reduction_records),
+            "final_model": final_reduction,
+        },
         "experiment": experiment["slug"],
     }
     (experiment_dir / "metrics.json").write_text(
