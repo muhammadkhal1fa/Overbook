@@ -95,7 +95,10 @@ def step_patch_models() -> None:
     logreg = payloads["logreg"]
     lgbm = {key: value for key, value in payloads["lgbm"].items()}
     mlp = payloads["mlp"]
-    params = {
+    from classification.models import TUNED_PARAMS as CURRENT_PARAMS
+
+    params = {key: dict(value) for key, value in CURRENT_PARAMS.items()}
+    params.update({
         "logreg": {
             "C": logreg["C"],
             "penalty": logreg["penalty"],
@@ -127,7 +130,7 @@ def step_patch_models() -> None:
             "learning_rate_init": mlp["learning_rate_init"],
             "batch_size": mlp["batch_size"],
         },
-    }
+    })
     text = MODELS_PATH.read_text(encoding="utf-8")
     replacement = "TUNED_PARAMS = " + pprint.pformat(params, sort_dicts=False, width=110)
     updated, count = re.subn(r"TUNED_PARAMS = \{.*?\n\}", replacement, text, count=1, flags=re.S)
