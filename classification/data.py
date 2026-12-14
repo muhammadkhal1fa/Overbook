@@ -37,8 +37,6 @@ from classification.schema import (
 from classification.features import (
     ENGINEERED_CAT_COLS,
     ENGINEERED_NUMERIC_COLS,
-    HIGH_CARD_CAT_COLS,
-    LOW_CARD_CAT_COLS,
 )
 
 PREDICTION_POINT = "the instant the guest clicks Book Now"
@@ -259,13 +257,9 @@ def build_pipeline_spec(train_path, output=None):
             "numeric": ENGINEERED_NUMERIC_COLS,
             "categorical": ENGINEERED_CAT_COLS,
         },
-        "high_cardinality_categorical": HIGH_CARD_CAT_COLS,
-        "low_cardinality_categorical": LOW_CARD_CAT_COLS,
         "preprocessors": {
-            "native_cat": "median impute + missing indicator numerics; per-fold rare-category grouping ('Missing' separate from '__OTHER__') to pandas category dtype (LightGBM native splits)",
-            "tree_target_enc": "median impute + missing indicator; coarse-group-aware 5-fold target encoding + frequency encoding for high cardinality; one-hot for low cardinality",
-            "linear_neural": "median impute + missing indicator; signed log1p + robust scaling for skewed numerics; standard scaling elsewhere; coarse-group-aware 5-fold target + frequency encoding; one-hot",
-            "linear_unsupervised": "purely unsupervised (zero target encoding): median impute + missing indicator; signed log1p + robust scaling for skewed numerics; standard scaling elsewhere; per-fold rare-category grouping + one-hot (for PCA and LDA)",
+            "native_cat": "median impute + missing indicator numerics; per-fold RareCategoryGrouper ('Missing' separate from '__OTHER__') to pandas category dtype (LightGBM & XGBoost)",
+            "scaled_ohe": "purely unsupervised (zero target encoding): median impute + missing indicator; signed log1p + robust scaling for skewed numerics; standard scaling elsewhere; per-fold RareCategoryGrouper + one-hot (LogisticRegression, RandomForest, dense_control, PCA, LDA)",
         },
         "banned_absent": sorted(BANNED - {TARGET}),
         "estimator": "per-variant (see classification/models.py)",

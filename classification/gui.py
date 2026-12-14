@@ -2,7 +2,7 @@
 
 Loads any saved ``classification/artifacts/<variant>.joblib`` produced by
 ``serve.py train`` without requiring training CSVs at inference time. Works
-uniformly across LogReg, RandomForest, LightGBM, CatBoost, XGBoost, and MLP.
+uniformly across LogisticRegression, RandomForest, LightGBM, and XGBoost.
 
     python classification/gui.py
     python classification/gui.py --artifact classification/artifacts/lgbm_tuned.joblib

@@ -94,32 +94,34 @@ the confidence intervals.
 
 ## 6. Model families and tuning
 
-- **Four families, one model each**: linear `LogisticRegression`, bagging `RandomForest`,
-  boosting `LightGBM`, neural `MLP` - the broadest paradigm coverage that still fits the CPU budget.
-- **Unweighted classes everywhere.** Probabilities stay calibrated (41.7% base rate); the
+- **Four tabular models across three paradigms (8 variants):** linear `LogisticRegression`,
+  bagging `RandomForest`, and boosting `LightGBM` + `XGBoost` (baseline + Optuna-tuned each).
+  CatBoost and neural MLP were intentionally dropped to keep the pipeline fast, simple, and
+  easy to defend without sacrificing tabular performance.
+- **Unweighted classes everywhere.** Probabilities stay calibrated (~41.8% base rate); the
   business trade-off is handled by threshold choice, not by reweighting.
-- **Model-specific preprocessing (4 branches, all fitted inside training folds only):**
-  LightGBM gets native categorical splits (`native_cat`); RandomForest gets **coarse-group-aware**
-  5-fold target + frequency encoding (`tree_target_enc`); linear/MLP get signed log1p + robust/standard
-  scaled numerics plus coarse-group-aware target/frequency/OHE encodings (`linear_neural`); PCA and LDA
-  strictly use the **purely unsupervised** `linear_unsupervised` branch (zero target encoding).
-  Using `CoarseGroupTargetEncoder` (internal `StratifiedGroupKFold` on `coarse_group_key`) ensures
-  duplicate twins and sibling rooms never leak labels across internal target-encoding folds.
-- **Missing vs unseen**: real absence stays `"Missing"`; rare/unseen test levels become `"__OTHER__"`.
+- **Two strictly unsupervised, per-fold preprocessing branches (zero target encoding):**
+  - `native_cat` (`LightGBM`, `XGBoost`): median imputation + missing indicator + per-fold
+    `RareCategoryGrouper(min_frequency=10)` outputting pandas `category` dtype.
+  - `scaled_ohe` (`LogisticRegression`, `RandomForest`, `dense_control`, `PCA`, `LDA`):
+    median imputation + indicator, `SignedLog1p + RobustScaler` on skewed numerics,
+    `StandardScaler` elsewhere, and per-fold `RareCategoryGrouper` + `OneHotEncoder`.
+  Removing target encoding completely eliminates twin-leakage risk and guarantees PCA never
+  touches target labels.
+- **Missing vs unseen:** real absence stays `"Missing"`; rare/unseen test levels become `"__OTHER__"`.
   Merging them would tell the model that an unknown agency is the same as a direct booking.
-- **Optuna TPE, 5-fold coarse-grouped CV, ROC-AUC objective**, budgets 25/15/35/15
-  (logreg/rf/lgbm/mlp): the linear space is tiny, LightGBM is the strongest and cheapest family,
-  RF and MLP cost the most per trial. Best configurations are written back into
-  `models.py` from the saved JSONs.
-- **3 seeds (42, 7, 2026) x 5 folds = 15 paired folds** for baseline vs tuned: paired deltas,
-  delta std and fold wins are far more informative than a single mean.
+- **Optuna multivariate TPE + `MedianPruner` + data-fingerprinted SQLite**, 5-fold coarse-grouped CV,
+  budgets `40/25/60/50` (`logreg`/`rf`/`lgbm`/`xgboost`), supporting `row_auc`, `block_auc`, or
+  `balanced_auc`. Best configurations are written back into `models.py` from the saved JSONs.
+- **3 seeds (42, 7, 2026) x 5 folds = 15 paired folds** for baseline vs tuned, backed by
+  **2,000-replicate paired coarse-block bootstrap** CIs and one-sided p-values.
 
 ## 7. PCA / LDA
 
-Fitted strictly inside each fold (`linear_unsupervised -> PCA(0.95)` or `-> LDA`), never on the full
-training file and **never touching target-encoded features** (`y` is not passed to PCA preprocessing).
-PCA keeps 95% of variance; LDA gives one supervised component. They are evaluated on all four families
-with the same triple views, because linear projections are expected to hurt axis-aligned tree splits.
+Fitted strictly inside each fold (`scaled_ohe -> PCA(0.95)` or `-> LDA`), never on the full
+training file and **never touching target labels during PCA** (`y` is not passed to PCA).
+Tree models (`LightGBM`, `XGBoost`) also run a **`dense_control`** arm (`scaled_ohe` with no PCA)
+to isolate encoding change from PCA rotation loss cleanly.
 
 ## 8. Calibration, threshold and cost
 

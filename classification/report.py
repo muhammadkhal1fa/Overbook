@@ -836,12 +836,10 @@ def render_report(results: Path, data_dir: Path, artifacts: Path) -> str:
               "The split is grouped on `coarse_group_key` (reservation-event key over agency/group bookings, falling back to the 24-field `fine_group_key` for direct bookings), so neither exact twins nor sibling rooms straddle train and holdout.", ""]
 
     lines += ["## 4. Feature engineering and preprocessing", "",
-              f"24 raw pre-booking columns -> {len(spec.get('engineered', {}).get('numeric', []))} numeric + {len(spec.get('engineered', {}).get('categorical', []))} categorical engineered features.",
+              f"24 raw pre-booking columns -> {len(spec.get('engineered', {}).get('numeric', []))} numeric + {len(spec.get('engineered', {}).get('categorical', []))} categorical engineered features (zero target encoding).",
               "`Agent` is a categorical ID, never numeric.",
-              "- `native_cat` (LightGBM): median imputation + missing indicator + per-fold rare-category grouping (`Missing` separate from `__OTHER__`) to pandas category dtype, native categorical splits.",
-              "- `tree_target_enc` (RandomForest): median imputation + indicator, coarse-group-aware 5-fold target encoding + frequency encoding for high cardinality, one-hot for low cardinality.",
-              "- `linear_neural` (LogReg, MLP): signed log1p + robust scaling for skewed numerics, standard scaling elsewhere, coarse-group-aware 5-fold target + frequency encoding, one-hot.",
-              "- `linear_unsupervised` (PCA, LDA): purely unsupervised (zero target encoding) signed log1p + robust/standard scaling + per-fold rare-category grouping + one-hot.", ""]
+              "- `native_cat` (LightGBM, XGBoost): median imputation + missing indicator + per-fold rare-category grouping (`Missing` separate from `__OTHER__`) to pandas category dtype, native categorical splits.",
+              "- `scaled_ohe` (LogisticRegression, RandomForest, dense_control, PCA, LDA): purely unsupervised signed log1p + robust scaling for skewed numerics, standard scaling elsewhere, per-fold rare-category grouping + one-hot.", ""]
 
     lines += ["## 5. Four model families and Optuna optimization", "",
               "| family | model | trials | best CV ROC-AUC | best params |", "| --- | --- | ---: | ---: | --- |"]

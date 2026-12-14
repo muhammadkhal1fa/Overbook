@@ -29,9 +29,9 @@ STATE_PATH = RESULTS / "taskb_pipeline_state.json"
 MODELS_PATH = ROOT / "classification" / "models.py"
 ARTIFACTS = ROOT / "classification" / "artifacts"
 TRAIN_PATH = ROOT / "data" / "processed" / "train.csv"
-FAMILIES = ("logreg", "rf", "lgbm", "mlp")
+FAMILIES = ("logreg", "rf", "lgbm", "xgboost")
 VARIANT_NAMES = [f"{family}_{kind}" for family in FAMILIES for kind in ("baseline", "tuned")]
-REQUESTED_TRIALS = {"logreg": 25, "rf": 15, "lgbm": 35, "mlp": 15}
+REQUESTED_TRIALS = {"logreg": 40, "rf": 25, "lgbm": 60, "xgboost": 50}
 
 
 def log(message: str) -> None:
@@ -93,7 +93,7 @@ def step_patch_models() -> None:
 
     logreg = payloads["logreg"]
     lgbm = {key: value for key, value in payloads["lgbm"].items()}
-    mlp = payloads["mlp"]
+    xgb = {key: value for key, value in payloads["xgboost"].items()}
     params = {
         "logreg": {
             "C": logreg["C"],
@@ -120,11 +120,16 @@ def step_patch_models() -> None:
             "min_data_per_group": lgbm["min_data_per_group"],
             "cat_smooth": lgbm["cat_smooth"],
         },
-        "mlp": {
-            "hidden_layer_sizes": list(ast.literal_eval(mlp["hidden_layer_sizes"])),
-            "alpha": mlp["alpha"],
-            "learning_rate_init": mlp["learning_rate_init"],
-            "batch_size": mlp["batch_size"],
+        "xgboost": {
+            "n_estimators": xgb["n_estimators"],
+            "learning_rate": xgb["learning_rate"],
+            "max_depth": xgb["max_depth"],
+            "min_child_weight": xgb["min_child_weight"],
+            "subsample": xgb["subsample"],
+            "colsample_bytree": xgb["colsample_bytree"],
+            "reg_lambda": xgb["reg_lambda"],
+            "reg_alpha": xgb["reg_alpha"],
+            "gamma": xgb["gamma"],
         },
     }
     text = MODELS_PATH.read_text(encoding="utf-8")

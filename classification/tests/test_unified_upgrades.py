@@ -5,27 +5,29 @@ import numpy as np
 import pandas as pd
 
 from classification import gui, models, run, serve
-from classification.features import build_preprocessor
-from classification.schema import PREBOOKING_COLUMNS, TARGET, coarse_group_key, fine_group_key
+from classification.features import PREPROCESSINGS, build_preprocessor
+from classification.schema import PREBOOKING_COLUMNS, TARGET
 
 
-def test_catboost_and_xgboost_variants_registered():
-    names = set(models.VARIANT_NAMES)
-    for expected in ("catboost_baseline", "catboost_tuned", "xgboost_baseline", "xgboost_tuned"):
-        assert expected in names
+def test_simplified_four_model_registry_and_two_preprocessors():
+    assert set(models.VARIANT_NAMES) == {
+        "logreg_baseline", "logreg_tuned",
+        "rf_baseline", "rf_tuned",
+        "lgbm_baseline", "lgbm_tuned",
+        "xgboost_baseline", "xgboost_tuned",
+    }
+    assert PREPROCESSINGS == ("native_cat", "scaled_ohe")
     assert "dense_control" in models.REPRESENTATIONS
 
 
-def test_catboost_cat_and_dense_control_pipeline(prepared):
+def test_scaled_ohe_and_dense_control_pipeline(prepared):
     train = pd.read_csv(prepared / "train.csv")
     X = train[PREBOOKING_COLUMNS]
     y = train[TARGET].to_numpy(dtype=int)
 
-    pre = build_preprocessor("catboost_cat")
-    Xt = pre.fit_transform(X, y)
-    assert isinstance(Xt, pd.DataFrame)
+    pre = build_preprocessor("scaled_ohe")
+    Xt = pre.fit_transform(X)
     assert Xt.shape[0] == len(X)
-    assert all(not isinstance(dt, pd.CategoricalDtype) for dt in Xt.dtypes)
 
     pipe = models.build_pipeline("rf_baseline", seed=42, representation="dense_control")
     pipe.fit(X, y)
@@ -105,7 +107,7 @@ def test_matrix_bootstrap_and_ensemble_cli_roundtrip(prepared, tmp_path):
     assert code == 0
     assert (ens_dir / "candidate_comparison.csv").exists()
     summary = json.loads((ens_dir / "ensemble_summary.json").read_text(encoding="utf-8"))
-    assert summary["candidates_evaluated"] == 2  # mean_prob + mean_logit for 2 models
+    assert summary["candidates_evaluated"] == 2
     assert "paired_bootstrap_vs_best_single" in summary
 
 

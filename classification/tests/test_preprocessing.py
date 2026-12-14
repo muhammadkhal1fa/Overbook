@@ -60,13 +60,11 @@ def test_preprocessors_handle_unseen_and_unique_names(raw_h2):
     unseen["Country"] = "ZZZ_UNSEEN"
     unseen["Agent"] = "ZZZ_UNSEEN"
     unseen["IsCompany"] = True
-    for name in ("native_cat", "tree_target_enc", "linear_neural", "linear_unsupervised"):
+    for name in ("native_cat", "scaled_ohe"):
         for feature_set in ("engineered", "raw"):
             pre = build_preprocessor(name, feature_set=feature_set)
-            if name == "linear_unsupervised":
-                Xt = pre.fit_transform(X)
-            else:
-                Xt = pre.fit_transform(X, y)
+            # Both branches are strictly unsupervised (fit without y)
+            Xt = pre.fit_transform(X)
             Xv = pre.transform(unseen)
             assert Xt.shape[0] == len(X)
             assert Xv.shape[0] == len(unseen)
@@ -108,18 +106,6 @@ def test_pca_preprocessing_is_strictly_unsupervised(raw_h2):
     proj_a = pipe_a[:-1].transform(X)
     proj_b = pipe_b[:-1].transform(X)
     np.testing.assert_allclose(proj_a, proj_b, atol=1e-10)
-
-
-def test_coarse_group_target_encoder_no_twin_leakage(raw_h2):
-    X, y = raw_prebooking(raw_h2)
-    # Rows 0..19 and 90..109 are exact duplicates in synthetic_raw
-    pre = build_preprocessor("tree_target_enc")
-    Xt = pre.fit_transform(X, y)
-    names = list(pre.get_feature_names_out())
-    te_idx = [i for i, n in enumerate(names) if n.endswith("_te")]
-    assert te_idx
-    # Exact twins must sit in the same internal coarse-group fold, so their OOF TE values match identically
-    np.testing.assert_allclose(Xt[:20, te_idx], Xt[90:110, te_idx], atol=1e-12)
 
 
 def test_native_cat_outputs_pandas_categories(raw_h2):

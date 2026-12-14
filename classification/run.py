@@ -45,8 +45,6 @@ from classification.data import sha256_file
 from classification.features import (
     ENGINEERED_CAT_COLS,
     ENGINEERED_NUMERIC_COLS,
-    HIGH_CARD_CAT_COLS,
-    LOW_CARD_CAT_COLS,
     build_preprocessor,
 )
 from classification.models import (
@@ -77,20 +75,16 @@ TUNE_TRIALS = {
     "logreg": 40,
     "rf": 25,
     "lgbm": 60,
-    "catboost": 30,
     "xgboost": 50,
-    "mlp": 20,
 }
 TUNE_BASE_VARIANTS = {
     "logreg": "logreg_baseline",
     "rf": "rf_baseline",
     "lgbm": "lgbm_baseline",
-    "catboost": "catboost_baseline",
     "xgboost": "xgboost_baseline",
-    "mlp": "mlp_baseline",
 }
-DIMREDUCE_MODELS = ("logreg_baseline", "mlp_baseline", "rf_baseline", "lgbm_baseline")
-TREE_DENSE_CONTROL_MODELS = {"rf_baseline", "rf_tuned", "lgbm_baseline", "lgbm_tuned", "catboost_baseline", "catboost_tuned", "xgboost_baseline", "xgboost_tuned"}
+DIMREDUCE_MODELS = ("logreg_baseline", "rf_baseline", "lgbm_baseline", "xgboost_baseline")
+TREE_DENSE_CONTROL_MODELS = {"lgbm_baseline", "lgbm_tuned", "xgboost_baseline", "xgboost_tuned"}
 
 
 def load_dev(path: Path) -> pd.DataFrame:
@@ -343,7 +337,7 @@ def run_fold(
         "variant": variant.name,
         "representation": representation,
         "family": variant.family,
-        "preprocessing": variant.preprocessing if representation == "raw" else "linear_unsupervised",
+        "preprocessing": variant.preprocessing if representation == "raw" else "scaled_ohe",
         "description": variant.description,
         "seed": seed,
         "fold": fold,
@@ -617,16 +611,6 @@ def suggest_params(family: str, trial: Any) -> dict[str, Any]:
             "model__min_data_per_group": trial.suggest_int("min_data_per_group", 50, 300),
             "model__cat_smooth": trial.suggest_float("cat_smooth", 5.0, 80.0),
         }
-    if family == "catboost":
-        return {
-            "model__iterations": trial.suggest_int("iterations", 400, 1200, step=100),
-            "model__learning_rate": trial.suggest_float("learning_rate", 0.02, 0.12, log=True),
-            "model__depth": trial.suggest_int("depth", 4, 8),
-            "model__l2_leaf_reg": trial.suggest_float("l2_leaf_reg", 1.0, 20.0, log=True),
-            "model__random_strength": trial.suggest_float("random_strength", 0.0, 2.0),
-            "model__bagging_temperature": trial.suggest_float("bagging_temperature", 0.0, 1.0),
-            "model__border_count": trial.suggest_categorical("border_count", [64, 128, 254]),
-        }
     if family == "xgboost":
         return {
             "model__n_estimators": trial.suggest_int("n_estimators", 300, 1200, step=100),
@@ -638,16 +622,6 @@ def suggest_params(family: str, trial: Any) -> dict[str, Any]:
             "model__reg_lambda": trial.suggest_float("reg_lambda", 1e-2, 10.0, log=True),
             "model__reg_alpha": trial.suggest_float("reg_alpha", 1e-3, 5.0, log=True),
             "model__gamma": trial.suggest_float("gamma", 0.0, 3.0),
-        }
-    if family == "mlp":
-        layers = trial.suggest_categorical(
-            "hidden_layer_sizes", ["(64,)", "(128,)", "(128, 64)", "(256, 128)", "(128, 64, 32)"]
-        )
-        return {
-            "model__hidden_layer_sizes": eval(layers),
-            "model__alpha": trial.suggest_float("alpha", 1e-5, 1e-1, log=True),
-            "model__learning_rate_init": trial.suggest_float("learning_rate_init", 3e-4, 5e-3, log=True),
-            "model__batch_size": trial.suggest_categorical("batch_size", [128, 256, 512]),
         }
     raise ValueError(f"unknown tuning family: {family}")
 
@@ -673,7 +647,7 @@ def cmd_tune(args) -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     optuna.logging.set_verbosity(optuna.logging.WARNING)
-    families = args.family or ["logreg", "rf", "lgbm", "mlp"]
+    families = args.family or ["logreg", "rf", "lgbm", "xgboost"]
     objective_metric = getattr(args, "metric", "row_auc")
 
     for family in families:
@@ -814,7 +788,7 @@ def cmd_dimreduce(args) -> int:
 
     curves = []
     for train_idx, _ in fold_indices:
-        pre = build_preprocessor("linear_unsupervised")
+        pre = build_preprocessor("scaled_ohe")
         # Strictly unsupervised fit: never pass y to PCA preprocessing
         Xt = pre.fit_transform(X.iloc[train_idx])
         Xt = np.asarray(Xt, dtype=float)
@@ -888,7 +862,7 @@ def cmd_dimreduce(args) -> int:
     lda_sums: dict[str, float] = {}
     for train_idx, _ in fold_indices:
         pipeline = Pipeline(
-            [("preprocess", build_preprocessor("linear_unsupervised")), ("lda", LinearDiscriminantAnalysis())]
+            [("preprocess", build_preprocessor("scaled_ohe")), ("lda", LinearDiscriminantAnalysis())]
         )
         pipeline.fit(X.iloc[train_idx], y[train_idx])
         names = pipeline.named_steps["preprocess"].get_feature_names_out()
@@ -904,13 +878,13 @@ def cmd_dimreduce(args) -> int:
             writer.writerow([base, f"{weight:.8f}", rank])
 
     pca_pipeline = Pipeline(
-        [("preprocess", build_preprocessor("linear_unsupervised")), ("pca", PCA(n_components=0.95, random_state=args.seed))]
+        [("preprocess", build_preprocessor("scaled_ohe")), ("pca", PCA(n_components=0.95, random_state=args.seed))]
     )
     # Strictly unsupervised PCA fit (no y)
     pca_pipeline.fit(X)
     joblib.dump(pca_pipeline, out / "pca_pipeline.joblib", compress=3)
     lda_pipeline = Pipeline(
-        [("preprocess", build_preprocessor("linear_unsupervised")), ("lda", LinearDiscriminantAnalysis())]
+        [("preprocess", build_preprocessor("scaled_ohe")), ("lda", LinearDiscriminantAnalysis())]
     )
     lda_pipeline.fit(X, y)
     joblib.dump(lda_pipeline, out / "lda_pipeline.joblib", compress=3)
@@ -1175,7 +1149,7 @@ def cmd_sweep(args) -> int:
     out.mkdir(parents=True, exist_ok=True)
 
     calibration = {}
-    for variant in args.variant or [v for v in ("logreg_tuned", "rf_tuned", "lgbm_tuned", "mlp_tuned")]:
+    for variant in args.variant or [v for v in ("logreg_tuned", "rf_tuned", "lgbm_tuned", "xgboost_tuned")]:
         try:
             prediction = load_predictions(results, variant, args.seed)
         except SystemExit as exc:
