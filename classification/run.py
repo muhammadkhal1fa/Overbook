@@ -219,7 +219,7 @@ def run_fold(
         "variant": variant.name,
         "representation": representation,
         "family": variant.family,
-        "preprocessing": variant.preprocessing if representation == "raw" else "linear_neural",
+        "preprocessing": variant.preprocessing if representation == "raw" else "linear_unsupervised",
         "description": variant.description,
         "seed": seed,
         "fold": fold,
@@ -591,11 +591,10 @@ def base_feature_name(name: str) -> str:
         return name[len("missingindicator_"):]
     if name.endswith("_freq"):
         return name[:-5]
-    for column in sorted(LOW_CARD_CAT_COLS, key=len, reverse=True):
+    if name.endswith("_te"):
+        return name[:-3]
+    for column in sorted(ENGINEERED_CAT_COLS, key=len, reverse=True):
         if name == column or name.startswith(column + "_"):
-            return column
-    for column in sorted(HIGH_CARD_CAT_COLS, key=len, reverse=True):
-        if name == column:
             return column
     for column in sorted(ENGINEERED_NUMERIC_COLS, key=len, reverse=True):
         if name == column:
@@ -623,8 +622,9 @@ def cmd_dimreduce(args) -> int:
 
     curves = []
     for train_idx, _ in fold_indices:
-        pre = build_preprocessor("linear_neural")
-        Xt = pre.fit_transform(X.iloc[train_idx], y[train_idx])
+        pre = build_preprocessor("linear_unsupervised")
+        # Strictly unsupervised fit: never pass y to PCA preprocessing
+        Xt = pre.fit_transform(X.iloc[train_idx])
         Xt = np.asarray(Xt, dtype=float)
         pca = PCA(n_components=min(Xt.shape[0], Xt.shape[1]), random_state=args.seed)
         pca.fit(Xt)
@@ -690,7 +690,7 @@ def cmd_dimreduce(args) -> int:
     lda_sums: dict[str, float] = {}
     for train_idx, _ in fold_indices:
         pipeline = Pipeline(
-            [("preprocess", build_preprocessor("linear_neural")), ("lda", LinearDiscriminantAnalysis())]
+            [("preprocess", build_preprocessor("linear_unsupervised")), ("lda", LinearDiscriminantAnalysis())]
         )
         pipeline.fit(X.iloc[train_idx], y[train_idx])
         names = pipeline.named_steps["preprocess"].get_feature_names_out()
@@ -706,12 +706,13 @@ def cmd_dimreduce(args) -> int:
             writer.writerow([base, f"{weight:.8f}", rank])
 
     pca_pipeline = Pipeline(
-        [("preprocess", build_preprocessor("linear_neural")), ("pca", PCA(n_components=0.95, random_state=args.seed))]
+        [("preprocess", build_preprocessor("linear_unsupervised")), ("pca", PCA(n_components=0.95, random_state=args.seed))]
     )
-    pca_pipeline.fit(X, y)
+    # Strictly unsupervised PCA fit (no y)
+    pca_pipeline.fit(X)
     joblib.dump(pca_pipeline, out / "pca_pipeline.joblib", compress=3)
     lda_pipeline = Pipeline(
-        [("preprocess", build_preprocessor("linear_neural")), ("lda", LinearDiscriminantAnalysis())]
+        [("preprocess", build_preprocessor("linear_unsupervised")), ("lda", LinearDiscriminantAnalysis())]
     )
     lda_pipeline.fit(X, y)
     joblib.dump(lda_pipeline, out / "lda_pipeline.joblib", compress=3)
@@ -813,6 +814,85 @@ def cmd_dedup_ablation(args) -> int:
             f"singleton={singleton['mean']:.4f} brier={result['row_weighted_brier']['mean']:.4f}"
         )
     print(f"json -> {out / 'dedup_ablation.json'}")
+    return 0
+
+
+def cmd_feature_ablation(args) -> int:
+    """Dev-only 5-fold coarse-grouped ablation: Raw 24 pre-booking vs +Engineered features."""
+    data_path = Path(args.data)
+    if not data_path.exists():
+        print(f"BLOCKED: development CSV not found: {data_path}")
+        return 1
+    frame = load_dev(data_path)
+    X = frame[PREBOOKING_COLUMNS].copy()
+    y = frame[TARGET].to_numpy(dtype=int)
+    groups = coarse_group_key(frame)
+    fine = fine_group_key(frame)
+    splitter = StratifiedGroupKFold(n_splits=args.folds, shuffle=True, random_state=args.seed)
+    fold_indices = list(splitter.split(X, y, groups))
+
+    models = args.models or list(DIMREDUCE_MODELS)
+    rows: list[dict[str, Any]] = []
+    for model_name in models:
+        variant = variant_by_name(model_name)
+        missing = missing_dependencies(variant)
+        if missing:
+            rows.append(
+                {
+                    "variant": model_name,
+                    "feature_set": "skipped",
+                    "status": "skipped",
+                    "error": f"missing package(s): {', '.join(missing)}",
+                }
+            )
+            print(f"SKIP {model_name}: missing {', '.join(missing)}")
+            continue
+        for feature_set in ("raw", "engineered"):
+            row_aucs, block_aucs, single_aucs, briers, walls = [], [], [], [], []
+            for train_idx, val_idx in fold_indices:
+                started = time.perf_counter()
+                pipeline = build_pipeline(model_name, seed=args.seed, representation="raw", feature_set=feature_set)
+                pipeline.fit(X.iloc[train_idx], y[train_idx])
+                proba = pipeline.predict_proba(X.iloc[val_idx])[:, 1]
+                views = compute_all_views(y[val_idx], proba, fine[val_idx])
+                row_aucs.append(views["row_weighted"]["roc_auc"])
+                briers.append(views["row_weighted"]["brier"])
+                block_aucs.append(views["block_uniform"].get("roc_auc", np.nan))
+                single_aucs.append(views["singleton_only"].get("roc_auc", np.nan))
+                walls.append(time.perf_counter() - started)
+            entry = {
+                "variant": model_name,
+                "feature_set": feature_set,
+                "status": "ok",
+                "row_auc_mean": round(float(np.mean(row_aucs)), 6),
+                "row_auc_std": round(float(np.std(row_aucs)), 6),
+                "block_auc_mean": round(float(np.nanmean(block_aucs)), 6),
+                "singleton_auc_mean": round(float(np.nanmean(single_aucs)), 6),
+                "brier_mean": round(float(np.mean(briers)), 6),
+                "wall_s_mean": round(float(np.mean(walls)), 3),
+            }
+            rows.append(entry)
+            print(
+                f"{model_name:18} {feature_set:10} row={entry['row_auc_mean']:.4f} "
+                f"block={entry['block_auc_mean']:.4f} singleton={entry['singleton_auc_mean']:.4f} "
+                f"brier={entry['brier_mean']:.4f}"
+            )
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(rows).to_csv(out / "feature_ablation.csv", index=False)
+    payload = {
+        "status": "complete",
+        "finished_at": datetime.now(timezone.utc).isoformat(),
+        "data": str(data_path),
+        "data_sha256": sha256_file(data_path),
+        "rows": int(len(frame)),
+        "folds": args.folds,
+        "seed": args.seed,
+        "results": rows,
+    }
+    (out / "feature_ablation.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    print(f"outputs -> {out / 'feature_ablation.csv'}")
     return 0
 
 
@@ -1225,6 +1305,14 @@ def main(argv=None) -> int:
     p.add_argument("--folds", type=int, default=5)
     p.add_argument("--seed", type=int, default=42)
     p.set_defaults(func=cmd_dedup_ablation)
+
+    p = sub.add_parser("feature-ablation", help="Dev-only 5-fold coarse-grouped Raw-24 vs Engineered ablation.")
+    p.add_argument("--data", default=str(DEFAULT_DATA))
+    p.add_argument("--out", default=str(RESULTS / "feature_ablation"))
+    p.add_argument("--folds", type=int, default=5)
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--models", action="append", default=[])
+    p.set_defaults(func=cmd_feature_ablation)
 
     p = sub.add_parser("temporal-check", help="Forward-in-time sanity check on development data.")
     p.add_argument("--data", default=str(DEFAULT_DATA))

@@ -3,3 +3,7 @@ pandas==2.3.3
 scipy==1.15.3
 scikit-learn==1.7.2
 joblib==1.6.0
+lightgbm>=4.5.0
+optuna>=4.0.0
+matplotlib>=3.9.0
+pytest>=8.0.0

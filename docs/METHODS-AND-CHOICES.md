@@ -40,17 +40,22 @@ audit JSON, the saved CSVs and the served pipeline cannot disagree.
 - **Whitespace first, then NA markers.** The raw file pads strings
   (`'BB       '`, `'       NULL'`) and uses several null spellings; stripping
   before mapping `NULL/NA/N/A/...` to missing is the only order that catches them.
-- **Keep all 79,330 rows (no deduplication) in the canonical dataset.** The unit of
-  decision is a room booking, and 41.73% of them were canceled - that is the base
+- **Keep all valid room bookings (~79,147 rows; no deduplication) in the canonical dataset.** The unit of
+  decision is a room booking, and ~41.7% of them were canceled - that is the base
   rate a revenue manager actually faces. Exact duplicate rows are genuine booking
   records, not corruption. Deduplication is kept as a *sensitivity analysis*, not
   as the default (see section 5).
+- **Drop only impossible PMS glitches (~0.23% of raw rows).** `data.py prepare` drops strictly
+  impossible clerical typos: `TotalGuests == 0` (~180 rows with zero humans in the room),
+  `Babies > 4` (2 typo rows: 9 and 10 babies), and `ADR > 1000` or `ADR < 0` (1 typo row:
+  `ADR = 5400`). Exact dropped counts are logged in `clean_report.json`.
+- **Keep real operational edge cases:** `ADR == 0` (855 complimentary/package bookings, flagged
+  with `IsZeroADR`) and `Adults == 0` with `Children + Babies > 0` (adjoining family kids' rooms,
+  flagged with `IsNoAdultWithKids`) are kept intact; `ADRPerGuest` guards division by
+  `max(TotalGuests, 1)` so live inference is always divide-by-zero safe.
 - **`IsCompany` instead of `Company`.** Presence of a company ID is the usable
   pre-booking signal; the ID itself is 95.35% empty and would mostly encode noise.
 - **`Agent` stays categorical.** It is an agency identifier, not a quantity.
-- **No row deletions** for `ADR = 0`, zero adults, unusual child/baby counts:
-  they are rare but real, and the models handle them; deleting them would hide
-  operational edge cases.
 
 ## 4. Grouping: fine vs coarse keys
 
@@ -93,10 +98,13 @@ the confidence intervals.
   boosting `LightGBM`, neural `MLP` - the broadest paradigm coverage that still fits the CPU budget.
 - **Unweighted classes everywhere.** Probabilities stay calibrated (41.7% base rate); the
   business trade-off is handled by threshold choice, not by reweighting.
-- **Model-specific preprocessing**: LightGBM gets native categorical splits (`native_cat`);
-  RandomForest gets fold-fitted target + frequency encoding (`tree_target_enc`); linear/MLP/PCA/LDA
-  get scaled numerics plus encodings (`linear_neural`). Every transform is fitted inside the
-  training fold only.
+- **Model-specific preprocessing (4 branches, all fitted inside training folds only):**
+  LightGBM gets native categorical splits (`native_cat`); RandomForest gets **coarse-group-aware**
+  5-fold target + frequency encoding (`tree_target_enc`); linear/MLP get signed log1p + robust/standard
+  scaled numerics plus coarse-group-aware target/frequency/OHE encodings (`linear_neural`); PCA and LDA
+  strictly use the **purely unsupervised** `linear_unsupervised` branch (zero target encoding).
+  Using `CoarseGroupTargetEncoder` (internal `StratifiedGroupKFold` on `coarse_group_key`) ensures
+  duplicate twins and sibling rooms never leak labels across internal target-encoding folds.
 - **Missing vs unseen**: real absence stays `"Missing"`; rare/unseen test levels become `"__OTHER__"`.
   Merging them would tell the model that an unknown agency is the same as a direct booking.
 - **Optuna TPE, 5-fold coarse-grouped CV, ROC-AUC objective**, budgets 25/15/35/15
@@ -108,10 +116,10 @@ the confidence intervals.
 
 ## 7. PCA / LDA
 
-Fitted strictly inside each fold (`linear_neural -> PCA(0.95)` or `-> LDA`), never on the full
-training file. PCA keeps 95% of variance (50 components on this data); LDA gives one supervised
-component. They are evaluated on all four families with the same triple views, because linear
-projections are expected to help linear/neural models and hurt axis-aligned tree splits.
+Fitted strictly inside each fold (`linear_unsupervised -> PCA(0.95)` or `-> LDA`), never on the full
+training file and **never touching target-encoded features** (`y` is not passed to PCA preprocessing).
+PCA keeps 95% of variance; LDA gives one supervised component. They are evaluated on all four families
+with the same triple views, because linear projections are expected to hurt axis-aligned tree splits.
 
 ## 8. Calibration, threshold and cost
 
@@ -131,8 +139,8 @@ projections are expected to help linear/neural models and hurt axis-aligned tree
 
 ## 10. Serving
 
-`serve.py train` uses `train.csv` only, computes the F1-optimal threshold from 5-fold coarse-grouped
-OOF predictions, refits on all of train, and saves a `manifest.json` with the real algorithm name,
-the 24 pre-booking input fields, the threshold, the triple-view OOF metrics and both SHA-256 hashes.
-`serve.py predict` accepts a 24-field pre-booking record (JSON or CSV), rejects banned columns and
-never retrains.
+`serve.py train` uses `train.csv` only, supports passing the exact threshold selected by `sweep`
+(defaulting to 5-fold coarse-grouped OOF F1-optimal if omitted), refits on all of train, and saves a
+`manifest.json` with the real algorithm name, the 24 pre-booking input fields, the threshold, the
+triple-view OOF metrics and both SHA-256 hashes. `serve.py predict` accepts a 24-field pre-booking
+record (JSON or CSV), rejects banned columns and never retrains.

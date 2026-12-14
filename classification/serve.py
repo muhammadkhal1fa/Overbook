@@ -79,7 +79,14 @@ def classification_metrics(y_true: np.ndarray, proba: np.ndarray, threshold: flo
     }
 
 
-def train_classification(data_path, seed: int = SEED, variant: str = "lgbm_tuned", out_dir=None, save: bool = True) -> dict[str, Any]:
+def train_classification(
+    data_path,
+    seed: int = SEED,
+    variant: str = "lgbm_tuned",
+    out_dir=None,
+    save: bool = True,
+    threshold: float | None = None,
+) -> dict[str, Any]:
     source = Path(data_path)
     frame = pd.read_csv(source)
     missing = [column for column in PREBOOKING_COLUMNS + [TARGET] if column not in frame.columns]
@@ -96,9 +103,10 @@ def train_classification(data_path, seed: int = SEED, variant: str = "lgbm_tuned
         fold_pipeline = build_pipeline(variant, seed=seed)
         fold_pipeline.fit(X.iloc[train_idx], y[train_idx])
         oof[val_idx] = fold_pipeline.predict_proba(X.iloc[val_idx])[:, 1]
-    threshold, oof_best_f1 = tune_threshold(y, oof)
+    oof_threshold, oof_best_f1 = tune_threshold(y, oof)
+    chosen_threshold = float(oof_threshold if threshold is None else threshold)
     fine_keys = fine_group_key(frame)
-    views = compute_all_views(y, oof, fine_keys, threshold)
+    views = compute_all_views(y, oof, fine_keys, chosen_threshold)
     cv_metrics = views["row_weighted"]
     cv_metrics["best_f1"] = float(oof_best_f1)
     cv_metrics["views"] = {name: value for name, value in views.items() if name != "row_weighted"}
@@ -115,7 +123,7 @@ def train_classification(data_path, seed: int = SEED, variant: str = "lgbm_tuned
         "seed": seed,
         "rows": int(len(frame)),
         "feature_columns": PREBOOKING_COLUMNS,
-        "threshold": float(threshold),
+        "threshold": chosen_threshold,
         "oof_best_f1": float(oof_best_f1),
         "cv_metrics": cv_metrics,
         "data_path": str(source),
@@ -205,7 +213,14 @@ def predict_cancel(artifact, rows, threshold: float | None = None) -> list[dict[
 
 
 def cmd_train(args):
-    result = train_classification(args.data, args.seed, args.variant, args.out_dir, save=not args.no_save)
+    result = train_classification(
+        args.data,
+        args.seed,
+        args.variant,
+        args.out_dir,
+        save=not args.no_save,
+        threshold=args.threshold,
+    )
     summary = {
         "task": result["task"],
         "model": result["model"],
@@ -234,14 +249,15 @@ def main(argv=None):
     p.add_argument("--seed", type=int, default=SEED)
     p.add_argument("--out-dir", default=str(DEFAULT_ARTIFACT_DIR))
     p.add_argument("--variant", choices=list(VARIANT_NAMES), default="lgbm_tuned")
+    p.add_argument("--threshold", type=float, default=None, help="Optional fixed decision threshold (defaults to OOF F1-optimal).")
     p.add_argument("--no-save", action="store_true")
     p.set_defaults(func=cmd_train)
 
     p = sub.add_parser("predict", help="Score bookings with the saved classifier. Never retrains.")
     p.add_argument("--artifact", default=str(DEFAULT_ARTIFACT_DIR / "lgbm_tuned.joblib"))
     group = p.add_mutually_exclusive_group(required=True)
-    group.add_argument("--input", help="CSV with the 23 pre-booking fields.")
-    group.add_argument("--json", help="One booking as a JSON object with the 23 pre-booking fields.")
+    group.add_argument("--input", help="CSV with the 24 pre-booking fields.")
+    group.add_argument("--json", help="One booking as a JSON object with the 24 pre-booking fields.")
     p.add_argument("--threshold", type=float, default=None)
     p.set_defaults(func=cmd_predict)
 

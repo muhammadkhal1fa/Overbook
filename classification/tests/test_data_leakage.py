@@ -39,12 +39,52 @@ def test_normalise_strips_maps_na_and_derives_iscompany(raw_h2):
     assert (frame.loc[~present, "IsCompany"] == 0).all()
 
 
-def test_keeps_all_rows(prepared):
-    dedup = json.loads((prepared / "clean_report.json").read_text(encoding="utf-8"))
-    clean = pd.read_csv(prepared / "clean.csv")
+def test_keeps_all_valid_rows_and_drops_only_glitches(tmp_path):
+    from classification.tests.conftest import synthetic_raw
+
+    raw_df = synthetic_raw(n_rows=90, duplicate_rows=20)
+    # Inject 3 impossible PMS glitches + 2 valid edge cases (ADR=0, kids-only room)
+    glitch_zero_guests = raw_df.iloc[0].copy()
+    glitch_zero_guests["Adults"] = "0"
+    glitch_zero_guests["Children"] = "0"
+    glitch_zero_guests["Babies"] = "0"
+
+    glitch_babies = raw_df.iloc[1].copy()
+    glitch_babies["Babies"] = "9"
+
+    glitch_adr = raw_df.iloc[2].copy()
+    glitch_adr["ADR"] = "5400"
+
+    valid_zero_adr = raw_df.iloc[3].copy()
+    valid_zero_adr["ADR"] = "0"
+
+    valid_kids_room = raw_df.iloc[4].copy()
+    valid_kids_room["Adults"] = "0"
+    valid_kids_room["Children"] = "2"
+    valid_kids_room["Babies"] = "0"
+
+    augmented = pd.concat(
+        [raw_df, pd.DataFrame([glitch_zero_guests, glitch_babies, glitch_adr, valid_zero_adr, valid_kids_room])],
+        ignore_index=True,
+    )
+    raw_path = tmp_path / "H2_aug.csv"
+    out = tmp_path / "processed_aug"
+    augmented.to_csv(raw_path, index=False)
+    data.main(["prepare", "--input", str(raw_path), "--outdir", str(out), "--target", "IsCanceled"])
+
+    report = json.loads((out / "clean_report.json").read_text(encoding="utf-8"))
+    clean = pd.read_csv(out / "clean.csv")
     assert list(clean.columns) == PREBOOKING_COLUMNS + [TARGET]
-    assert dedup["exact_duplicate_rows"] > 0
-    assert len(clean) == dedup["rows"] == 110
+    assert report["exact_duplicate_rows"] > 0
+    gf = report["glitch_filter"]
+    assert gf["zero_guests_dropped"] == 1
+    assert gf["anomalous_babies_dropped"] == 1
+    assert gf["extreme_adr_dropped"] == 1
+    assert gf["total_glitches_dropped"] == 3
+    assert len(clean) == report["rows"] == len(augmented) - 3
+    # Valid edge cases preserved
+    assert (clean["ADR"] == 0).any()
+    assert ((clean["Adults"] == 0) & (clean["Children"] > 0)).any()
 
 
 def test_train_holdout_columns_and_no_leakage(prepared):

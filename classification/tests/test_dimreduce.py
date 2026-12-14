@@ -13,6 +13,8 @@ def test_base_feature_aggregation():
     assert run.base_feature_name("Meal_BB") == "Meal"
     assert run.base_feature_name("DepositType_Non Refund") == "DepositType"
     assert run.base_feature_name("Agent_MarketSegment") == "Agent_MarketSegment"
+    assert run.base_feature_name("Country_te") == "Country"
+    assert run.base_feature_name("Agent_MarketSegment_9_Online TA") == "Agent_MarketSegment"
     assert run.base_feature_name("TotalNights") == "TotalNights"
 
 
@@ -51,3 +53,20 @@ def test_lda_coefficients_are_base_features(prepared, tmp_path):
     assert all("=" not in name for name in names)
     assert all("__" not in name for name in names)
     assert "Meal" in names
+
+
+def test_feature_ablation_runs(prepared, tmp_path):
+    out = tmp_path / "ablation"
+    code = run.main(
+        [
+            "feature-ablation",
+            "--data", str(prepared / "train.csv"),
+            "--out", str(out),
+            "--folds", "2",
+            "--models", "logreg_baseline",
+        ]
+    )
+    assert code == 0
+    df = pd.read_csv(out / "feature_ablation.csv")
+    assert set(df["feature_set"]) == {"raw", "engineered"}
+    assert (df["status"] == "ok").all()

@@ -218,14 +218,20 @@ def representation_step(representation: str, seed: int = 42):
     raise ValueError(f"unknown representation: {representation}")
 
 
-def build_pipeline(name: str, seed: int = 42, representation: str = "raw") -> Pipeline:
+def build_pipeline(
+    name: str,
+    seed: int = 42,
+    representation: str = "raw",
+    feature_set: str = "engineered",
+) -> Pipeline:
     variant = variant_by_name(name)
     missing = missing_dependencies(variant)
     if missing:
         raise ImportError(f"{name} needs missing package(s): {', '.join(missing)}")
     estimator = variant.build(seed)
-    preprocessing = variant.preprocessing if representation == "raw" else "linear_neural"
-    steps: list[tuple[str, Any]] = [("preprocess", build_preprocessor(preprocessing))]
+    # PCA and LDA strictly use the purely unsupervised branch (zero TargetEncoder)
+    preprocessing = variant.preprocessing if representation == "raw" else "linear_unsupervised"
+    steps: list[tuple[str, Any]] = [("preprocess", build_preprocessor(preprocessing, feature_set=feature_set))]
     projection = representation_step(representation, seed)
     if projection is not None:
         steps.append(("projection", projection))

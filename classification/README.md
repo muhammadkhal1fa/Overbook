@@ -1,63 +1,59 @@
-# classification - five scripts
+# classification — Canonical Task B Pipeline (City Hotel H2)
 
-Every classification script lives in exactly one of these five files. Everything else in this
-folder is data, results, tests or documentation.
+Core modules in `classification/`:
 
-| script | role | subcommands |
+| module | role | subcommands |
 |---|---|---|
-| `data.py` | clean, audit, split, featurize, preprocessors | `prepare` `inspect` `leakage` `clean` `split` `pipeline-spec` |
-| `models.py` | variant registry + pipeline factory | - |
-| `run.py` | matrix, tuning, threshold sweep, final holdout audit | `matrix` `tune` `sweep` `audit` |
-| `report.py` | leaderboard, compare-all, PCA/LDA study | `leaderboard` `compare` `dimreduce` |
-| `serve.py` | train / save / load / predict the served classifier | `train` `predict` |
+| `schema.py` | single source of truth: 24 pre-booking fields, 9-column leakage firewall, `fine_group_key`, `coarse_group_key` | — |
+| `data.py` | inspect, normalise, drop impossible PMS glitches, leakage audit, 80/20 coarse-grouped split, SHA-256 holdout lock | `prepare` `inspect` `leakage` `clean` `split` `pipeline-spec` |
+| `features.py` | `BookingFeatureEngineer` (24 raw -> 50 engineered), `RareCategoryGrouper`, `CoarseGroupTargetEncoder`, 4 preprocessing branches | — |
+| `models.py` | 4-family / 8-variant registry (`logreg`, `rf`, `lgbm`, `mlp` baseline + tuned) + representation axis (`raw`, `pca`, `lda`) | — |
+| `run.py` | matrix, Optuna tuning, PCA/LDA study, feature ablation, dedup ablation, temporal drift check, calibration/cost sweep, single holdout audit | `matrix` `tune` `dimreduce` `feature-ablation` `dedup-ablation` `temporal-check` `sweep` `audit` |
+| `report.py` | leaderboard, multi-dir compare, PCA/LDA summary, full markdown report | `leaderboard` `compare` `dimreduce` `write-report` |
+| `serve.py` | train / save / load / predict the served classifier with `manifest.json` + SHA-256 + leakage guard | `train` `predict` |
 
-`tests/` holds the compare-harness tests (`python -m pytest classification/tests -q`).
+`tests/` holds the automated test suite (`python -m pytest classification/tests -q`).
 
 ## Exact commands
 
 ```sh
-python classification/data.py prepare --input H2.csv --outdir data/processed --target IsCanceled
-python classification/data.py prepare --input H2.csv --outdir data/processed_nodedup --target IsCanceled --keep-duplicates
+# 1. Prepare canonical dataset (keeps all valid room rows; drops only ~0.23% impossible PMS glitches)
+python classification/data.py prepare --input /path/to/H2.csv --outdir data/processed --target IsCanceled
 
-python classification/run.py matrix --data data/processed/train.csv --folds 5 --seeds 42,7,2026
-python classification/run.py matrix --data data/processed_nodedup/train.csv --grouped --representation raw --representation pca --representation lda --folds 5
-python classification/run.py tune --trials 48
-python classification/run.py sweep --results classification/experiments/results/next_steps_eval
-python classification/run.py audit --confirm-final
+# 2. Verify raw-24 vs +engineered ablation on dev folds
+python classification/run.py feature-ablation --data data/processed/train.csv --folds 5 --seed 42
 
-python classification/report.py leaderboard
-python classification/report.py compare --metric roc_auc
-python classification/report.py dimreduce
+# 3. Hyperparameter tuning (Optuna TPE, 5-fold coarse-grouped CV on dev only)
+python classification/run.py tune --data data/processed/train.csv --out classification/experiments/results/taskb/tuning
 
-python classification/serve.py train --data H2.csv
-python classification/serve.py predict --input bookings.csv
+# 4. Baseline vs tuned matrix (8 variants x 3 seeds x 5 coarse-grouped folds)
+python classification/run.py matrix --data data/processed/train.csv --out classification/experiments/results/taskb --folds 5 --seeds 42,7,2026
+
+# 5. Strictly unsupervised PCA/LDA study, duplicate ablation, temporal drift check, calibration & cost sweep
+python classification/run.py dimreduce --data data/processed/train.csv --out classification/experiments/results/taskb/dimreduce
+python classification/run.py dedup-ablation --data-dir data/processed --out classification/experiments/results/taskb/dedup_ablation
+python classification/run.py temporal-check --data data/processed/train.csv --out classification/experiments/results/taskb/temporal_check
+python classification/run.py sweep --results classification/experiments/results/taskb --out classification/experiments/results/taskb/sweep --champion lgbm_tuned
+
+# 6. Single final holdout audit (verifies SHA-256 lock; refuses re-run without --force-overwrite)
+python classification/run.py audit --confirm-final --results classification/experiments/results/taskb --variant lgbm_tuned --threshold 0.45
+
+# 7. Serve (train on train.csv only, predict on 24 pre-booking fields; never retrains at predict time)
+python classification/serve.py train --data data/processed/train.csv --variant lgbm_tuned --threshold 0.45
+python classification/serve.py predict --artifact classification/artifacts/lgbm_tuned.joblib --input bookings.csv
 ```
 
-## Optional model families
+Or run the entire resumable pipeline end-to-end:
 
-`modern` variants import their package lazily and are logged as `skipped` (with the missing
-package named) when it is absent:
+```sh
+python -u classification/experiments/taskb_pipeline.py
+```
 
-| variant | install |
-|---|---|
-| `xrfm_d` | `pip install pytabkit` |
-| `grande_torch` | `pip install "git+https://github.com/s-marton/GRANDE.git"` |
-| `rulefit_300` | `pip install imodels` |
-| `ebm_modern` | `pip install interpret` |
-| `hgb_no_interactions`, `adaboost_d3` | none (scikit-learn only) |
+## Rules & Invariants
 
-## Rules
-
-- Prediction point: the instant the guest clicks Book Now. `ReservationStatus`,
-  `ReservationStatusDate`, `AssignedRoomType`, `BookingChanges`, `DaysInWaitingList`,
-  `Company` and row ids are never model features (the firewall in `data.py` / `models.py`).
-- `H2.csv` is referenced by pointer, never copied into the repo.
-- The holdout (`data/processed/holdout.csv`, locked by SHA-256 in `holdout.lock.json`) is read
-  only by `run.py audit --confirm-final`, exactly once. Model selection happens on development
-  folds only.
-- Results directories stay at `classification/experiments/results/` (gitignored). `--grouped`
-  folds by booking identity and is mandatory when training on the no-dedup dataset.
-- Measurement caveat: plain CV at one seed is noisy. The fold standard deviation here is
-  ~0.004, and tuned variants are optimistically biased because their hyperparameters were
-  selected on the same folds. Treat gaps under ~0.004 as noise and prefer paired
-  per-fold comparisons or repeated seeds.
+- **Prediction point:** the instant the guest clicks **Book Now**. Nine columns (`ReservationStatus`, `ReservationStatusDate`, `AssignedRoomType`, `BookingChanges`, `DaysInWaitingList`, `ArrivalDateWeekNumber`, `Company`, `IsCanceled`, `SourceRowNumber`) are banned by `classification/schema.py` and rejected at prepare, experiment, and inference time.
+- **Data cleaning:** drops only impossible PMS glitches (`TotalGuests == 0`, `Babies > 4`, `ADR > 1000`, `ADR < 0`). Keeps `ADR == 0` (`IsZeroADR`), keeps adjoining kids-only rooms (`IsNoAdultWithKids`), and keeps all valid room rows (no deduplication in `prepare`).
+- **Leakage-free preprocessing:** `RareCategoryGrouper` keeps `"Missing"` separate from `"__OTHER__"` per fold; `CoarseGroupTargetEncoder` uses coarse-grouped internal `StratifiedGroupKFold` (zero twin/sibling target leakage); PCA and LDA strictly use `linear_unsupervised` (zero target encoding).
+- **Single-use holdout:** `data/processed/holdout.csv` is read-only and SHA-256 locked in `holdout.lock.json`, read only once by `run.py audit --confirm-final`.
+- **Artifacts notice:** Older `.joblib` files committed under `classification/artifacts/` (`histgb_plain.joblib`, `logistic_classifier.joblib`) are phase-1 historical artifacts; re-run `serve.py train` on prepared `data/processed/train.csv` to produce a current `lgbm_tuned.joblib` and updated `manifest.json`.
+- **Measurement caveat:** Hyperparameter tuning selects parameters on development CV folds (non-nested CV). Treat small CV gaps inside fold std as noise, prefer 3-seed paired comparisons and triple views (`row_weighted`, `block_uniform`, `singleton_only`), and rely on the single untouched holdout read for final unbiased evaluation.

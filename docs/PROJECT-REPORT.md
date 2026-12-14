@@ -1,3 +1,6 @@
+> [!NOTE]
+> **Historical Phase-1 Report (Deduplicated 52,580-row Era):** This report records the 2026-12-11 `phase1-classification` deduplicated run (`histgb_plain`, 42,064 / 10,516 split, 47 historical variants). For the current canonical keep-all 4-family pipeline (`Adham-Classification` HEAD), see `docs/METHODS-AND-CHOICES.md` and `docs/ARCHITECTURE.md`.
+
 # Overbook - Classification Project Report
 
 Branch: `phase1-classification` · Repo: `F:/Notes/Projects/GENERAL/Overbook` · Report date: 2026-12-11

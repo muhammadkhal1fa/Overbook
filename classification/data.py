@@ -1,6 +1,6 @@
-"""Canonical data pipeline: clean H2, deduplicate, firewall leakage, split, spec.
+"""Canonical data pipeline: clean H2, drop impossible PMS glitches, firewall leakage, split, spec.
 
-``prepare`` is the only data builder:
+``prepare`` is the only data builder (keeps all valid room rows; no deduplication):
     python classification/data.py prepare --input F:/.../H2.csv --outdir data/processed --target IsCanceled
 """
 from __future__ import annotations
@@ -100,6 +100,43 @@ def normalise(raw):
     df = df.loc[df[TARGET].notna()].reset_index(drop=True)
     df[TARGET] = df[TARGET].astype(int)
     return df
+
+
+def drop_impossible_glitches(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, int]]:
+    """Drop only impossible PMS glitch rows while preserving valid edge cases.
+
+    Drops:
+    - TotalGuests == 0 (Adults + Children + Babies == 0: zero humans in room)
+    - Babies > 4 (impossible typo rows such as Babies = 9 or 10)
+    - ADR > 1000 or ADR < 0 (impossible rate typo such as ADR = 5400)
+
+    Keeps:
+    - ADR == 0 (real complimentary / package bookings)
+    - Adults == 0 with Children + Babies > 0 (adjoining family/kids rooms)
+    - All valid duplicate room bookings (unit of decision is a room booking)
+    """
+    adults = df["Adults"].fillna(0.0)
+    children = df["Children"].fillna(0.0)
+    babies = df["Babies"].fillna(0.0)
+    adr = df["ADR"]
+
+    zero_guests = (adults + children + babies) <= 0
+    anomalous_babies = babies > 4
+    extreme_adr = adr > 1000
+    negative_adr = adr < 0
+    glitch_mask = zero_guests | anomalous_babies | extreme_adr | negative_adr
+
+    cleaned = df.loc[~glitch_mask].reset_index(drop=True)
+    report = {
+        "rows_before_glitch_filter": int(len(df)),
+        "zero_guests_dropped": int(zero_guests.sum()),
+        "anomalous_babies_dropped": int(anomalous_babies.sum()),
+        "extreme_adr_dropped": int(extreme_adr.sum()),
+        "negative_adr_dropped": int(negative_adr.sum()),
+        "total_glitches_dropped": int(glitch_mask.sum()),
+        "rows_after_glitch_filter": int(len(cleaned)),
+    }
+    return cleaned, report
 
 
 def deduplicate(df):
@@ -225,9 +262,10 @@ def build_pipeline_spec(train_path, output=None):
         "high_cardinality_categorical": HIGH_CARD_CAT_COLS,
         "low_cardinality_categorical": LOW_CARD_CAT_COLS,
         "preprocessors": {
-            "native_cat": "median impute numerics; rare-category grouping to pandas category dtype (LightGBM native splits)",
-            "tree_target_enc": "median impute; 5-fold target encoding + frequency encoding for high cardinality; one-hot for low cardinality",
-            "linear_neural": "median impute; signed log1p + robust scaling for skewed numerics; standard scaling elsewhere; target + frequency encoding; one-hot",
+            "native_cat": "median impute + missing indicator numerics; per-fold rare-category grouping ('Missing' separate from '__OTHER__') to pandas category dtype (LightGBM native splits)",
+            "tree_target_enc": "median impute + missing indicator; coarse-group-aware 5-fold target encoding + frequency encoding for high cardinality; one-hot for low cardinality",
+            "linear_neural": "median impute + missing indicator; signed log1p + robust scaling for skewed numerics; standard scaling elsewhere; coarse-group-aware 5-fold target + frequency encoding; one-hot",
+            "linear_unsupervised": "purely unsupervised (zero target encoding): median impute + missing indicator; signed log1p + robust scaling for skewed numerics; standard scaling elsewhere; per-fold rare-category grouping + one-hot (for PCA and LDA)",
         },
         "banned_absent": sorted(BANNED - {TARGET}),
         "estimator": "per-variant (see classification/models.py)",
@@ -295,9 +333,15 @@ def run_prepare(input_path, outdir, output=None, target=TARGET, seed=42, n_split
     statuses.append("inspect:ok")
 
     frame = normalise(raw)
+    rows_after_normalise = int(len(frame))
+    target_rate_raw = round(float(frame[TARGET].mean()), 6)
+    frame, glitch_report = drop_impossible_glitches(frame)
     diagnostics = block_diagnostics(frame)
     diagnostics["rows_raw"] = int(len(raw))
-    diagnostics["target_rate_raw"] = round(float(frame[TARGET].mean()), 6)
+    diagnostics["rows_after_normalise"] = rows_after_normalise
+    diagnostics["target_rate_raw"] = target_rate_raw
+    diagnostics["target_rate_clean"] = round(float(frame[TARGET].mean()), 6)
+    diagnostics["glitch_filter"] = glitch_report
     save_csv(frame, out / "clean_raw.csv")
 
     clean, leakage_report = apply_leakage(frame)
@@ -407,7 +451,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="data.py", description="Clean, audit, split and featurize the H2 booking data.")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("prepare", help="Full chain: inspect -> normalise -> dedup -> leakage -> split -> spec.")
+    p = sub.add_parser("prepare", help="Full chain: inspect -> normalise -> drop glitches -> leakage -> coarse-group split -> spec (keeps all valid room rows).")
     p.add_argument("--input", required=True)
     p.add_argument("--outdir", default="data/processed")
     p.add_argument("--output", default=None)
