@@ -65,14 +65,28 @@ join, so the output is unchanged.
 - The LightGBM A/B, same folds and parameters:
   padded/raw OOF ROC-AUC `0.942189` vs normalized `0.942189`,
   delta `0.000000`, max absolute OOF probability difference `0.0`.
-  Trees are invariant to category relabeling, so the fix is a pure hygiene
-  change for the existing models.
 - After `prepare_xy`, zero padded values, zero literal `"NULL"` tokens, and
   zero missing categoricals reach the model matrices.
 
-Because the A/B delta is exactly zero, the committed `exp-0001`-`exp-0005`
-artifacts remain valid and were not re-run. Only category labels in future
-importances and reports are cleaner.
+### Re-run record (2026-12-14)
+
+The A/B was only run for LightGBM, so the other paths were re-run on the
+normalized inputs rather than assumed unchanged. Same folds, same configs,
+`exp-0001`, `exp-0003`, `exp-0004` and `exp-0005` were regenerated:
+
+| Experiment | OOF ROC-AUC (before -> after) | Test ROC-AUC (before -> after) |
+|---|---|---|
+| exp-0001 logistic regression | 0.901274 -> 0.901236 | 0.890958 -> 0.890828 |
+| exp-0003 LightGBM | 0.942189 -> 0.942189 | 0.934034 -> 0.933939 |
+| exp-0004 XGBoost | 0.941393 -> 0.941070 | 0.934436 -> 0.935386 |
+| exp-0005 ensemble | 0.943926 -> 0.943926 | 0.937807 -> 0.937759 |
+
+CatBoost (`exp-0002`) was verified unchanged and reproduces its committed
+metrics. LightGBM is exactly unchanged. The logistic and XGBoost shifts are
+fourth-decimal effects of a renamed category vocabulary: XGBoost enumerates
+categorical split candidates in category-code order, so relabelling can move
+which splits are considered. No ordering statistic, selection decision or
+reported conclusion changes, and the artifacts now match the code that ships.
 
 ## Consequences
 

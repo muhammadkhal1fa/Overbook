@@ -60,13 +60,13 @@ The 95% variance rule is fixed before any model is scored, so the component coun
 
 | Arm | Components fitted | OOF ROC-AUC | Δ vs no PCA |
 |---|---:|---:|---:|
-| No reduction | 255 | 0.901274 | — |
-| PCA 10 components | 10.0 | 0.774918 | -0.1264 |
+| No reduction | 255 | 0.901236 | — |
+| PCA 10 components | 10.0 | 0.774918 | -0.1263 |
 | PCA 80% variance | 17.0 | 0.852531 | -0.0487 |
 | PCA 25 components | 25.0 | 0.873980 | -0.0273 |
 | PCA 90% variance | 26.0 | 0.875440 | -0.0258 |
 | PCA 95% variance | 38.9 | 0.891146 | -0.0101 |
-| PCA 50 components | 50.0 | 0.894404 | -0.0069 |
+| PCA 50 components | 50.0 | 0.894404 | -0.0068 |
 | PCA 99% variance | 86.9 | 0.897064 | -0.0042 |
 | LDA 1 component | 1.0 | 0.895833 | -0.0054 |
 
@@ -82,7 +82,7 @@ The curve has a clear knee at 95%. Widening 90% → 95% (26 → 39 components) b
 
 | Configuration | OOF ROC-AUC | Test ROC-AUC | Test PR-AUC | Test F1 | CV time |
 |---|---:|---:|---:|---:|---:|
-| Original features (exp-0001) | 0.901274 | 0.890958 | 0.873992 | 0.7683 | 14s |
+| Original features (exp-0001) | 0.901236 | 0.890828 | 0.873845 | 0.7660 | 28s |
 | PCA 95% (exp-0006) | 0.891146 | 0.886993 | 0.869905 | 0.7673 | 13s |
 | LDA 1 component (exp-0009) | 0.895833 | 0.891796 | 0.868195 | 0.7697 | 14s |
 
@@ -92,7 +92,7 @@ The dense control (exp-0007) exists so that the PCA comparison is not confounded
 
 | Configuration | OOF ROC-AUC | Test ROC-AUC | Test PR-AUC | Test F1 | CV time |
 |---|---:|---:|---:|---:|---:|
-| Native categorical, no PCA (exp-0003) | 0.942189 | 0.934034 | 0.921878 | 0.8182 | 25s |
+| Native categorical, no PCA (exp-0003) | 0.942189 | 0.933939 | 0.921778 | 0.8181 | 88s |
 | Dense one-hot, no PCA (exp-0007) | 0.942010 | 0.934176 | 0.922535 | 0.8196 | 39s |
 | Dense one-hot + PCA 95% (exp-0008) | 0.927804 | 0.927187 | 0.914285 | 0.8141 | 58s |
 
@@ -100,11 +100,30 @@ The dense control (exp-0007) exists so that the PCA comparison is not confounded
 
 | Comparison | Δ OOF ROC-AUC | Δ Test ROC-AUC |
 |---|---:|---:|
-| Logistic regression: PCA - original | -0.0101 | -0.0040 |
-| Logistic regression: LDA - original | -0.0054 | +0.0008 |
-| LightGBM: dense - native encoding | -0.0002 | +0.0001 |
+| Logistic regression: PCA - original | -0.0101 | -0.0038 |
+| Logistic regression: LDA - original | -0.0054 | +0.0010 |
+| LightGBM: dense - native encoding | -0.0002 | +0.0002 |
 | LightGBM: PCA - dense control | -0.0142 | -0.0070 |
 | LightGBM: PCA - native baseline | -0.0144 | -0.0068 |
+
+### 5.4 Block-bootstrap intervals on the deltas
+
+A point difference says nothing about whether it is real. The deltas below are re-estimated with a paired block bootstrap: whole `group_id` blocks are resampled with replacement (2,000 replicates, seed 42), so duplicate bookings stay together. Row-level resampling would overstate precision because the development set has 67,433 rows but only 44,089 booking groups.
+
+| Comparison | Split | Δ ROC-AUC | 95% CI | Bootstrap p |
+|---|---|---:|---|---:|
+| Logistic regression: PCA - original | oof | -0.0101 | (-0.0138, -0.0064) | 0.000 |
+| Logistic regression: PCA - original | test | -0.0038 | (-0.0118, +0.0034) | 0.159 |
+| Logistic regression: LDA - original | oof | -0.0054 | (-0.0067, -0.0041) | 0.000 |
+| Logistic regression: LDA - original | test | +0.0010 | (-0.0047, +0.0093) | 0.458 |
+| LightGBM: dense - native encoding | oof | -0.0002 | (-0.0011, +0.0008) | 0.324 |
+| LightGBM: dense - native encoding | test | +0.0002 | (-0.0020, +0.0025) | 0.422 |
+| LightGBM: PCA - dense control | oof | -0.0142 | (-0.0161, -0.0122) | 0.000 |
+| LightGBM: PCA - dense control | test | -0.0070 | (-0.0111, -0.0029) | 0.002 |
+
+On out-of-fold predictions every reduction interval excludes zero: the PCA and LDA losses are larger than fold noise, and the encoding change is the only comparison whose interval contains zero. On the smaller test set only the LightGBM PCA loss stays significant; the logistic deltas are within test noise. That is the expected pattern when selection happens on OOF and the test set is used once.
+
+Reproduce with `python -m src.evaluation.bootstrap --left exp-0006_logreg_pca --right exp-0001_logreg_baseline`.
 
 ## 6. LDA
 
@@ -112,7 +131,7 @@ For a binary target LDA projects to a single supervised component. It is fitted 
 
 Each fold retained 1 component, as expected for a binary target.
 
-The LDA gap is -0.0054 OOF AUC, smaller than the fold-to-fold spread of the baseline (±0.0084), and its test delta is positive. The honest reading is that a single supervised component is *not worse* than the full one-hot representation, not that LDA improves it; model selection stays on OOF AUC, which favours the original features.
+The LDA gap is -0.0054 OOF AUC, smaller than the fold-to-fold spread of the baseline (±0.0085), and its test delta is positive. The honest reading is that a single supervised component is *not worse* than the full one-hot representation, not that LDA improves it; model selection stays on OOF AUC, which favours the original features.
 
 One artefact to note when reading `reduction_summary.csv`: `LinearDiscriminantAnalysis.explained_variance_ratio_` sums to 1.0 by construction because it measures the retained discriminative directions, not total feature variance. Its `components_for_*` fields are therefore not comparable with the PCA rows; only `n_components` is used from the LDA record.
 
@@ -155,3 +174,4 @@ python -m src.evaluation.pca_report
 | `reports/figures/pca_explained_variance.png` | variance curve |
 | `reports/figures/pca_explained_variance.csv` | curve data |
 | `reports/figures/pca_sensitivity.csv` | component-count sweep |
+| `reports/figures/bootstrap_*.json` | paired block-bootstrap deltas |

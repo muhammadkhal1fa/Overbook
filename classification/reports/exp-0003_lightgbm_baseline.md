@@ -2,21 +2,27 @@
 
 ## Summary
 
-LightGBM is competitive with CatBoost and dramatically faster. It has the best cross-validation ROC-AUC among the current models, while CatBoost retains a small edge on the held-out test set.
+LightGBM reaches a cross-validation ROC-AUC of 0.9422 (±0.0066) and a held-out test ROC-AUC of 0.9339 on the leak-free 26-feature set.
+
+The F1-optimal out-of-fold threshold is `0.412802`. At that threshold test F1 is 0.8181; at a fixed 0.5 threshold it is 0.8170.
 
 ## Configuration
 
-- Model: `LGBMClassifier`
-- Trees: 1000
-- Learning rate: 0.05
-- Leaves: 63
-- Minimum child samples: 50
-- Feature fraction: 0.8
-- Bagging fraction: 0.8
-- L2 regularization: 1.0
-- Categorical features: native pandas `category` dtype
-- Categorical missing values: `"Unknown"`
-- CV: 10-fold `StratifiedGroupKFold` from `cv_fold`
+- Experiment: `exp-0003` (`exp-0003_lightgbm_baseline`)
+- Model: `lightgbm`
+- `n_estimators`: `1000`
+- `learning_rate`: `0.05`
+- `num_leaves`: `63`
+- `min_child_samples`: `50`
+- `feature_fraction`: `0.8`
+- `bagging_fraction`: `0.8`
+- `bagging_freq`: `1`
+- `reg_lambda`: `1.0`
+- `random_state`: `42`
+- `n_jobs`: `-1`
+- `verbose`: `-1`
+- Encoding: `native` (native categorical handling)
+- CV: 10-fold group-aware from `cv_fold`
 - Threshold: F1-optimal on pooled OOF predictions
 - Test set: evaluated once
 
@@ -50,38 +56,35 @@ Selected threshold: `0.412802`
 
 | Metric | F1-optimal threshold | Fixed 0.5 |
 |---|---:|---:|
-| ROC-AUC | 0.9340 | 0.9340 |
-| PR-AUC | 0.9219 | 0.9219 |
-| Accuracy | 0.8475 | 0.8525 |
-| Precision | 0.8137 | 0.8458 |
+| ROC-AUC | 0.9339 | 0.9339 |
+| PR-AUC | 0.9218 | 0.9218 |
+| Accuracy | 0.8474 | 0.8523 |
+| Precision | 0.8133 | 0.8454 |
 | Recall | 0.8229 | 0.7904 |
-| F1 | 0.8182 | 0.8172 |
+| F1 | 0.8181 | 0.8170 |
 
 Confusion matrix at the selected threshold:
 
 ```text
-[[6000,  935],
- [ 879, 4083]]
+[[ 5998,   937],
+ [  879,  4083]]
 ```
 
 ## Comparison
 
-| Metric | exp-0002 CatBoost | exp-0003 LightGBM |
-|---|---:|---:|
-| CV ROC-AUC | 0.9403 | 0.9422 |
-| Test ROC-AUC | 0.9356 | 0.9340 |
-| Test PR-AUC | 0.9230 | 0.9219 |
-| Test F1 | 0.8180 | 0.8182 |
-| CV runtime | 546.69s | 24.74s |
-
-LightGBM is 22x faster in cross-validation. The OOF-to-test ROC-AUC gap is about 0.0082, larger than CatBoost's 0.0047.
+| Experiment | CV ROC-AUC | Test ROC-AUC | Test PR-AUC | Test F1 | CV time |
+|---|---:|---:|---:|---:|---:|
+| `exp-0001_logreg_baseline` | 0.9012 | 0.8908 | 0.8738 | 0.7660 | 28s |
+| `exp-0002_catboost_baseline` | 0.9403 | 0.9356 | 0.9230 | 0.8180 | 547s |
+| `exp-0003_lightgbm_baseline` | 0.9422 | 0.9339 | 0.9218 | 0.8181 | 88s |
+| `exp-0004_xgboost_baseline` | 0.9411 | 0.9354 | 0.9226 | 0.8182 | 84s |
+| `exp-0005_ensemble_stack` | 0.9439 | 0.9378 | 0.9252 | 0.8207 | — |
 
 ## Details
 
 - Experiment record: `classification/experiments/exp-0003_lightgbm_baseline/`
 - Config: `classification/configs/classification/lightgbm_baseline.yaml`
-- Code: `classification/src/models/lightgbm_model.py`
 - Artifacts: `classification/artifacts/experiments/exp-0003_lightgbm_baseline/`
 - Date: 2026-12-11
 
-LightGBM is marked `active` and retained for comparison and ensembling.
+Status: `active`.

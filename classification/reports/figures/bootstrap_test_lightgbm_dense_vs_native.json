@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "left": "exp-0007_lightgbm_dense",
+    "right": "exp-0003_lightgbm_baseline",
+    "split": "test",
+    "seed": 42,
+    "alpha": 0.05
+  },
+  "metric": "roc_auc",
+  "observed": 0.00023683963515652717,
+  "mean": 0.00023813699500392172,
+  "std": 0.0011353500366727619,
+  "ci_low": -0.0020002731950683303,
+  "ci_high": 0.0025356010872009524,
+  "p_direction": 0.422,
+  "n_boot": 2000,
+  "n_groups": 7804,
+  "n_rows": 11897
+}

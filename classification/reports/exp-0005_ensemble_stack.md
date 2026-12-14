@@ -1,23 +1,20 @@
-# exp-0005 - CatBoost + LightGBM OOF Ensemble
+# exp-0005 - Ensemble OOF Stack
 
 ## Summary
 
-The best new experiment is an equal probability blend of CatBoost and LightGBM. It is the current best model on `split_v2`, improving test ROC-AUC from 0.9356 to 0.9378 over CatBoost.
+Ensemble reaches a cross-validation ROC-AUC of 0.9439 (±0.0058) and a held-out test ROC-AUC of 0.9378 on the leak-free 26-feature set.
 
-## Selection
+The F1-optimal out-of-fold threshold is `0.442958`. At that threshold test F1 is 0.8207; at a fixed 0.5 threshold it is 0.8182.
 
-Fourteen ensemble candidates were evaluated on development OOF predictions only. The selected method is the equal probability average of CatBoost and LightGBM (`mean_prob_cat_lgb`). Test evaluation happened once after selection.
+Selected ensemble: `mean_prob_cat_lgb` (mean_prob) over 14 candidates, combining catboost, lightgbm.
 
-Top OOF candidates:
+## Configuration
 
-| Candidate | OOF ROC-AUC | OOF PR-AUC |
-|---|---:|---:|
-| CatBoost + LightGBM probability mean | 0.9439 | 0.9327 |
-| CatBoost + LightGBM logit mean | 0.9438 | 0.9327 |
-| CatBoost + LightGBM + XGBoost logistic stack | 0.9438 | 0.9327 |
-| CatBoost + LightGBM + XGBoost probability mean | 0.9437 | 0.9325 |
-
-The top candidates are nearly tied, so the ensemble gain should be treated as modest.
+- Experiment: `exp-0005` (`exp-0005_ensemble_stack`)
+- Base models: see `config.yaml` `base_models` and `candidates`
+- CV: 10-fold group-aware from `cv_fold`
+- Threshold: F1-optimal on pooled OOF predictions
+- Test set: evaluated once
 
 ## Results
 
@@ -51,36 +48,33 @@ Selected threshold: `0.442958`
 |---|---:|---:|
 | ROC-AUC | 0.9378 | 0.9378 |
 | PR-AUC | 0.9252 | 0.9252 |
-| Accuracy | 0.8516 | 0.8537 |
-| Precision | 0.8267 | 0.8495 |
+| Accuracy | 0.8515 | 0.8537 |
+| Precision | 0.8265 | 0.8495 |
 | Recall | 0.8150 | 0.7892 |
-| F1 | 0.8208 | 0.8182 |
+| F1 | 0.8207 | 0.8182 |
 
 Confusion matrix at the selected threshold:
 
 ```text
-[[6087,  848],
- [ 918, 4044]]
+[[ 6086,   849],
+ [  918,  4044]]
 ```
 
 ## Comparison
 
-| Metric | CatBoost | LightGBM | XGBoost | Ensemble |
-|---|---:|---:|---:|---:|
-| CV ROC-AUC | 0.9403 | 0.9422 | 0.9414 | 0.9439 |
-| Test ROC-AUC | 0.9356 | 0.9340 | 0.9344 | 0.9378 |
-| Test PR-AUC | 0.9230 | 0.9219 | 0.9212 | 0.9252 |
-| Test F1 | 0.8180 | 0.8182 | 0.8167 | 0.8208 |
-
-The ensemble improves test ROC-AUC by 0.0022 over CatBoost, test PR-AUC by 0.0022, and test F1 by 0.0028. The OOF-to-test ROC-AUC gap is about 0.0061.
+| Experiment | CV ROC-AUC | Test ROC-AUC | Test PR-AUC | Test F1 | CV time |
+|---|---:|---:|---:|---:|---:|
+| `exp-0001_logreg_baseline` | 0.9012 | 0.8908 | 0.8738 | 0.7660 | 28s |
+| `exp-0002_catboost_baseline` | 0.9403 | 0.9356 | 0.9230 | 0.8180 | 547s |
+| `exp-0003_lightgbm_baseline` | 0.9422 | 0.9339 | 0.9218 | 0.8181 | 88s |
+| `exp-0004_xgboost_baseline` | 0.9411 | 0.9354 | 0.9226 | 0.8182 | 84s |
+| `exp-0005_ensemble_stack` | 0.9439 | 0.9378 | 0.9252 | 0.8207 | — |
 
 ## Details
 
 - Experiment record: `classification/experiments/exp-0005_ensemble_stack/`
 - Config: `classification/configs/classification/ensemble_stack.yaml`
-- Code: `classification/src/models/ensemble_stack.py`
 - Artifacts: `classification/artifacts/experiments/exp-0005_ensemble_stack/`
-- Candidate comparison: `classification/experiments/exp-0005_ensemble_stack/candidate_comparison.csv`
 - Date: 2026-12-11
 
-The ensemble is marked `active` as the current best test ROC-AUC model. CatBoost remains the best single model and the simpler deployment option.
+Status: `active`.

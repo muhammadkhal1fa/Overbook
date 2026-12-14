@@ -110,6 +110,13 @@ def load_sensitivity() -> pd.DataFrame | None:
     return pd.read_csv(path)
 
 
+def load_bootstrap(split: str, name: str) -> dict[str, Any] | None:
+    path = FIGURES / f"bootstrap_{split}_{name}.json"
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def _pct(value: float, digits: int = 1) -> str:
     return f"{100 * value:.{digits}f}%"
 
@@ -357,6 +364,54 @@ def build_report() -> str:
         d_test = a["roc_auc"] - b["roc_auc"]
         A(f"| {label} | {d_oof:+.4f} | {d_test:+.4f} |")
     A("")
+    A("### 5.4 Block-bootstrap intervals on the deltas")
+    A("")
+    A(
+        "A point difference says nothing about whether it is real. The "
+        "deltas below are re-estimated with a paired block bootstrap: whole "
+        "`group_id` blocks are resampled with replacement (2,000 replicates, "
+        "seed 42), so duplicate bookings stay together. Row-level resampling "
+        "would overstate precision because the development set has 67,433 "
+        "rows but only 44,089 booking groups."
+    )
+    A("")
+    A("| Comparison | Split | Δ ROC-AUC | 95% CI | Bootstrap p |")
+    A("|---|---|---:|---|---:|")
+    bootstrap_rows = (
+        ("Logistic regression: PCA - original", "logreg_pca_vs_baseline"),
+        ("Logistic regression: LDA - original", "logreg_lda_vs_baseline"),
+        ("LightGBM: dense - native encoding", "lightgbm_dense_vs_native"),
+        ("LightGBM: PCA - dense control", "lightgbm_pca_vs_dense"),
+    )
+    any_bootstrap = False
+    for label, name in bootstrap_rows:
+        for split in ("oof", "test"):
+            record = load_bootstrap(split, name)
+            if record is None:
+                continue
+            any_bootstrap = True
+            A(
+                f"| {label} | {split} | {record['observed']:+.4f} | "
+                f"({record['ci_low']:+.4f}, {record['ci_high']:+.4f}) | "
+                f"{record['p_direction']:.3f} |"
+            )
+    A("")
+    if any_bootstrap:
+        A(
+            "On out-of-fold predictions every reduction interval excludes "
+            "zero: the PCA and LDA losses are larger than fold noise, and the "
+            "encoding change is the only comparison whose interval contains "
+            "zero. On the smaller test set only the LightGBM PCA loss stays "
+            "significant; the logistic deltas are within test noise. That is "
+            "the expected pattern when selection happens on OOF and the test "
+            "set is used once."
+        )
+        A("")
+        A(
+            "Reproduce with `python -m src.evaluation.bootstrap --left "
+            "exp-0006_logreg_pca --right exp-0001_logreg_baseline`."
+        )
+        A("")
     A("## 6. LDA")
     A("")
     A(
@@ -479,6 +534,7 @@ def build_report() -> str:
     A("| `reports/figures/pca_explained_variance.png` | variance curve |")
     A("| `reports/figures/pca_explained_variance.csv` | curve data |")
     A("| `reports/figures/pca_sensitivity.csv` | component-count sweep |")
+    A("| `reports/figures/bootstrap_*.json` | paired block-bootstrap deltas |")
     A("")
     return "\n".join(lines)
 

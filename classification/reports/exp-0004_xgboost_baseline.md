@@ -2,21 +2,29 @@
 
 ## Summary
 
-XGBoost is competitive with CatBoost and LightGBM, with CV ROC-AUC of 0.9414 and test ROC-AUC of 0.9344. CatBoost remains the best test ROC-AUC model by a small margin, while XGBoost adds useful diversity for an ensemble.
+XGBoost reaches a cross-validation ROC-AUC of 0.9411 (±0.0060) and a held-out test ROC-AUC of 0.9354 on the leak-free 26-feature set.
+
+The F1-optimal out-of-fold threshold is `0.440941`. At that threshold test F1 is 0.8182; at a fixed 0.5 threshold it is 0.8189.
 
 ## Configuration
 
-- Model: `XGBClassifier`
-- Trees: 1000
-- Learning rate: 0.03
-- Max depth: 6
-- Subsample: 0.8
-- Column sample: 0.8
-- L2 regularization: 1.0
-- Tree method: `hist`
-- Categorical features: native pandas `category` dtype with `enable_categorical=True`
-- Categorical missing values: `"Unknown"`
-- CV: 10-fold `StratifiedGroupKFold` from `cv_fold`
+- Experiment: `exp-0004` (`exp-0004_xgboost_baseline`)
+- Model: `xgboost`
+- `n_estimators`: `1000`
+- `learning_rate`: `0.03`
+- `max_depth`: `6`
+- `subsample`: `0.8`
+- `colsample_bytree`: `0.8`
+- `reg_lambda`: `1.0`
+- `tree_method`: `hist`
+- `enable_categorical`: `True`
+- `max_cat_to_onehot`: `8`
+- `random_state`: `42`
+- `n_jobs`: `-1`
+- `eval_metric`: `logloss`
+- `verbosity`: `0`
+- Encoding: `native` (native categorical handling)
+- CV: 10-fold group-aware from `cv_fold`
 - Threshold: F1-optimal on pooled OOF predictions
 - Test set: evaluated once
 
@@ -26,62 +34,59 @@ XGBoost is competitive with CatBoost and LightGBM, with CV ROC-AUC of 0.9414 and
 
 | Metric | Mean | Std |
 |---|---:|---:|
-| ROC-AUC | 0.9414 | 0.0060 |
-| PR-AUC | 0.9302 | 0.0066 |
-| Accuracy | 0.8596 | 0.0076 |
-| Precision | 0.8205 | 0.0093 |
-| Recall | 0.8495 | 0.0111 |
-| F1 | 0.8347 | 0.0091 |
+| ROC-AUC | 0.9411 | 0.0060 |
+| PR-AUC | 0.9299 | 0.0065 |
+| Accuracy | 0.8606 | 0.0078 |
+| Precision | 0.8319 | 0.0096 |
+| Recall | 0.8347 | 0.0109 |
+| F1 | 0.8333 | 0.0095 |
 
 ### Out-of-fold
 
-Selected threshold: `0.410658`
+Selected threshold: `0.440941`
 
 | Metric | Value |
 |---|---:|
-| ROC-AUC | 0.9414 |
-| PR-AUC | 0.9301 |
-| Accuracy | 0.8596 |
-| Precision | 0.8205 |
-| Recall | 0.8495 |
-| F1 | 0.8347 |
+| ROC-AUC | 0.9411 |
+| PR-AUC | 0.9298 |
+| Accuracy | 0.8606 |
+| Precision | 0.8319 |
+| Recall | 0.8347 |
+| F1 | 0.8333 |
 
 ### Test
 
 | Metric | F1-optimal threshold | Fixed 0.5 |
 |---|---:|---:|
-| ROC-AUC | 0.9344 | 0.9344 |
-| PR-AUC | 0.9212 | 0.9212 |
-| Accuracy | 0.8457 | 0.8519 |
-| Precision | 0.8091 | 0.8477 |
-| Recall | 0.8245 | 0.7862 |
-| F1 | 0.8167 | 0.8158 |
+| ROC-AUC | 0.9354 | 0.9354 |
+| PR-AUC | 0.9226 | 0.9226 |
+| Accuracy | 0.8496 | 0.8548 |
+| Precision | 0.8250 | 0.8531 |
+| Recall | 0.8116 | 0.7874 |
+| F1 | 0.8182 | 0.8189 |
 
 Confusion matrix at the selected threshold:
 
 ```text
-[[5970,  965],
- [ 871, 4091]]
+[[ 6081,   854],
+ [  935,  4027]]
 ```
 
 ## Comparison
 
-| Metric | exp-0002 CatBoost | exp-0004 XGBoost |
-|---|---:|---:|
-| CV ROC-AUC | 0.9403 | 0.9414 |
-| Test ROC-AUC | 0.9356 | 0.9344 |
-| Test PR-AUC | 0.9230 | 0.9212 |
-| Test F1 | 0.8180 | 0.8167 |
-| CV runtime | 546.69s | 41.13s |
-
-XGBoost is 13x faster in cross-validation. The OOF-to-test ROC-AUC gap is about 0.0070.
+| Experiment | CV ROC-AUC | Test ROC-AUC | Test PR-AUC | Test F1 | CV time |
+|---|---:|---:|---:|---:|---:|
+| `exp-0001_logreg_baseline` | 0.9012 | 0.8908 | 0.8738 | 0.7660 | 28s |
+| `exp-0002_catboost_baseline` | 0.9403 | 0.9356 | 0.9230 | 0.8180 | 547s |
+| `exp-0003_lightgbm_baseline` | 0.9422 | 0.9339 | 0.9218 | 0.8181 | 88s |
+| `exp-0004_xgboost_baseline` | 0.9411 | 0.9354 | 0.9226 | 0.8182 | 84s |
+| `exp-0005_ensemble_stack` | 0.9439 | 0.9378 | 0.9252 | 0.8207 | — |
 
 ## Details
 
 - Experiment record: `classification/experiments/exp-0004_xgboost_baseline/`
 - Config: `classification/configs/classification/xgboost_baseline.yaml`
-- Code: `classification/src/models/xgboost_model.py`
 - Artifacts: `classification/artifacts/experiments/exp-0004_xgboost_baseline/`
 - Date: 2026-12-11
 
-XGBoost is marked `active` and retained for comparison and ensembling.
+Status: `active`.

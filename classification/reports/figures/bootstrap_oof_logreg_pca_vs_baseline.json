@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "left": "exp-0006_logreg_pca",
+    "right": "exp-0001_logreg_baseline",
+    "split": "oof",
+    "seed": 42,
+    "alpha": 0.05
+  },
+  "metric": "roc_auc",
+  "observed": -0.010090083519744053,
+  "mean": -0.01008847983134244,
+  "std": 0.0018963801407866257,
+  "ci_low": -0.01382975866380937,
+  "ci_high": -0.006435950618230848,
+  "p_direction": 0.0,
+  "n_boot": 2000,
+  "n_groups": 44089,
+  "n_rows": 67433
+}
