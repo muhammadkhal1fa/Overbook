@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hotel Analytics · City Hotel</title>
+  <script>
+    // Apply the saved (or system) theme before the page paints, so it never flashes the wrong colours.
+    (function () {
+      var t = localStorage.getItem("theme");
+      if (!t) t = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", t);
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-5h6v5M9 10h.01M15 10h.01M9 13h.01M15 13h.01"/></svg>
+        </div>
+        <div>
+          <div class="brand-name">Hotel Analytics</div>
+          <div class="brand-sub">City Hotel · H2</div>
+        </div>
+      </div>
+      <nav class="nav" id="nav">
+        <a href="#/overview" data-route="overview"><span class="nav-icon" data-icon="overview"></span>Overview</a>
+        <a href="#/regression" data-route="regression"><span class="nav-icon" data-icon="regression"></span>Regression</a>
+        <a href="#/classification" data-route="classification"><span class="nav-icon" data-icon="classification"></span>Classification</a>
+        <a href="#/comparison" data-route="comparison"><span class="nav-icon" data-icon="comparison"></span>Comparison</a>
+        <a href="#/clustering" data-route="clustering"><span class="nav-icon" data-icon="clustering"></span>Clustering</a>
+      </nav>
+      <div class="sidebar-foot">
+        <a class="dataset-chip" id="dataset-chip" href="#/overview" hidden></a>
+        <button class="theme-toggle" id="explain-toggle" type="button" title="Show or hide the plain-language explanations on every page"></button>
+        <button class="theme-toggle" id="theme-toggle" type="button"></button>
+        <div class="foot-note">CSE382 · Machine Learning</div>
+      </div>
+    </aside>
+    <main class="main" id="view" tabindex="-1"></main>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

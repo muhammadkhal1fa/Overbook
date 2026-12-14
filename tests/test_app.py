@@ -1,0 +1,136 @@
+"""Checks for the saved models, the prediction code and the web app.  Run from the project folder:
+
+    python -m unittest discover -s tests -v
+
+They use the real saved models and the real data, so they confirm the app gives the same numbers as the report.
+"""
+import sys
+import unittest
+import warnings
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+PROJECT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT))
+warnings.filterwarnings("ignore")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.server import app  # noqa: E402
+from src.inference import explain, predictor  # noqa: E402
+
+TASK = "regression"
+REPORT_TEST_MAE = {"random_forest": 20.30, "linear_regression": 18.20}  # report, test set (15,081 bookings)
+REPORT_RULES_MAE = {"Dummy (training mean)": 33.85, "Room type average": 30.11,
+                    "Room type x month x segment average": 26.77}
+
+
+class SavedModels(unittest.TestCase):
+    """The saved files reproduce the test scripts' predictions."""
+
+    def test_registry_lists_both_models(self):
+        ids = [m["id"] for m in predictor.models(TASK)]
+        self.assertEqual(ids, ["random_forest", "linear_regression"])
+
+    def test_models_reproduce_report_predictions(self):
+        for m in predictor.models(TASK):
+            csv = pd.read_csv(PROJECT / m["verified"]["against"])
+            self.assertEqual(len(csv), 15081)
+            mae = np.mean(np.abs(csv["Tuned prediction"] - csv["Actual ADR"]))
+            self.assertAlmostEqual(mae, REPORT_TEST_MAE[m["id"]], places=2)
+            self.assertAlmostEqual(m["test"]["MAE"], REPORT_TEST_MAE[m["id"]], places=2)
+            self.assertLess(m["verified"]["max_abs_difference"], 1e-6)
+
+
+class Inputs(unittest.TestCase):
+    """Raw H2.csv-style input is accepted, and bad input gets a clear message."""
+
+    def test_months_agents_and_padding(self):
+        X = predictor.prepare(TASK, pd.DataFrame([{**predictor.booking_defaults(TASK), "ArrivalDateMonth": " aug ",
+                                                   "Agent": "NULL", "LeadTime": " 12 "}]))
+        self.assertEqual(X.ArrivalDateMonth.iloc[0], "August")
+        self.assertEqual(X.Agent.iloc[0], "none")
+        self.assertEqual(X.LeadTime.iloc[0], 12.0)
+
+    def test_missing_column_and_bad_month(self):
+        with self.assertRaisesRegex(predictor.InputError, "Missing column"):
+            predictor.prepare(TASK, pd.DataFrame([{"Adults": 2}]))
+        with self.assertRaisesRegex(predictor.InputError, "not a month"):
+            predictor.prepare(TASK, pd.DataFrame([{**predictor.booking_defaults(TASK), "ArrivalDateMonth": "Augst"}]))
+
+
+class Explanations(unittest.TestCase):
+    """What the app draws agrees exactly with what the models compute."""
+
+    @classmethod
+    def setUpClass(cls):
+        raw = pd.read_csv(PROJECT / "data" / "H2.csv", skipinitialspace=True)
+        cls.rows = raw[raw.ArrivalDateYear == 2017].sample(40, random_state=3)
+        cls.features = predictor.schema(TASK)["features"]
+
+    def test_forest_votes_and_path(self):
+        rf = predictor.load_model(TASK, "random_forest")
+        for i, (_, r) in enumerate(self.rows.iterrows()):
+            X = predictor.prepare(TASK, pd.DataFrame([r[self.features]]))
+            e = explain.forest(rf, X, tree_index=i)
+            self.assertAlmostEqual(e["average"], float(rf.predict(X)[0]), places=8)
+            self.assertAlmostEqual(e["leaf"]["value"], e["votes"][i], places=1)
+            self.assertEqual(len(e["path"]), e["leaf"]["depth"])
+
+    def test_linear_factors_multiply_to_prediction(self):
+        lin = predictor.load_model(TASK, "linear_regression")
+        for _, r in self.rows.iterrows():
+            X = predictor.prepare(TASK, pd.DataFrame([r[self.features]]))
+            c = explain.contributions(TASK, lin, X)
+            product = c["typical_price"] * np.prod([d["factor"] for d in c["items"]])
+            self.assertAlmostEqual(product, float(lin.predict(X)[0]), places=8)
+
+
+class WebApp(unittest.TestCase):
+    """The API answers as the pages expect."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.client = TestClient(app)
+
+    def test_live_prediction(self):
+        for m in ("random_forest", "linear_regression"):
+            r = self.client.post(f"/api/predict/{TASK}/{m}", json={"booking": {"LeadTime": 30}})
+            self.assertEqual(r.status_code, 200)
+            body = r.json()
+            self.assertGreater(body["prediction"], 0)
+            self.assertIsNotNone(body["explain"])
+
+    def test_bad_booking_is_400(self):
+        r = self.client.post(f"/api/predict/{TASK}/random_forest", json={"booking": {"ArrivalDateMonth": "Augst"}})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("not a month", r.json()["detail"])
+
+    def test_upload_scores_match_report(self):
+        body = (PROJECT / "data" / "H2.csv").read_bytes()
+        d = self.client.post("/api/datasets", content=body, headers={"X-Filename": "H2.csv"}).json()
+        self.assertTrue(d["regression"]["ready"])
+        for m, mae in REPORT_TEST_MAE.items():
+            p = self.client.post(f"/api/datasets/{d['id']}/predict/{TASK}/{m}").json()
+            after = next(s for s in p["scores"] if s["key"] == "after")
+            self.assertEqual(after["rows"], 15081)
+            self.assertAlmostEqual(after["MAE"], mae, places=2)
+
+    def test_comparison_and_tuning(self):
+        c = self.client.get(f"/api/comparison/{TASK}").json()
+        rules = {r["name"]: round(r["MAE"], 2) for r in c["rows"] if r["kind"] == "rule"}
+        self.assertEqual(rules, REPORT_RULES_MAE)
+        for m in REPORT_TEST_MAE:
+            t = self.client.get(f"/api/tuning/{TASK}/{m}").json()
+            self.assertEqual(sum(r["chosen"] for r in t["rows"]), 1)
+
+    def test_what_if(self):
+        w = self.client.post(f"/api/whatif/{TASK}", json={"booking": {}, "feature": "ArrivalDateMonth"}).json()
+        self.assertEqual(len(w["x"]), 12)
+        self.assertEqual(len(w["curves"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

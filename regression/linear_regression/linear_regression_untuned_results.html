@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Untuned Linear Regression</title><style>
+:root { color-scheme: light; --bg:#f9f9f9; --card:#ffffff; --fg:#191919; --muted:#666666; --grid:#e7e7e7;
+        --axis:#c2c2c2; --border:rgba(11,11,11,0.10); --s1:#257de0; --s2:#f47230; --neutral:#a3a3a3; }
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; --bg:#0b0b0b; --card:#191919; --fg:#efefef; --muted:#9c9c9c; --grid:#303030;
+          --axis:#474747; --border:rgba(255,255,255,0.10); --s1:#338ced; --s2:#e76624; --neutral:#6b6b6b; }
+}
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif; }
+main { max-width:900px; margin:0 auto; padding:32px 20px 64px; }
+h1 { font-size:1.6rem; margin:0 0 4px; }
+h2 { font-size:1.1rem; margin:0 0 4px; }
+.meta, .note, .sub { color:var(--muted); }
+.sub { margin:0 0 14px; font-size:.92rem; }
+.note { font-size:.85rem; margin:6px 0 0; }
+section { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:20px 22px; margin-top:20px; }
+.kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin-top:20px; }
+.kpi { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px 16px; }
+.kpi-label { color:var(--muted); font-size:.85rem; }
+.kpi-value { font-size:1.7rem; font-weight:600; margin:2px 0; }
+.kpi-sub { color:var(--muted); font-size:.82rem; }
+.chart { width:100%; height:auto; display:block; font-family:inherit; }
+.chart .grid { stroke:var(--grid); stroke-width:1; }
+.chart .axis { stroke:var(--axis); stroke-width:1; }
+.chart .tick { fill:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; }
+.chart .lbl { fill:var(--fg); font-size:13px; }
+.chart .val { fill:var(--fg); font-size:12.5px; font-variant-numeric:tabular-nums; }
+.chart .hit { fill:transparent; }
+.chart .ring { stroke:var(--card); stroke-width:2; }
+.chart .mark:hover .hit { fill:var(--grid); fill-opacity:.45; }
+.chart .cross { stroke:var(--axis); stroke-width:1; opacity:0; }
+.chart .col:hover .cross { opacity:1; }
+.legend { display:flex; gap:18px; font-size:.88rem; color:var(--muted); margin:0 0 6px; }
+.legend i { display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:6px; vertical-align:-1px; }
+.two { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:18px; }
+.tbl-wrap { overflow-x:auto; }
+table { border-collapse:collapse; width:100%; font-size:.9rem; font-variant-numeric:tabular-nums; }
+th, td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--grid); white-space:nowrap; }
+th { color:var(--muted); font-weight:600; }
+tbody tr:hover { background:var(--bg); }
+details summary { cursor:pointer; color:var(--muted); margin-top:12px; }
+ h3 { font-size:.95rem; margin:16px 0 4px; }</style></head>
+<body><main>
+<h1>ADR Regression — Untuned Linear Regression</h1>
+<p class="meta">City Hotel (H2.csv) · LinearRegression with default settings, same 14 features as the Random Forest,
+arrival month one-hot (L1) · same simple rules and metrics as the Random Forest · mean of its 2 time-based
+validation windows (L2), Aug 2016 – Apr 2017; test set not used · generated 2026-12-13 23:33</p>
+
+<div class="kpis"><div class="kpi"><div class="kpi-label">MAE (main metric)</div><div class="kpi-value">€17.90</div><div class="kpi-sub">best simple rule €20.43</div></div><div class="kpi"><div class="kpi-label">Better than best simple rule</div><div class="kpi-value">12.4%</div><div class="kpi-sub">Room type x month x segment average</div></div><div class="kpi"><div class="kpi-label">RMSE</div><div class="kpi-value">€23.17</div><div class="kpi-sub">large errors weigh more</div></div><div class="kpi"><div class="kpi-label">R²</div><div class="kpi-value">0.552</div><div class="kpi-sub">1 = perfect, 0 = predicting the mean</div></div><div class="kpi"><div class="kpi-label">Bias</div><div class="kpi-value">+€7.73</div><div class="kpi-sub">positive = over-predicts</div></div><div class="kpi"><div class="kpi-label">Training vs validation MAE</div><div class="kpi-value">€13.95 / €17.90</div><div class="kpi-sub">learned rows vs future rows</div></div><div class="kpi"><div class="kpi-label">Training time</div><div class="kpi-value">0.135 s</div><div class="kpi-sub">mean per window; varies between runs</div></div></div>
+
+<section><h2>Validation MAE: simple rules vs untuned Linear Regression</h2>
+<p class="sub">Lower is better. Hover a bar for all metrics.</p>
+<svg viewBox="0 0 820 172" class="chart" role="img"><line x1="330.0" x2="330.0" y1="0" y2="146" class="grid"/><text x="330.0" y="164" class="tick" text-anchor="middle">€0</text><line x1="465.9" x2="465.9" y1="0" y2="146" class="grid"/><text x="465.9" y="164" class="tick" text-anchor="middle">€10</text><line x1="601.7" x2="601.7" y1="0" y2="146" class="grid"/><text x="601.7" y="164" class="tick" text-anchor="middle">€20</text><line x1="737.6" x2="737.6" y1="0" y2="146" class="grid"/><text x="737.6" y="164" class="tick" text-anchor="middle">€30</text><g class="mark"><title>Dummy (training mean)
+MAE €26.94 · RMSE €35.61 · R² -0.058 · bias −€1.59
+training MAE €27.29 · training time 0.000 s</title><rect x="0" y="0" width="820" height="36" class="hit"/><text x="318" y="16.0" class="lbl" text-anchor="end" dominant-baseline="central">Dummy (training mean)</text><rect x="330" y="4" width="366.1" height="24" rx="4" fill="var(--neutral)"/><text x="704.1" y="16.0" class="val" dominant-baseline="central">€26.94</text></g><g class="mark"><title>Room type average
+MAE €21.74 · RMSE €28.28 · R² 0.333 · bias −€2.06
+training MAE €22.38 · training time 0.002 s</title><rect x="0" y="36" width="820" height="36" class="hit"/><text x="318" y="52.0" class="lbl" text-anchor="end" dominant-baseline="central">Room type average</text><rect x="330" y="40" width="295.4" height="24" rx="4" fill="var(--neutral)"/><text x="633.4" y="52.0" class="val" dominant-baseline="central">€21.74</text></g><g class="mark"><title>Room type x month x segment average
+MAE €20.43 · RMSE €28.56 · R² 0.319 · bias −€11.27
+training MAE €17.55 · training time 0.010 s</title><rect x="0" y="72" width="820" height="36" class="hit"/><text x="318" y="88.0" class="lbl" text-anchor="end" dominant-baseline="central">Room type x month x segment average</text><rect x="330" y="76" width="277.6" height="24" rx="4" fill="var(--neutral)"/><text x="615.6" y="88.0" class="val" dominant-baseline="central">€20.43</text></g><g class="mark"><title>Untuned Linear Regression
+MAE €17.90 · RMSE €23.17 · R² 0.552 · bias +€7.73
+training MAE €13.95 · training time 0.135 s</title><rect x="0" y="108" width="820" height="36" class="hit"/><text x="318" y="124.0" class="lbl" text-anchor="end" dominant-baseline="central">Untuned Linear Regression</text><rect x="330" y="112" width="243.3" height="24" rx="4" fill="var(--s1)"/><text x="581.3" y="124.0" class="val" dominant-baseline="central">€17.90</text></g><line x1="330" x2="330" y1="0" y2="146" class="axis"/></svg>
+<p class="note">Linear Regression MAE is 34% below the Dummy and
+12.4% below the best simple rule.</p></section>
+
+<section><h2>MAE per validation window</h2>
+<p class="sub">Linear Regression's own windows (decision L2, §16.2): Aug–Nov 2016 and Dec 2016 – Apr 2017. Each window's
+training data contains all 12 months and at least one month from two different years (checked automatically).</p>
+<svg viewBox="0 0 820 100" class="chart" role="img"><line x1="230.0" x2="230.0" y1="0" y2="74" class="grid"/><text x="230.0" y="92" class="tick" text-anchor="middle">€0</text><line x1="349.5" x2="349.5" y1="0" y2="74" class="grid"/><text x="349.5" y="92" class="tick" text-anchor="middle">€5</text><line x1="469.0" x2="469.0" y1="0" y2="74" class="grid"/><text x="469.0" y="92" class="tick" text-anchor="middle">€10</text><line x1="588.5" x2="588.5" y1="0" y2="74" class="grid"/><text x="588.5" y="92" class="tick" text-anchor="middle">€15</text><line x1="708.0" x2="708.0" y1="0" y2="74" class="grid"/><text x="708.0" y="92" class="tick" text-anchor="middle">€20</text><g class="mark"><title>2016-08-01 → 2016-12-01: MAE €19.05</title><rect x="0" y="0" width="820" height="36" class="hit"/><text x="218" y="16.0" class="lbl" text-anchor="end" dominant-baseline="central">2016-08-01 → 2016-12-01</text><rect x="230" y="4" width="455.4" height="24" rx="4" fill="var(--s1)"/><text x="693.4" y="16.0" class="val" dominant-baseline="central">€19.05</text></g><g class="mark"><title>2016-12-01 → 2017-05-01: MAE €16.76</title><rect x="0" y="36" width="820" height="36" class="hit"/><text x="218" y="52.0" class="lbl" text-anchor="end" dominant-baseline="central">2016-12-01 → 2017-05-01</text><rect x="230" y="40" width="400.6" height="24" rx="4" fill="var(--s1)"/><text x="638.6" y="52.0" class="val" dominant-baseline="central">€16.76</text></g><line x1="230" x2="230" y1="0" y2="74" class="axis"/></svg></section>
+
+<section><h2>Validation scores (mean over the two windows)</h2>
+<p class="sub">Bias = mean prediction − mean actual ADR. Training time is a cost measure and is not used to rank models.</p>
+<div class="tbl-wrap"><table><thead><tr><th>Model</th><th>MAE</th><th>RMSE</th><th>R2</th><th>Bias</th><th>Training time (s)</th></tr></thead><tbody><tr><td>Dummy (training mean)</td><td>€26.94</td><td>€35.61</td><td>-0.058</td><td>−€1.59</td><td>0.000</td></tr><tr><td>Room type average</td><td>€21.74</td><td>€28.28</td><td>0.333</td><td>−€2.06</td><td>0.002</td></tr><tr><td>Room type x month x segment average</td><td>€20.43</td><td>€28.56</td><td>0.319</td><td>−€11.27</td><td>0.010</td></tr><tr><td>Untuned Linear Regression</td><td>€17.90</td><td>€23.17</td><td>0.552</td><td>+€7.73</td><td>0.135</td></tr></tbody></table></div>
+<details><summary>Per-window validation scores</summary><div class="tbl-wrap"><table><thead><tr><th>Model</th><th>Window</th><th>Training rows</th><th>Validation rows</th><th>MAE</th><th>RMSE</th><th>R2</th><th>Bias</th><th>Training time (s)</th></tr></thead><tbody><tr><td>Dummy (training mean)</td><td>2016-08-01 → 2016-12-01</td><td>20,518</td><td>14,387</td><td>€27.15</td><td>€36.80</td><td>-0.077</td><td>−€9.82</td><td>0.000</td></tr><tr><td>Room type average</td><td>2016-08-01 → 2016-12-01</td><td>20,518</td><td>14,387</td><td>€23.03</td><td>€30.09</td><td>0.280</td><td>−€10.05</td><td>0.002</td></tr><tr><td>Room type x month x segment average</td><td>2016-08-01 → 2016-12-01</td><td>20,518</td><td>14,387</td><td>€22.82</td><td>€30.96</td><td>0.238</td><td>−€13.06</td><td>0.007</td></tr><tr><td>Untuned Linear Regression</td><td>2016-08-01 → 2016-12-01</td><td>20,518</td><td>14,387</td><td>€19.05</td><td>€24.46</td><td>0.524</td><td>+€7.23</td><td>0.095</td></tr><tr><td>Dummy (training mean)</td><td>2016-12-01 → 2017-05-01</td><td>30,499</td><td>14,564</td><td>€26.74</td><td>€34.42</td><td>-0.039</td><td>+€6.65</td><td>0.000</td></tr><tr><td>Room type average</td><td>2016-12-01 → 2017-05-01</td><td>30,499</td><td>14,564</td><td>€20.45</td><td>€26.47</td><td>0.386</td><td>+€5.94</td><td>0.003</td></tr><tr><td>Room type x month x segment average</td><td>2016-12-01 → 2017-05-01</td><td>30,499</td><td>14,564</td><td>€18.05</td><td>€26.15</td><td>0.400</td><td>−€9.48</td><td>0.013</td></tr><tr><td>Untuned Linear Regression</td><td>2016-12-01 → 2017-05-01</td><td>30,499</td><td>14,564</td><td>€16.76</td><td>€21.87</td><td>0.581</td><td>+€8.23</td><td>0.175</td></tr></tbody></table></div></details></section>
+
+<section><h2>Training vs validation error</h2>
+<p class="sub">Training error is measured on the bookings the model learned from; validation error on later bookings.
+Every decision uses validation error only.</p>
+<div class="tbl-wrap"><table><thead><tr><th>Model</th><th>Training MAE</th><th>Validation MAE</th><th>Training RMSE</th><th>Validation RMSE</th><th>Training R2</th><th>Validation R2</th><th>Training Bias</th><th>Validation Bias</th><th>MAE gap</th></tr></thead><tbody><tr><td>Dummy (training mean)</td><td>€27.29</td><td>€26.94</td><td>€35.29</td><td>€35.61</td><td>0.000</td><td>-0.058</td><td>−€0.00</td><td>−€1.59</td><td>−€0.35</td></tr><tr><td>Room type average</td><td>€22.38</td><td>€21.74</td><td>€29.09</td><td>€28.28</td><td>0.320</td><td>0.333</td><td>+€0.00</td><td>−€2.06</td><td>−€0.64</td></tr><tr><td>Room type x month x segment average</td><td>€17.55</td><td>€20.43</td><td>€23.96</td><td>€28.56</td><td>0.539</td><td>0.319</td><td>−€0.00</td><td>−€11.27</td><td>€2.88</td></tr><tr><td>Untuned Linear Regression</td><td>€13.95</td><td>€17.90</td><td>€19.89</td><td>€23.17</td><td>0.682</td><td>0.552</td><td>+€0.00</td><td>+€7.73</td><td>€3.95</td></tr></tbody></table></div>
+<p class="note">A small gap means the formula does not memorise individual bookings; a high training error means it cannot
+represent the pattern well (underfitting).</p>
+<details><summary>Per-window training vs validation error</summary><div class="tbl-wrap"><table><thead><tr><th>Model</th><th>Window</th><th>Training MAE</th><th>Validation MAE</th><th>Training RMSE</th><th>Validation RMSE</th><th>Training R2</th><th>Validation R2</th><th>Training Bias</th><th>Validation Bias</th><th>MAE gap</th></tr></thead><tbody><tr><td>Dummy (training mean)</td><td>2016-08-01 → 2016-12-01</td><td>€26.48</td><td>€27.15</td><td>€34.41</td><td>€36.80</td><td>0.000</td><td>-0.077</td><td>+€0.00</td><td>−€9.82</td><td>€0.67</td></tr><tr><td>Room type average</td><td>2016-08-01 → 2016-12-01</td><td>€21.86</td><td>€23.03</td><td>€28.59</td><td>€30.09</td><td>0.309</td><td>0.280</td><td>+€0.00</td><td>−€10.05</td><td>€1.17</td></tr><tr><td>Room type x month x segment average</td><td>2016-08-01 → 2016-12-01</td><td>€16.93</td><td>€22.82</td><td>€23.23</td><td>€30.96</td><td>0.544</td><td>0.238</td><td>−€0.00</td><td>−€13.06</td><td>€5.88</td></tr><tr><td>Untuned Linear Regression</td><td>2016-08-01 → 2016-12-01</td><td>€13.69</td><td>€19.05</td><td>€19.45</td><td>€24.46</td><td>0.680</td><td>0.524</td><td>+€0.00</td><td>+€7.23</td><td>€5.36</td></tr><tr><td>Dummy (training mean)</td><td>2016-12-01 → 2017-05-01</td><td>€28.11</td><td>€26.74</td><td>€36.18</td><td>€34.42</td><td>0.000</td><td>-0.039</td><td>−€0.00</td><td>+€6.65</td><td>−€1.38</td></tr><tr><td>Room type average</td><td>2016-12-01 → 2017-05-01</td><td>€22.90</td><td>€20.45</td><td>€29.59</td><td>€26.47</td><td>0.331</td><td>0.386</td><td>+€0.00</td><td>+€5.94</td><td>−€2.45</td></tr><tr><td>Room type x month x segment average</td><td>2016-12-01 → 2017-05-01</td><td>€18.17</td><td>€18.05</td><td>€24.69</td><td>€26.15</td><td>0.534</td><td>0.400</td><td>−€0.00</td><td>−€9.48</td><td>−€0.12</td></tr><tr><td>Untuned Linear Regression</td><td>2016-12-01 → 2017-05-01</td><td>€14.21</td><td>€16.76</td><td>€20.34</td><td>€21.87</td><td>0.684</td><td>0.581</td><td>+€0.00</td><td>+€8.23</td><td>€2.55</td></tr></tbody></table></div></details></section>
+
+<section><h2>What the formula learned</h2>
+<p class="sub">Price = a starting value + these amounts. Numeric features: € per +1 unit, from each window's training data.</p>
+<div class="tbl-wrap"><table><thead><tr><th>Group</th><th>Feature</th><th>Trained before 2016-08-01</th><th>Trained before 2016-12-01</th></tr></thead><tbody><tr><td>Numbers (per +1)</td><td>Adults</td><td>+€11.99</td><td>+€11.33</td></tr><tr><td>Numbers (per +1)</td><td>Children</td><td>+€11.57</td><td>+€12.09</td></tr><tr><td>Numbers (per +1)</td><td>ArrivalDateYear</td><td>+€30.56</td><td>+€21.28</td></tr><tr><td>Numbers (per +1)</td><td>ArrivalDateWeekNumber</td><td>+€1.75</td><td>+€0.36</td></tr><tr><td>Numbers (per +1)</td><td>LeadTime</td><td>−€0.13</td><td>−€0.13</td></tr><tr><td>Numbers (per +1)</td><td>StaysInWeekNights</td><td>−€0.20</td><td>−€0.33</td></tr><tr><td>Numbers (per +1)</td><td>StaysInWeekendNights</td><td>−€0.95</td><td>−€1.19</td></tr><tr><td>Numbers (per +1)</td><td>PreviousBookingsNotCanceled</td><td>−€0.78</td><td>−€0.80</td></tr></tbody></table></div>
+<h3>Categories (Trained before 2016-12-01) — € compared with the group's average category</h3>
+<p class="sub">Travel agents (97 encoded columns in total, many of them agents) are left out for readability.</p>
+<div class="tbl-wrap"><table><thead><tr><th>Group</th><th>Feature</th><th>Trained before 2016-12-01</th></tr></thead><tbody><tr><td>Room type</td><td>A</td><td>−€26.36</td></tr><tr><td>Room type</td><td>B</td><td>−€37.55</td></tr><tr><td>Room type</td><td>C</td><td>−€23.04</td></tr><tr><td>Room type</td><td>D</td><td>−€11.40</td></tr><tr><td>Room type</td><td>E</td><td>+€10.58</td></tr><tr><td>Room type</td><td>F</td><td>+€23.88</td></tr><tr><td>Room type</td><td>G</td><td>+€63.89</td></tr><tr><td>Arrival month</td><td>January</td><td>−€18.94</td></tr><tr><td>Arrival month</td><td>February</td><td>−€17.26</td></tr><tr><td>Arrival month</td><td>March</td><td>−€9.67</td></tr><tr><td>Arrival month</td><td>April</td><td>−€1.70</td></tr><tr><td>Arrival month</td><td>May</td><td>+€13.77</td></tr><tr><td>Arrival month</td><td>June</td><td>+€7.90</td></tr><tr><td>Arrival month</td><td>July</td><td>+€6.63</td></tr><tr><td>Arrival month</td><td>August</td><td>+€7.07</td></tr><tr><td>Arrival month</td><td>September</td><td>+€20.97</td></tr><tr><td>Arrival month</td><td>October</td><td>+€7.42</td></tr><tr><td>Arrival month</td><td>November</td><td>−€10.93</td></tr><tr><td>Arrival month</td><td>December</td><td>−€5.25</td></tr><tr><td>Market segment</td><td>Aviation</td><td>−€1.55</td></tr><tr><td>Market segment</td><td>Corporate</td><td>−€4.10</td></tr><tr><td>Market segment</td><td>Direct</td><td>+€11.01</td></tr><tr><td>Market segment</td><td>Groups</td><td>+€0.99</td></tr><tr><td>Market segment</td><td>Offline TA/TO</td><td>+€3.63</td></tr><tr><td>Market segment</td><td>Online TA</td><td>+€12.97</td></tr><tr><td>Market segment</td><td>Undefined</td><td>−€22.95</td></tr><tr><td>Distribution channel</td><td>Corporate</td><td>+€5.56</td></tr><tr><td>Distribution channel</td><td>Direct</td><td>+€7.56</td></tr><tr><td>Distribution channel</td><td>GDS</td><td>+€12.13</td></tr><tr><td>Distribution channel</td><td>TA/TO</td><td>+€13.20</td></tr><tr><td>Distribution channel</td><td>Undefined</td><td>−€38.45</td></tr><tr><td>Meal</td><td>BB</td><td>−€15.60</td></tr><tr><td>Meal</td><td>FB</td><td>+€30.68</td></tr><tr><td>Meal</td><td>HB</td><td>+€12.51</td></tr><tr><td>Meal</td><td>SC</td><td>−€27.60</td></tr></tbody></table></div>
+<p class="note">With every category encoded, only the differences between categories in a group are fixed by the data,
+so each amount is shown relative to the group's average category.</p></section>
+
+<section><h2>Shared files</h2><ul><li>Shared files identical to the Random Forest folder&#x27;s copies</li></ul></section>
+</main></body></html>
