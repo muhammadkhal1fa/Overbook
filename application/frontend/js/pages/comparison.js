@@ -1,5 +1,5 @@
 /* Comparison page: rules, untuned and tuned models on the same test bookings. */
-import { api, dec, esc, eur, explain, head, int, kpi, loading, niceScale, pct, svg, view } from "../core.js";
+import { api, dataset, dec, esc, eur, explain, head, int, kpi, loading, niceScale, pct, svg, uploadFirst, view } from "../core.js";
 
 /* ---------- comparison page ---------- */
 export function multiLine({ labels, series, height = 230 }) {
@@ -19,6 +19,11 @@ export function multiLine({ labels, series, height = 230 }) {
 }
 
 export async function pageComparison() {
+  if (!dataset.id()) {
+    view.innerHTML = `<div class="page">${head("Models", "Comparison", "Rules, untuned and tuned models side by side.")}
+      ${uploadFirst("Upload a CSV of bookings on the Data page. The comparison of every model then appears here.")}</div>`;
+    return;
+  }
   loading(3);
   const c = await api("/api/comparison/regression");
   const rules = c.rows.filter((r) => r.kind === "rule"), models = c.rows.filter((r) => r.kind === "model");

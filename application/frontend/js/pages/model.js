@@ -1,6 +1,6 @@
 /* A model page: scores, predictions for the uploaded file, the live single-booking form, the model's
    explanation (tree path, votes, price staircase), the what-if curve and its tuning results. */
-import { ICONS, api, barChart, dataset, dec, esc, eur, explain, head, int, kpi, loading, modelIcon, pct, scatterChart, svg, toggle, view } from "../core.js";
+import { ICONS, api, barChart, dataset, uploadFirst, dec, esc, eur, explain, head, int, kpi, loading, modelIcon, pct, scatterChart, svg, toggle, view } from "../core.js";
 
 export const PARAM_LABELS = {
   max_depth: "Maximum tree depth", max_features: "Columns tried per split", max_samples: "Rows per tree",
@@ -532,6 +532,16 @@ export async function pageModel(task, id) {
   const t = m.test, u = m.untuned_test || {}, v = m.validation || {};
   const delta = u.MAE != null ? t.MAE - u.MAE : null; // > 0: the tuned model is worse than the untuned one on test
   const taskName = task[0].toUpperCase() + task.slice(1);
+  if (!dataset.id()) {  // nothing about the model's results until the user has given it data
+    view.innerHTML = `<div class="page">
+      <div class="page-head"><div style="display:flex;gap:16px;align-items:center">
+        <div class="model-icon" style="margin:0">${modelIcon(m)}</div>
+        <div><div class="eyebrow"><a href="#/${task}">${taskName}</a> / ${esc(m.name)}</div>
+          <div style="display:flex;gap:10px;align-items:center"><h1>${esc(m.name)}</h1><span class="pill">${esc(m.variant)}</span></div>
+          <p class="sub">${esc(m.summary || "")}</p></div></div></div>
+      ${uploadFirst("Upload a CSV of bookings on the Data page. This model's scores, live prediction and explanation then appear here.")}</div>`;
+    return;
+  }
   view.innerHTML = `<div class="page">
     <div class="page-head"><div style="display:flex;gap:16px;align-items:center">
       <div class="model-icon" style="margin:0">${modelIcon(m)}</div>

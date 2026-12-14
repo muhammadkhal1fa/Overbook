@@ -197,6 +197,11 @@ export const kpi = (label, value, note = "", cls = "") =>
 export const head = (eyebrow, title, sub, right = "") =>
   `<div class="page-head"><div><div class="eyebrow">${eyebrow}</div><h1>${title}</h1>${sub ? `<p class="sub">${sub}</p>` : ""}</div>${right}</div>`;
 
+/* Shown instead of model results until a file is uploaded: the scores belong to the data, not to the page. */
+export const uploadFirst = (text) =>
+  `<div class="empty"><div class="empty-icon">${svg(ICONS.upload, 26)}</div><h2>Upload a file first</h2><p>${text}</p>
+    <a class="btn primary" style="margin-top:20px" href="#/overview">${svg(ICONS.upload, 15)}Go to Data</a></div>`;
+
 export const empty = (icon, title, text) =>
   `<div class="empty"><div class="empty-icon">${svg(ICONS[icon], 26)}</div><h2>${esc(title)}</h2><p>${text}</p></div>`;
 
