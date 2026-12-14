@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "left": "exp-0011_lightgbm_tuned",
+    "right": "exp-0005_ensemble_stack",
+    "split": "test",
+    "seed": 42,
+    "alpha": 0.05
+  },
+  "metric": "roc_auc",
+  "observed": 0.00011641467220091517,
+  "mean": 0.00023418543663236558,
+  "std": 0.0016769620538133966,
+  "ci_low": -0.0036683568375460497,
+  "ci_high": 0.003001703665396571,
+  "p_direction": 0.408,
+  "n_boot": 2000,
+  "n_groups": 7804,
+  "n_rows": 11897
+}

@@ -1,0 +1,110 @@
+data:
+  cv_column: cv_fold
+  development_path: classification/data/processed/split_v2/development.csv
+  drop_columns:
+  - ReservationStatus
+  - ReservationStatusDate
+  - AssignedRoomType
+  - BookingChanges
+  metadata_columns:
+  - row_index
+  - group_id
+  - split
+  - cv_fold
+  target: IsCanceled
+  test_path: classification/data/processed/split_v2/test.csv
+evaluation:
+  cv_folds: 10
+  fixed_threshold: 0.5
+  primary_metric: roc_auc
+  secondary_metrics:
+  - accuracy
+  - precision
+  - recall
+  - f1
+  - pr_auc
+  threshold_strategy: f1_oof
+experiment:
+  created_at: '2026-12-14'
+  git_commit: ''
+  id: exp-0010
+  model: logistic_regression
+  owner: Ali-Abdelgawad
+  prediction_point: confirmation
+  random_seed: 42
+  slug: exp-0010_logreg_tuned
+  status: active
+  task: classification
+  variant: tuned
+features:
+  categorical:
+  - ArrivalDateYear
+  - ArrivalDateMonth
+  - Meal
+  - Country
+  - MarketSegment
+  - DistributionChannel
+  - ReservedRoomType
+  - DepositType
+  - Agent
+  - Company
+  - CustomerType
+  numeric:
+  - LeadTime
+  - ArrivalDateWeekNumber
+  - ArrivalDateDayOfMonth
+  - StaysInWeekendNights
+  - StaysInWeekNights
+  - Adults
+  - Children
+  - Babies
+  - IsRepeatedGuest
+  - PreviousCancellations
+  - PreviousBookingsNotCanceled
+  - DaysInWaitingList
+  - ADR
+  - RequiredCarParkingSpaces
+  - TotalOfSpecialRequests
+model:
+  name: logistic_regression
+  params:
+    C: 0.5130611833687976
+    class_weight: balanced
+    max_iter: 2000
+    random_state: 42
+    solver: lbfgs
+paths:
+  experiment_dir: classification/experiments/exp-0010_logreg_tuned
+  artifacts_dir: classification/artifacts/experiments/exp-0010_logreg_tuned
+  report: classification/reports/exp-0010_logreg_tuned.md
+preprocessing:
+  categorical_fill_value: Unknown
+  categorical_imputer: constant
+  encoding: one_hot
+  handle_unknown: ignore
+  min_frequency: 20
+  numeric_imputer: median
+  numeric_scaler: standard
+tuning:
+  source: classification/artifacts/tuning/logistic_regression/best_params.json
+  selection_metric: mean_fold_roc_auc
+  best_value: 0.9018641646461776
+  best_trial: 30
+  trials: 60
+  pruned: 2
+  search_time_seconds: 974.6996230000004
+  mean_fold_auc: 0.9018641646461776
+  std_fold_auc: 0.008925544367288082
+  pooled_oof_auc: 0.9019243681284905
+  fold_aucs:
+  - 0.9085097956238437
+  - 0.8826952116914519
+  - 0.9085629826361773
+  - 0.9051761367643787
+  - 0.9058157925060368
+  - 0.8915471998260525
+  - 0.9091129452544571
+  - 0.9040156722839644
+  - 0.9075260536932832
+  - 0.8956798561821299
+  gpu: false

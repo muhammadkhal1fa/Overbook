@@ -1,0 +1,36 @@
+﻿{
+  "model": "lightgbm",
+  "selection_metric": "mean_fold_roc_auc",
+  "best_value": 0.9445963002444934,
+  "best_trial": 59,
+  "best_params": {
+    "n_estimators": 800,
+    "learning_rate": 0.022861938741166956,
+    "num_leaves": 193,
+    "min_child_samples": 16,
+    "feature_fraction": 0.6771606786575532,
+    "bagging_fraction": 0.8789462580196821,
+    "reg_lambda": 0.45950556156377886,
+    "reg_alpha": 0.0016446644649558253
+  },
+  "mean_fold_auc": 0.9445963002444934,
+  "std_fold_auc": 0.006640557312329556,
+  "pooled_oof_auc": 0.9446035249980145,
+  "fold_aucs": [
+    0.9523547294425726,
+    0.9311523082515449,
+    0.9442067649607833,
+    0.9500667328569801,
+    0.9429071781043155,
+    0.9405528894812561,
+    0.9500850472576217,
+    0.9519986783893137,
+    0.9409583178895184,
+    0.941680355811026
+  ],
+  "trials": 60,
+  "pruned": 0,
+  "search_time_seconds": 4888.736005999999,
+  "config": "classification/configs/classification/lightgbm_baseline.yaml",
+  "gpu": false
+}

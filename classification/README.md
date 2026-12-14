@@ -1,4 +1,4 @@
-# City Hotel Booking Demand - Classification
+﻿# City Hotel Booking Demand - Classification
 
 Independent classification workstream for the CSE382 end-to-end machine learning project, using the City Hotel dataset (`H2.csv`).
 
@@ -124,30 +124,30 @@ pip install -r classification/requirements.txt
 
 ```text
 classification/
-├── README.md
-├── requirements.txt
-├── configs/
-│   ├── classification/
-│   └── splits/
-├── src/
-│   ├── data/
-│   ├── preprocessing/
-│   ├── models/
-│   ├── tuning/
-│   ├── evaluation/
-│   └── inference/
-├── experiments/
-│   ├── INDEX.md
-│   └── _template/
-├── docs/
-│   └── decisions/
-├── data/               # ignored
-│   ├── raw/
-│   └── processed/
-├── artifacts/          # ignored
-│   └── splits/
-├── reports/
-└── tests/
+â”œâ”€â”€ README.md
+â”œâ”€â”€ requirements.txt
+â”œâ”€â”€ configs/
+â”‚   â”œâ”€â”€ classification/
+â”‚   â””â”€â”€ splits/
+â”œâ”€â”€ src/
+â”‚   â”œâ”€â”€ data/
+â”‚   â”œâ”€â”€ preprocessing/
+â”‚   â”œâ”€â”€ models/
+â”‚   â”œâ”€â”€ tuning/
+â”‚   â”œâ”€â”€ evaluation/
+â”‚   â””â”€â”€ inference/
+â”œâ”€â”€ experiments/
+â”‚   â”œâ”€â”€ INDEX.md
+â”‚   â””â”€â”€ _template/
+â”œâ”€â”€ docs/
+â”‚   â””â”€â”€ decisions/
+â”œâ”€â”€ data/               # ignored
+â”‚   â”œâ”€â”€ raw/
+â”‚   â””â”€â”€ processed/
+â”œâ”€â”€ artifacts/          # ignored
+â”‚   â””â”€â”€ splits/
+â”œâ”€â”€ reports/
+â””â”€â”€ tests/
 ```
 
 ## Experiment workflow
@@ -208,13 +208,13 @@ Score a CSV or JSON file of raw booking rows:
 
 ```powershell
 cd classification
-python -m src.inference.predict --experiment exp-0013_catboost_tuned --input bookings.csv --output scores.csv
+python -m src.inference.predict --experiment exp-0011_lightgbm_tuned --input bookings.csv --output scores.csv
 ```
 
 Launch the Tkinter form for a single booking:
 
 ```powershell
-python -m src.inference.gui --experiment exp-0013_catboost_tuned
+python -m src.inference.gui --experiment exp-0011_lightgbm_tuned
 ```
 
 Both paths use the F1-optimal threshold recorded in `metrics.json`; pass
@@ -237,3 +237,4 @@ Do not commit raw data, trained model binaries, or notebook outputs. Save fitted
 ## Integration
 
 This branch is independent and is not merged into `main` automatically. Integration into the shared project is a separate, reviewed step so that the regression and clustering workstreams are not disturbed.
+

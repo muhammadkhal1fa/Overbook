@@ -1,0 +1,112 @@
+data:
+  cv_column: cv_fold
+  development_path: classification/data/processed/split_v2/development.csv
+  drop_columns:
+  - ReservationStatus
+  - ReservationStatusDate
+  - AssignedRoomType
+  - BookingChanges
+  metadata_columns:
+  - row_index
+  - group_id
+  - split
+  - cv_fold
+  target: IsCanceled
+  test_path: classification/data/processed/split_v2/test.csv
+evaluation:
+  cv_folds: 10
+  fixed_threshold: 0.5
+  primary_metric: roc_auc
+  secondary_metrics:
+  - accuracy
+  - precision
+  - recall
+  - f1
+  - pr_auc
+  threshold_strategy: f1_oof
+experiment:
+  created_at: '2026-12-14'
+  git_commit: ''
+  id: exp-0011
+  model: lightgbm
+  owner: Ali-Abdelgawad
+  prediction_point: confirmation
+  random_seed: 42
+  slug: exp-0011_lightgbm_tuned
+  status: active
+  task: classification
+  variant: tuned
+features:
+  categorical:
+  - ArrivalDateYear
+  - ArrivalDateMonth
+  - Meal
+  - Country
+  - MarketSegment
+  - DistributionChannel
+  - ReservedRoomType
+  - DepositType
+  - Agent
+  - Company
+  - CustomerType
+  numeric:
+  - LeadTime
+  - ArrivalDateWeekNumber
+  - ArrivalDateDayOfMonth
+  - StaysInWeekendNights
+  - StaysInWeekNights
+  - Adults
+  - Children
+  - Babies
+  - IsRepeatedGuest
+  - PreviousCancellations
+  - PreviousBookingsNotCanceled
+  - DaysInWaitingList
+  - ADR
+  - RequiredCarParkingSpaces
+  - TotalOfSpecialRequests
+model:
+  name: lightgbm
+  params:
+    bagging_fraction: 0.8789462580196821
+    bagging_freq: 1
+    feature_fraction: 0.6771606786575532
+    learning_rate: 0.022861938741166956
+    min_child_samples: 16
+    n_estimators: 800
+    n_jobs: -1
+    num_leaves: 193
+    random_state: 42
+    reg_lambda: 0.45950556156377886
+    verbose: -1
+    reg_alpha: 0.0016446644649558253
+paths:
+  experiment_dir: classification/experiments/exp-0011_lightgbm_tuned
+  artifacts_dir: classification/artifacts/experiments/exp-0011_lightgbm_tuned
+  report: classification/reports/exp-0011_lightgbm_tuned.md
+preprocessing:
+  categorical_fill_value: Unknown
+  encoding: native
+tuning:
+  source: classification/artifacts/tuning/lightgbm/best_params.json
+  selection_metric: mean_fold_roc_auc
+  best_value: 0.9445963002444934
+  best_trial: 59
+  trials: 60
+  pruned: 0
+  search_time_seconds: 4888.736005999999
+  mean_fold_auc: 0.9445963002444934
+  std_fold_auc: 0.006640557312329556
+  pooled_oof_auc: 0.9446035249980145
+  fold_aucs:
+  - 0.9523547294425726
+  - 0.9311523082515449
+  - 0.9442067649607833
+  - 0.9500667328569801
+  - 0.9429071781043155
+  - 0.9405528894812561
+  - 0.9500850472576217
+  - 0.9519986783893137
+  - 0.9409583178895184
+  - 0.941680355811026
+  gpu: false
