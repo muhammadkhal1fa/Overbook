@@ -14,6 +14,7 @@
 | exp-0010 | 2026-12-14 | Logistic Regression | tuned | 0.9019 +/- 0.0089 | 0.8924 | active | cd4dd35-dirty | Optuna-tuned (C=0.513, balanced); negligible gain over exp-0001 |
 | exp-0011 | 2026-12-14 | LightGBM | tuned | 0.9446 +/- 0.0063 | 0.9379 | selected | cd4dd35-dirty | Winner: best CV/OOF; test tied with exp-0005 (bootstrap delta +0.00012, CI crosses 0); simpler single model |
 | exp-0012 | 2026-12-14 | XGBoost | tuned | 0.9429 +/- 0.0062 | 0.9358 | active | 872f35a-dirty | Optuna-tuned (60 trials); modest gain over exp-0004, below exp-0011/0005 |
+| exp-0013 | 2026-12-14 | CatBoost | tuned | 0.9427 +/- 0.0055 | 0.9370 | active | 872f35a-dirty | Optuna-tuned (23 trials, exported from study.db); improves over exp-0002 but below exp-0011 |
 
 ## Status values
 

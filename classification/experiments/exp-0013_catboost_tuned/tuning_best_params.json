@@ -1,0 +1,35 @@
+﻿{
+  "model": "catboost",
+  "selection_metric": "mean_fold_roc_auc",
+  "best_value": 0.9420735279615879,
+  "best_trial": 20,
+  "best_params": {
+    "bagging_temperature": 0.5358893142953032,
+    "border_count": 128,
+    "depth": 8,
+    "iterations": 1100,
+    "l2_leaf_reg": 6.247526840868995,
+    "learning_rate": 0.05232875695030008,
+    "random_strength": 1.4922365874357126
+  },
+  "mean_fold_auc": 0.9420735279615879,
+  "std_fold_auc": 0.006131564020319139,
+  "pooled_oof_auc": 0.9421539824428039,
+  "fold_aucs": [
+    0.9486297158337718,
+    0.9307334646288732,
+    0.9445092195279285,
+    0.9465348647529348,
+    0.9419562189778302,
+    0.934509044060865,
+    0.9478223813847174,
+    0.9477853885862835,
+    0.9385444699565112,
+    0.9397105119061638
+  ],
+  "trials": 23,
+  "pruned": 0,
+  "search_time_seconds": 0.0,
+  "config": "classification/configs/classification/catboost_baseline.yaml",
+  "gpu": true
+}

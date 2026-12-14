@@ -1,0 +1,113 @@
+data:
+  cv_column: cv_fold
+  development_path: classification/data/processed/split_v2/development.csv
+  drop_columns:
+  - ReservationStatus
+  - ReservationStatusDate
+  - AssignedRoomType
+  - BookingChanges
+  metadata_columns:
+  - row_index
+  - group_id
+  - split
+  - cv_fold
+  target: IsCanceled
+  test_path: classification/data/processed/split_v2/test.csv
+evaluation:
+  cv_folds: 10
+  fixed_threshold: 0.5
+  primary_metric: roc_auc
+  secondary_metrics:
+  - accuracy
+  - precision
+  - recall
+  - f1
+  - pr_auc
+  threshold_strategy: f1_oof
+experiment:
+  created_at: '2026-12-14'
+  git_commit: ''
+  id: exp-0013
+  model: catboost
+  owner: Ali-Abdelgawad
+  prediction_point: confirmation
+  random_seed: 42
+  slug: exp-0013_catboost_tuned
+  status: active
+  task: classification
+  variant: tuned
+features:
+  categorical:
+  - ArrivalDateYear
+  - ArrivalDateMonth
+  - Meal
+  - Country
+  - MarketSegment
+  - DistributionChannel
+  - ReservedRoomType
+  - DepositType
+  - Agent
+  - Company
+  - CustomerType
+  numeric:
+  - LeadTime
+  - ArrivalDateWeekNumber
+  - ArrivalDateDayOfMonth
+  - StaysInWeekendNights
+  - StaysInWeekNights
+  - Adults
+  - Children
+  - Babies
+  - IsRepeatedGuest
+  - PreviousCancellations
+  - PreviousBookingsNotCanceled
+  - DaysInWaitingList
+  - ADR
+  - RequiredCarParkingSpaces
+  - TotalOfSpecialRequests
+model:
+  name: catboost
+  params:
+    allow_writing_files: false
+    depth: 8
+    eval_metric: AUC
+    iterations: 1100
+    l2_leaf_reg: 6.247526840868995
+    learning_rate: 0.05232875695030008
+    loss_function: Logloss
+    random_seed: 42
+    thread_count: -1
+    verbose: false
+    bagging_temperature: 0.5358893142953032
+    border_count: 128
+    random_strength: 1.4922365874357126
+paths:
+  experiment_dir: classification/experiments/exp-0013_catboost_tuned
+  artifacts_dir: classification/artifacts/experiments/exp-0013_catboost_tuned
+  report: classification/reports/exp-0013_catboost_tuned.md
+preprocessing:
+  categorical_fill_value: Unknown
+  encoding: native
+tuning:
+  source: classification/artifacts/tuning/catboost/best_params.json
+  selection_metric: mean_fold_roc_auc
+  best_value: 0.9420735279615879
+  best_trial: 20
+  trials: 23
+  pruned: 0
+  search_time_seconds: 0.0
+  mean_fold_auc: 0.9420735279615879
+  std_fold_auc: 0.006131564020319139
+  pooled_oof_auc: 0.9421539824428039
+  fold_aucs:
+  - 0.9486297158337718
+  - 0.9307334646288732
+  - 0.9445092195279285
+  - 0.9465348647529348
+  - 0.9419562189778302
+  - 0.934509044060865
+  - 0.9478223813847174
+  - 0.9477853885862835
+  - 0.9385444699565112
+  - 0.9397105119061638
+  gpu: true
