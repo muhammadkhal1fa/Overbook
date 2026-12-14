@@ -1,0 +1,37 @@
+﻿{
+  "model": "xgboost",
+  "selection_metric": "mean_fold_roc_auc",
+  "best_value": 0.9433543397386985,
+  "best_trial": 50,
+  "best_params": {
+    "n_estimators": 900,
+    "learning_rate": 0.02311236006597519,
+    "max_depth": 8,
+    "min_child_weight": 1.9508269189219392,
+    "subsample": 0.8892025984462706,
+    "colsample_bytree": 0.9438282803372388,
+    "reg_lambda": 0.01100885902221962,
+    "reg_alpha": 0.046129504727390615,
+    "gamma": 0.31984852362225963
+  },
+  "mean_fold_auc": 0.9433543397386985,
+  "std_fold_auc": 0.006413068012017568,
+  "pooled_oof_auc": 0.9433140056649105,
+  "fold_aucs": [
+    0.9508790109792731,
+    0.9302878555242688,
+    0.9444239280635689,
+    0.9478624688263517,
+    0.941563407917689,
+    0.9386646287162161,
+    0.9487833348980652,
+    0.950331153381187,
+    0.9400512255289022,
+    0.9406963835514642
+  ],
+  "trials": 60,
+  "pruned": 0,
+  "search_time_seconds": 4996.774988100005,
+  "config": "classification/configs/classification/xgboost_baseline.yaml",
+  "gpu": false
+}
