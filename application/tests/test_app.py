@@ -12,14 +12,15 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-PROJECT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(PROJECT))
+PROJECT = Path(__file__).resolve().parents[2]  # the repository root
+sys.path.insert(0, str(PROJECT / "application"))
 warnings.filterwarnings("ignore")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.server import app  # noqa: E402
-from src.inference import explain, predictor  # noqa: E402
+from backend.server import app  # noqa: E402
+from backend.core import predictor  # noqa: E402
+from backend.tasks.regression import explain  # noqa: E402
 
 TASK = "regression"
 REPORT_TEST_MAE = {"random_forest": 20.30, "linear_regression": 18.20}  # report, test set (15,081 bookings)

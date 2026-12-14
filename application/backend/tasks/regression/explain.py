@@ -11,7 +11,7 @@ column is a factor (×1.12 means +12 %), and the factors multiply exactly to the
 import numpy as np
 import pandas as pd
 
-from . import predictor
+from backend.core import predictor
 
 LABELS = {
     "ReservedRoomType": "Room type", "Adults": "Adults", "Children": "Children", "MarketSegment": "Market segment",

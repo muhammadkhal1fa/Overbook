@@ -1,0 +1,100 @@
+[
+  {
+    "id": "random_forest",
+    "task": "regression",
+    "target": "ADR",
+    "unit": "EUR",
+    "file": "random_forest.joblib",
+    "file_mb": 90.4,
+    "name": "Random Forest",
+    "variant": "Tuned",
+    "family": "forest",
+    "visual": "trees",
+    "summary": "Ensemble of 300 decision trees; the prediction is their average",
+    "params": {
+      "max_depth": 30,
+      "max_features": 2,
+      "max_samples": null,
+      "min_samples_leaf": 1,
+      "n_estimators": 300,
+      "random_state": 42
+    },
+    "selection": "Grid search (189 combinations + edge check), ranked by mean validation MAE over 3 time-based windows (May 2016 - Apr 2017); test set not used",
+    "validation": {
+      "MAE": 15.679394841031106,
+      "RMSE": 22.032322190118816,
+      "R2": 0.5840386284707328,
+      "windows": 3
+    },
+    "training_rows": 41089,
+    "training_time_s": 1.16,
+    "trees": {
+      "count": 300,
+      "mean_nodes": 19729,
+      "max_depth": 30
+    },
+    "test": {
+      "MAE": 20.30034272125107,
+      "RMSE": 27.80709157809908,
+      "R2": 0.5014612811163441,
+      "Bias": -15.695791468320985
+    },
+    "untuned_test": {
+      "MAE": 17.67399538190002,
+      "RMSE": 24.921152159463645,
+      "R2": 0.5995724105784881,
+      "Bias": -9.763315284314823
+    },
+    "verified": {
+      "against": "regression/random_forest/random_forest_test_predictions.csv",
+      "max_abs_difference": 8.526512829121202e-14
+    },
+    "single_prediction_ms": 34.5,
+    "exported_at": "2026-12-14 20:38",
+    "default": true
+  },
+  {
+    "id": "linear_regression",
+    "task": "regression",
+    "target": "ADR",
+    "unit": "EUR",
+    "file": "linear_regression.joblib",
+    "file_mb": 0.0,
+    "name": "Linear Regression",
+    "variant": "Tuned",
+    "family": "linear",
+    "visual": "contributions",
+    "summary": "Ridge regression on log(ADR); the prediction is a weighted sum of the booking's features",
+    "params": {
+      "target": "log(ADR)",
+      "combined_feature": "none",
+      "penalty": "Ridge 0.01 per booking",
+      "alpha_used": 410.89
+    },
+    "selection": "Grid over target transform x combined feature x penalty (+ edge check and per-booking curve), ranked by mean validation MAE over 2 time-based windows; test set not used",
+    "validation": {
+      "MAE": 16.491,
+      "windows": 2
+    },
+    "training_rows": 41089,
+    "training_time_s": 0.152,
+    "test": {
+      "MAE": 18.200948535556094,
+      "RMSE": 25.43527806043566,
+      "R2": 0.5828802644549255,
+      "Bias": -9.788852874473838
+    },
+    "untuned_test": {
+      "MAE": 17.577033468390628,
+      "RMSE": 24.068397770357883,
+      "R2": 0.6265072984525988,
+      "Bias": -6.983630251271017
+    },
+    "verified": {
+      "against": "regression/linear_regression/linear_regression_test_predictions.csv",
+      "max_abs_difference": 5.684341886080802e-14
+    },
+    "single_prediction_ms": 2.8,
+    "exported_at": "2026-12-14 20:38"
+  }
+]

@@ -11,7 +11,7 @@ from sklearn.linear_model import Ridge
 class PerBookingRidge(RegressorMixin, BaseEstimator):
     """Ridge whose penalty grows with the training data: α = per_booking × number of training rows (report §16.5).
 
-    Identical to PerBookingRidge in "regression/linear_regression/linear_regression_tuned.py"; the export checks that the saved
+    Identical to PerBookingRidge in "regression/linear_regression/linear_regression_tuned.py" (repository root); the export checks that the saved
     model reproduces that script's test predictions exactly.
     """
 

@@ -24,20 +24,24 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.inference import predictor
+APP_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(APP_DIR))
+from backend.core import predictor  # noqa: E402
 
 
 def cmd_export(args):
     if args.task != "regression":
         sys.exit(f"Export for '{args.task}' is not available yet (only regression).")
-    from src.regression import export
-    export.main()
+    import runpy
+    runpy.run_path(str(APP_DIR.parent / "regression" / "export.py"), run_name="__main__")
 
 
 def cmd_models(args):
-    reg = predictor.registry()
-    for task in ([args.task] if args.task else reg):
-        entries = reg.get(task, [])
+    for task in ([args.task] if args.task else predictor.TASKS):
+        try:
+            entries = predictor.models(task)
+        except predictor.NotExportedError:
+            entries = []
         print(f"{task}: {len(entries)} saved model(s)")
         for m in entries:
             t = m.get("test", {})
@@ -81,7 +85,7 @@ def cmd_predict(args):
 def cmd_serve(args):
     import uvicorn
     print(f"Hotel Analytics running at http://{args.host}:{args.port}  (Ctrl+C to stop)")
-    uvicorn.run("app.server:app", host=args.host, port=args.port, reload=args.reload)
+    uvicorn.run("backend.server:app", host=args.host, port=args.port, reload=args.reload, app_dir=str(APP_DIR))
 
 
 def main():

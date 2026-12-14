@@ -9,12 +9,12 @@ its test script wrote (random_forest_test_predictions.csv / linear_regression_te
 if they differ: the deployed model is exactly the one evaluated in the report. The test set is only predicted for that
 check; it is never used to choose anything.
 
-Writes (all under models/, which is excluded from the submitted ZIP):
-  regression/random_forest.joblib, regression/linear_regression.joblib   preprocessing + model, one pipeline each
-  regression/input_schema.json   the 14 input columns, their types and allowed values (from training rows only)
-  registry.json                  the list of saved models per task, read by the app (other tasks are kept)
+Writes into application/models/regression/:
+  random_forest.joblib, linear_regression.joblib   preprocessing + model, one pipeline each
+  input_schema.json   the 14 input columns, their types and allowed values (from training rows only)
+  registry.json                  the saved regression models, read by the app
 
-Run:  python main.py export --task regression
+Run from the repository root:  python regression/export.py
 """
 import importlib
 import json
@@ -28,12 +28,13 @@ import numpy as np
 import pandas as pd
 from sklearn.compose import TransformedTargetRegressor
 
-from src.regression.estimators import PerBookingRidge
+PROJECT = Path(__file__).resolve().parents[1]  # the repository root
+sys.path.insert(0, str(PROJECT / "application"))  # the app's code: the saved Linear model refers to its class
+from backend.tasks.regression.estimators import PerBookingRidge  # noqa: E402
 
-PROJECT = Path(__file__).resolve().parents[2]
-ARTIFACTS = PROJECT / "models"
+ARTIFACTS = PROJECT / "application" / "models"
 REG_DIR = ARTIFACTS / "regression"
-REGISTRY = ARTIFACTS / "registry.json"
+REGISTRY = REG_DIR / "registry.json"
 RF_FOLDER = PROJECT / "regression" / "random_forest"
 LR_FOLDER = PROJECT / "regression" / "linear_regression"
 SHARED_MODULES = ["preprocessing", "baselines", "preprocessing_report"]
@@ -117,7 +118,7 @@ def save_and_verify(model_id, model, X_test, y_test, predictions_csv):
 
 def entry(model_id, path, test, untuned, diff, single_ms, predictions_csv, **fields):
     return {"id": model_id, "task": "regression", "target": "ADR", "unit": "EUR",
-            "file": path.relative_to(ARTIFACTS).as_posix(), "file_mb": round(path.stat().st_size / 1e6, 2),
+            "file": path.relative_to(REG_DIR).as_posix(), "file_mb": round(path.stat().st_size / 1e6, 2),
             **fields, "test": test, "untuned_test": untuned,
             "verified": {"against": predictions_csv.relative_to(PROJECT).as_posix(), "max_abs_difference": diff},
             "single_prediction_ms": round(single_ms, 1), "exported_at": f"{datetime.now():%Y-%m-%d %H:%M}"}
@@ -208,13 +209,14 @@ def main():
     lr = export_linear_regression(test_rows=15081)
     export_baselines()
     (REG_DIR / "input_schema.json").write_text(json.dumps(input_schema(pp, X_fit, fit), indent=2), encoding="utf-8")
-    registry = json.loads(REGISTRY.read_text(encoding="utf-8")) if REGISTRY.exists() else {}
-    registry.setdefault("classification", [])
-    registry.setdefault("clustering", [])
-    registry["regression"] = [rf, lr]
+    previous = {m["id"]: m for m in json.loads(REGISTRY.read_text(encoding="utf-8"))} if REGISTRY.exists() else {}
+    for m in (rf, lr):  # keep which model the app opens with
+        if previous.get(m["id"], {}).get("default"):
+            m["default"] = True
+    registry = [rf, lr]
     REGISTRY.write_text(json.dumps(registry, indent=2), encoding="utf-8")
-    print(f"\nRegistered {len(registry['regression'])} regression models in {REGISTRY.relative_to(PROJECT)}")
-    for m in registry["regression"]:
+    print(f"\nRegistered {len(registry)} regression models in {REGISTRY.relative_to(PROJECT)}")
+    for m in registry:
         t = m["test"]
         print(f"  {m['name']:18s} {m['variant']}  test MAE €{t['MAE']:.2f}  RMSE €{t['RMSE']:.2f}  R² {t['R2']:.3f}  "
               f"| file {m['file_mb']} MB | one booking {m['single_prediction_ms']} ms")

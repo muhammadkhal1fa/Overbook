@@ -1,396 +1,14 @@
-/* Hotel Analytics — frontend (plain JavaScript, no external libraries, so the app also works offline).
-   Pages are chosen from the address hash: #/overview, #/regression, #/regression/<model id>, #/classification,
-   #/comparison, #/clustering. All data comes from the FastAPI backend (/api/...).
-   The app shows no data until the user uploads a CSV of bookings on the Overview page; that upload stays loaded
-   (its id is kept in sessionStorage) while moving between pages. */
-"use strict";
+/* A model page: scores, predictions for the uploaded file, the live single-booking form, the model's
+   explanation (tree path, votes, price staircase), the what-if curve and its tuning results. */
+import { ICONS, api, barChart, dataset, dec, esc, eur, explain, head, int, kpi, loading, modelIcon, pct, scatterChart, svg, toggle, view } from "../core.js";
 
-const view = document.getElementById("view");
-const cache = {};
-
-/* ---------- helpers ---------- */
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const nf = new Intl.NumberFormat("en-US");
-const int = (v) => (v == null ? "–" : nf.format(Math.round(v)));
-const eur = (v, d = 2) => (v == null ? "–" : "€" + Number(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }));
-const pct = (v, d = 1) => (v == null ? "–" : (v * 100).toFixed(d) + "%");
-const dec = (v, d = 3) => (v == null ? "–" : Number(v).toFixed(d));
-
-async function api(path, options) {
-  if (!options && cache[path]) return cache[path];
-  const r = await fetch(path, options);
-  const body = await r.json().catch(() => ({}));
-  if (!r.ok) {
-    const err = new Error(body.detail || `Request failed (${r.status})`);
-    err.status = r.status;
-    throw err;
-  }
-  if (!options) cache[path] = body;
-  return body;
-}
-
-/* ---------- icons (inline SVG, stroke = currentColor) ---------- */
-const svg = (inner, size = 18, sw = 2) =>
-  `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
-const ICONS = {
-  overview: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>',
-  regression: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>',
-  classification: '<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><circle cx="17" cy="17" r="3"/>',
-  comparison: '<path d="M3 21h18M6 17v-6M11 17V5M16 17V9M21 17v-3"/>',
-  clustering: '<circle cx="7" cy="7" r="2"/><circle cx="11" cy="13" r="2"/><circle cx="17" cy="7" r="2"/><circle cx="17" cy="16" r="2"/><circle cx="6" cy="18" r="2"/>',
-  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
-  moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
-  info: '<circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/>',
-  check: '<path d="M5 12l5 5L20 7"/>',
-  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
-  upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
-  file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
-  alert: '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
-  x: '<path d="M18 6L6 18M6 6l12 12"/>',
-  download: '<path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
-};
-const MODEL_ICONS = {
-  forest: `<svg width="40" height="40" viewBox="0 0 38 38" fill="none" aria-hidden="true"><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M19 9v6M19 15l-8 7M19 15l8 7M11 22v5M27 22v5"/></g><circle cx="19" cy="7" r="4" fill="currentColor"/><circle cx="11" cy="29" r="3.5" fill="currentColor" opacity=".55"/><circle cx="27" cy="29" r="3.5" fill="currentColor"/><circle cx="19" cy="15" r="3" fill="currentColor" opacity=".75"/></svg>`,
-  linear: `<svg width="42" height="42" viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M6 6v28h28" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" opacity=".5"/><g fill="var(--pink)"><circle cx="14" cy="14" r="2.6"/><circle cx="22" cy="10" r="2.6"/><circle cx="19" cy="21" r="2.6"/><circle cx="29" cy="17" r="2.6"/><circle cx="12" cy="25" r="2.6"/></g><path d="M9 29L32 9" stroke="var(--blue)" stroke-width="3" stroke-linecap="round"/><path d="M26 8.5h6.5V15" stroke="var(--blue)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-};
-const modelIcon = (m) => MODEL_ICONS[m.family] || svg(ICONS.regression, 34);
-
-document.querySelectorAll("[data-icon]").forEach((el) => (el.innerHTML = svg(ICONS[el.dataset.icon])));
-
-/* ---------- theme ---------- */
-const toggle = document.getElementById("theme-toggle");
-function paintToggle() {
-  const dark = document.documentElement.getAttribute("data-theme") === "dark";
-  toggle.innerHTML = `${svg(dark ? ICONS.sun : ICONS.moon, 16)}<span>${dark ? "Light mode" : "Dark mode"}</span>`;
-}
-toggle.addEventListener("click", () => {
-  const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-  document.documentElement.setAttribute("data-theme", next);
-  localStorage.setItem("theme", next);
-  paintToggle();
-});
-paintToggle();
-
-/* ---------- explanations: every card has a "How to read this" block; one switch shows or hides them all ---------- */
-const explainOn = () => localStorage.getItem("hints") === "on";
-const explain = (body, title = "How to read this") =>
-  `<details class="explain"${explainOn() ? " open" : ""}><summary>${svg(ICONS.info, 15)}<span>${title}</span></summary><div class="explain-body">${body}</div></details>`;
-const explainToggle = document.getElementById("explain-toggle");
-function paintExplainToggle() {
-  explainToggle.innerHTML = `${svg(ICONS.info, 16)}<span>Explanations: ${explainOn() ? "on" : "off"}</span>`;
-}
-explainToggle.addEventListener("click", () => {
-  localStorage.setItem("hints", explainOn() ? "off" : "on");
-  document.querySelectorAll("details.explain").forEach((d) => (d.open = explainOn()));
-  paintExplainToggle();
-});
-paintExplainToggle();
-
-/* ---------- the uploaded dataset (kept for this browser tab) ---------- */
-const dataset = {
-  id: () => sessionStorage.getItem("dataset"),
-  set(d) {
-    sessionStorage.setItem("dataset", d.id);
-    sessionStorage.setItem("dataset-name", d.summary.name);
-    cache[`/api/datasets/${d.id}`] = d;
-    paintChip();
-  },
-  clear() {
-    const id = this.id();
-    if (id) delete cache[`/api/datasets/${id}`];
-    sessionStorage.removeItem("dataset");
-    sessionStorage.removeItem("dataset-name");
-    paintChip();
-  },
-};
-const chip = document.getElementById("dataset-chip");
-function paintChip() {
-  const name = sessionStorage.getItem("dataset-name");
-  chip.hidden = !name;
-  chip.innerHTML = name ? `${svg(ICONS.file, 15)}<span title="${esc(name)}">${esc(name)}</span>` : "";
-}
-paintChip();
-
-/* ---------- charts (hand-drawn SVG) ---------- */
-function niceScale(max, ticks = 4) {
-  if (!(max > 0)) return { top: 1, step: 0.25 };
-  const raw = max / ticks;
-  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s * ticks >= max);
-  return { top: step * ticks, step };
-}
-
-function frame(W, H, top, step, yfmt) {
-  const L = 46, R = 8, T = 10, B = 26;
-  const pw = W - L - R, ph = H - T - B;
-  let g = "";
-  for (let v = 0; v <= top + 1e-9; v += step) {
-    const y = T + ph * (1 - v / top);
-    g += `<line class="grid-line" x1="${L}" x2="${W - R}" y1="${y}" y2="${y}"/><text x="${L - 8}" y="${y + 4}" text-anchor="end">${yfmt(v)}</text>`;
-  }
-  return { L, T, pw, ph, g };
-}
-
-/** Vertical bars; several series are stacked. series: [{values, cls}] */
-function barChart({ labels, series, height = 230, yfmt = int, tip, labelEvery = 1 }) {
-  const W = 560, H = height, n = labels.length;
-  const totals = labels.map((_, i) => series.reduce((a, s) => a + (s.values[i] || 0), 0));
-  const { top, step } = niceScale(Math.max(...totals));
-  const f = frame(W, H, top, step, yfmt);
-  const slot = f.pw / n, bw = Math.max(4, slot * 0.68);
-  let bars = "";
-  labels.forEach((lab, i) => {
-    const x = f.L + i * slot + (slot - bw) / 2;
-    let base = 0, rects = "";
-    series.forEach((s) => {
-      const v = s.values[i] || 0;
-      const h = (f.ph * v) / top, y = f.T + f.ph * (1 - (base + v) / top);
-      rects += `<rect class="${s.cls}" x="${x}" y="${y}" width="${bw}" height="${Math.max(0, h)}" rx="${Math.min(3, bw / 4)}"/>`;
-      base += v;
-    });
-    const label = i % labelEvery === 0 ? `<text x="${x + bw / 2}" y="${H - 8}" text-anchor="middle">${esc(lab)}</text>` : "";
-    bars += `<g class="item"><title>${esc(tip ? tip(i) : lab)}</title>${rects}${label}</g>`;
-  });
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img">${f.g}${bars}</svg>`;
-}
-
-/** Line with dots and value labels (zero-based axis, so differences are not exaggerated). */
-function lineChart({ labels, values, height = 230, yfmt = int, vfmt = int }) {
-  const W = 560, H = height, n = labels.length;
-  const { top, step } = niceScale(Math.max(...values.filter((v) => v != null)));
-  const f = frame(W, H, top, step, yfmt);
-  const slot = f.pw / n;
-  const pts = values.map((v, i) => (v == null ? null : [f.L + slot * (i + 0.5), f.T + f.ph * (1 - v / top)]));
-  const path = pts.filter(Boolean).map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" ");
-  let dots = "";
-  pts.forEach((p, i) => {
-    if (!p) return;
-    dots += `<g class="item"><title>${esc(labels[i])}: ${vfmt(values[i])}</title><circle class="dot" cx="${p[0]}" cy="${p[1]}" r="4"/>
-      <text class="value" x="${p[0]}" y="${p[1] - 10}" text-anchor="middle">${Math.round(values[i])}</text>
-      <text x="${p[0]}" y="${H - 8}" text-anchor="middle">${esc(labels[i])}</text></g>`;
-  });
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img">${f.g}<path class="line" d="${path}"/>${dots}</svg>`;
-}
-
-/** Predicted against actual, one dot per booking; dots on the dashed diagonal are perfect predictions. */
-function scatterChart({ actual, predicted, after, max = 400 }) {
-  const W = 560, H = 380, step = 100;
-  const f = frame(W, H - 14, max, step, (v) => "€" + v);
-  const X = (v) => f.L + (f.pw * Math.min(Math.max(v, 0), max)) / max;
-  const Y = (v) => f.T + f.ph * (1 - Math.min(Math.max(v, 0), max) / max);
-  let xt = "";
-  for (let v = 0; v <= max; v += step) xt += `<text x="${X(v)}" y="${H - 22}" text-anchor="middle">€${v}</text>`;
-  const order = actual.map((_, i) => i).sort((a, b) => (after && after[a] ? 1 : 0) - (after && after[b] ? 1 : 0));
-  const dots = order.map((i) => `<circle class="pt${after && after[i] ? " after" : ""}" cx="${X(actual[i]).toFixed(1)}" cy="${Y(predicted[i]).toFixed(1)}" r="2.6"/>`).join("");
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Predicted against actual ADR">${f.g}
-    <line class="diag" x1="${X(0)}" y1="${Y(0)}" x2="${X(max)}" y2="${Y(max)}"/>${dots}${xt}
-    <text class="axis-title" x="${f.L + f.pw / 2}" y="${H - 3}" text-anchor="middle">Actual ADR</text>
-    <text class="axis-title" transform="translate(11 ${f.T + f.ph / 2}) rotate(-90)" text-anchor="middle">Predicted ADR</text></svg>`;
-}
-
-/* ---------- page pieces ---------- */
-const kpi = (label, value, note = "", cls = "") =>
-  `<div class="kpi ${cls}"><div class="kpi-label">${esc(label)}</div><div class="kpi-value">${value}</div>${note ? `<div class="kpi-note">${note}</div>` : ""}</div>`;
-
-const head = (eyebrow, title, sub, right = "") =>
-  `<div class="page-head"><div><div class="eyebrow">${eyebrow}</div><h1>${title}</h1>${sub ? `<p class="sub">${sub}</p>` : ""}</div>${right}</div>`;
-
-const empty = (icon, title, text) =>
-  `<div class="empty"><div class="empty-icon">${svg(ICONS[icon], 26)}</div><h2>${esc(title)}</h2><p>${text}</p></div>`;
-
-function loading(n = 4) {
-  view.innerHTML = `<div class="page"><div class="grid kpis">${'<div class="skeleton"></div>'.repeat(n)}</div></div>`;
-}
-
-function showError(e) {
-  view.innerHTML = `<div class="page"><div class="error"><b>Could not load this page.</b><br>${esc(e.message)}</div></div>`;
-}
-
-/* ---------- Overview: upload, then analysis ---------- */
-function pickFile() {
-  const input = document.createElement("input");
-  input.type = "file";
-  input.accept = ".csv,text/csv";
-  input.addEventListener("change", () => input.files[0] && uploadFile(input.files[0]));
-  input.click();
-}
-
-async function uploadFile(file) {
-  if (!/\.csv$/i.test(file.name)) {
-    renderUpload(`“${esc(file.name)}” is not a CSV file. Choose a .csv file of bookings.`);
-    return;
-  }
-  view.innerHTML = `<div class="page">${head("Dataset", "Overview", "")}
-    <div class="dropzone" style="cursor:default"><div class="spinner"></div><h2>Analysing ${esc(file.name)}</h2>
-    <p>${(file.size / 1e6).toFixed(1)} MB · reading the rows and computing the statistics</p></div></div>`;
-  try {
-    const d = await api("/api/datasets", { method: "POST", body: file,
-      headers: { "Content-Type": "text/csv", "X-Filename": encodeURIComponent(file.name) } });
-    dataset.set(d);
-    if (location.hash === "#/overview" || location.hash === "" || location.hash === "#/") renderAnalysis(d);
-    else location.hash = "#/overview";
-  } catch (e) {
-    renderUpload(esc(e.message));
-  }
-}
-
-function renderUpload(error = "") {
-  view.innerHTML = `<div class="page">
-    ${head("Dataset", "Overview", "Upload a CSV of bookings to see its statistics and charts, and to predict with the saved models.")}
-    ${error ? `<div class="error" style="margin-bottom:14px">${error}</div>` : ""}
-    <div class="dropzone" id="drop" role="button" tabindex="0">
-      <div class="empty-icon">${svg(ICONS.upload, 26)}</div>
-      <h2>Drop a CSV file here</h2>
-      <p>Bookings in the H2.csv format, for example H2.csv itself. Extra columns are fine; the file stays on this computer.</p>
-      <span class="btn primary">${svg(ICONS.file, 16)}Choose file</span>
-    </div></div>`;
-  const drop = document.getElementById("drop");
-  drop.addEventListener("click", pickFile);
-  drop.addEventListener("keydown", (e) => (e.key === "Enter" || e.key === " ") && pickFile());
-  ["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("drag"); }));
-  ["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("drag"); }));
-  drop.addEventListener("drop", (e) => e.dataTransfer.files[0] && uploadFile(e.dataTransfer.files[0]));
-}
-
-function renderAnalysis(d) {
-  const s = d.summary, c = d.charts, reg = d.regression;
-  const missingCols = d.columns.filter((x) => x.missing > 0);
-  const kpis = [
-    kpi("Bookings", int(s.rows), `${s.columns} columns`),
-    kpi("Exact duplicate rows", int(s.duplicates), `${pct(s.duplicates / s.rows)} of all rows`),
-    kpi("Missing cells", pct(s.missing_share, 2), `${int(s.missing_cells)} cells in ${missingCols.length} column${missingCols.length === 1 ? "" : "s"}`),
-    s.cancel_rate != null ? kpi("Cancellation rate", pct(s.cancel_rate), "IsCanceled = 1", "warm") : "",
-    s.adr_median != null ? kpi("Median ADR", eur(s.adr_median), `mean ${eur(s.adr_mean)}`, "accent") : "",
-    s.lead_median != null ? kpi("Median lead time", `${int(s.lead_median)} days`, "booking to arrival") : "",
-  ].join("");
-
-  const cards = [];
-  if (c.adr_hist) {
-    const h = c.adr_hist, labels = h.labels.map((l, i) => (i === h.labels.length - 1 ? `${l}+` : l));
-    cards.push(`<div class="card"><div class="card-head"><div><h2>ADR distribution</h2><div class="muted">Bookings per €20 price band</div></div></div>
-      ${barChart({ labels, series: [{ values: h.values, cls: "bar" }], labelEvery: 2,
-                   tip: (i) => `€${h.labels[i]}${i === h.labels.length - 1 ? "+" : "–" + (Number(h.labels[i]) + 20)}: ${int(h.values[i])} bookings` })}
-      ${explain(`Most bookings cost €60–160 a night; a few are much more expensive.`)}</div>`);
-  }
-  if (c.by_month) {
-    const m = c.by_month, hasCancel = Array.isArray(m.canceled);
-    const kept = hasCancel ? m.bookings.map((b, i) => b - m.canceled[i]) : m.bookings;
-    const series = hasCancel ? [{ values: kept, cls: "bar" }, { values: m.canceled, cls: "bar-2" }] : [{ values: kept, cls: "bar" }];
-    cards.push(`<div class="card"><div class="card-head"><div><h2>Bookings by arrival month</h2><div class="muted">All years combined</div></div>
-      ${hasCancel ? '<div class="legend"><span><i style="background:var(--bar)"></i>Kept</span><span><i style="background:var(--bar-2);opacity:.55"></i>Canceled</span></div>' : ""}</div>
-      ${barChart({ labels: m.labels, series, tip: (i) => `${m.labels[i]}: ${int(m.bookings[i])} bookings` +
-        (hasCancel && m.bookings[i] ? `, ${int(m.canceled[i])} canceled (${pct(m.canceled[i] / m.bookings[i])})` : "") })}
-      </div>`);
-    if (Array.isArray(m.adr) && m.adr.some((v) => v != null)) {
-      cards.push(`<div class="card"><div class="card-head"><div><h2>Mean ADR by arrival month</h2><div class="muted">Bookings with a room price, all years combined</div></div></div>
-        ${lineChart({ labels: m.labels, values: m.adr, yfmt: (v) => "€" + v, vfmt: (v) => eur(v) })}
-        ${explain(`Cheapest November–March, most expensive May–June: the seasonality the models learn.`)}</div>`);
-    }
-  }
-  if (c.segments) {
-    const max = Math.max(...c.segments.map((x) => x.bookings));
-    cards.push(`<div class="card"><div class="card-head"><div><h2>Market segments</h2><div class="muted">Bookings per segment</div></div></div>
-      <div class="hbars">${c.segments.map((x) => `
-        <div class="hbar" title="${esc(x.name)}: ${int(x.bookings)} bookings${x.cancel_rate != null ? `, ${pct(x.cancel_rate)} canceled` : ""}">
-          <span>${esc(x.name)}</span><div class="hbar-track"><div class="hbar-fill" style="width:${(100 * x.bookings) / max}%"></div></div>
-          <span class="hbar-num">${int(x.bookings)}</span></div>`).join("")}</div>
-      ${explain(`<b>TA</b> travel agent · <b>TO</b> tour operator · <b>Aviation</b> airline crews · <b>Complementary</b> free rooms (left out of training).`)}</div>`);
-  }
-
-  const ready = reg.ready
-    ? `<div class="note">${svg(ICONS.check, 16)}<div><b>Ready for ADR prediction.</b> ${esc(reg.message)}
-        <a href="#/regression">Choose a model ${svg(ICONS.arrow, 13)}</a></div></div>`
-    : `<div class="warn">${svg(ICONS.alert, 16)}<div><b>Not ready for ADR prediction.</b> ${esc(reg.message)}</div></div>`;
-  const period = s.first_arrival ? `arrivals ${esc(s.first_arrival)} to ${esc(s.last_arrival)}` : "no arrival dates found";
-
-  view.innerHTML = `<div class="page">
-    ${head("Dataset", esc(s.name), `${int(s.rows)} bookings · ${period}`,
-      `<div class="actions"><button class="btn" id="replace">${svg(ICONS.upload, 15)}Replace file</button>
-       <button class="btn ghost" id="remove">${svg(ICONS.x, 15)}Remove</button></div>`)}
-    <div style="margin-bottom:14px">${ready}</div>
-    <div class="grid kpis">${kpis}</div>
-    <div style="margin:-6px 0 14px">${explain(`<b>Duplicates</b> are removed before training. Missing cells are mostly <b>Company</b> and <b>Agent</b> (none given). <b>ADR</b> = price per night, what the regression models predict.`, "What these numbers mean")}</div>
-    ${cards.length ? `<div class="grid two">${cards.join("")}</div>` : ""}
-    <div class="card">
-      <div class="card-head"><div><h2>Columns</h2><div class="muted">Type, number of distinct values and missing values for each of the ${s.columns} columns</div></div></div>
-      <div class="table-wrap"><table>
-        <thead><tr><th>Column</th><th>Type</th><th class="num">Distinct values</th><th class="num">Missing</th><th>Example</th></tr></thead>
-        <tbody>${d.columns.map((x) => `<tr><td class="code">${esc(x.name)}</td><td><span class="pill">${x.type}</span></td>
-          <td class="num">${int(x.unique)}</td>
-          <td class="num">${x.missing ? `<span class="pill ${x.missing / s.rows > 0.5 ? "bad" : "warm"}">${int(x.missing)} · ${pct(x.missing / s.rows)}</span>` : '<span class="muted">0</span>'}</td>
-          <td class="muted">${esc(x.example)}</td></tr>`).join("")}</tbody>
-      </table></div>
-      
-    </div>
-    ${s.adr_excluded ? `<p class="muted" style="margin-top:12px">Price charts leave out ${int(s.adr_excluded)} bookings without a room price (0 nights, ADR of 0 or above 1,000).</p>` : ""}
-  </div>`;
-  document.getElementById("replace").addEventListener("click", pickFile);
-  document.getElementById("remove").addEventListener("click", async () => {
-    const id = dataset.id();
-    dataset.clear();
-    if (id) fetch(`/api/datasets/${id}`, { method: "DELETE" }).catch(() => {});
-    renderUpload();
-  });
-}
-
-async function pageOverview() {
-  const id = dataset.id();
-  if (!id) return renderUpload();
-  loading(6);
-  try {
-    renderAnalysis(await api(`/api/datasets/${id}`));
-  } catch (e) {
-    if (e.status === 404) {
-      dataset.clear();
-      return renderUpload(esc(e.message));
-    }
-    throw e;
-  }
-}
-
-/* ---------- Regression / Classification ---------- */
-function modelCard(task, m) {
-  const t = m.test || {};
-  return `<a class="model-card" href="#/${task}/${encodeURIComponent(m.id)}">
-    <div class="model-icon">${modelIcon(m)}</div>
-    <div style="display:flex;align-items:center;gap:8px"><span class="model-name">${esc(m.name)}</span><span class="pill accent">${esc(m.variant)}</span></div>
-    <div class="model-sum">${esc(m.summary || "")}</div>
-    <div class="model-stats">
-      <div><span>Test MAE</span><b>${eur(t.MAE)}</b></div>
-      <div><span>Test RMSE</span><b>${eur(t.RMSE)}</b></div>
-      <div><span>Test R²</span><b>${dec(t.R2)}</b></div>
-    </div>
-    <div class="model-foot"><span class="muted">Validation MAE ${eur(m.validation && m.validation.MAE)}</span>
-      <span class="model-open">Open ${svg(ICONS.arrow, 14)}</span></div>
-  </a>`;
-}
-
-async function pageTask(task) {
-  const meta = {
-    regression: ["Task A", "Regression", "Predict the average daily rate (ADR) of a booking. Choose a model."],
-    classification: ["Task B", "Classification", "Predict whether a booking will be canceled (IsCanceled)."],
-  }[task];
-  loading(2);
-  const d = await api(`/api/models/${task}`);
-  let body;
-  if (!d.models.length) {
-    body = task === "classification"
-      ? empty("classification", "No classification models yet", "Cancellation models appear here as soon as they are exported and registered in <span class=\"code\">models/registry.json</span>.")
-      : empty(task, "No saved models yet", `${esc(d.message || "")}`);
-  } else {
-    body = `<div class="grid models">${d.models.map((m) => modelCard(task, m)).join("")}</div>
-      <p class="muted" style="margin-top:14px">Test scores are on the held-out test set (arrivals May–Aug 2017), which was never used for tuning. Lower MAE and RMSE are better; higher R² is better.</p>`;
-  }
-  view.innerHTML = `<div class="page">${head(meta[0], meta[1], meta[2])}${body}</div>`;
-}
-
-const PARAM_LABELS = {
+export const PARAM_LABELS = {
   max_depth: "Maximum tree depth", max_features: "Columns tried per split", max_samples: "Rows per tree",
   min_samples_leaf: "Minimum bookings per leaf", n_estimators: "Number of trees", random_state: "Random seed",
   target: "Target", combined_feature: "Combined feature (tuning option)", penalty: "Penalty", alpha_used: "Ridge α used",
 };
-const paramValue = (v) => (v === null ? "no limit" : esc(v));
-const PARAM_HELP = {
+export const paramValue = (v) => (v === null ? "no limit" : esc(v));
+export const PARAM_HELP = {
   n_estimators: (v) => `How many trees are built and averaged. More trees give a steadier average; ${v} was enough for the score to stop moving.`,
   max_depth: (v) => v == null ? "No limit on how many questions a tree may ask in a row." :
     `The most questions a tree may ask on one path from the top to a leaf. Every tree here reaches ${v}, so this limit is what stops them growing.`,
@@ -405,14 +23,14 @@ const PARAM_HELP = {
   alpha_used: (v) => `The actual penalty strength: 0.01 per booking × 41,089 training bookings ≈ ${Number(v).toFixed(0)}.`,
 };
 
-const predCache = {};
-const COLUMN_LABELS = { ReservedRoomType: "Room", MarketSegment: "Segment", LeadTime: "Lead time",
+export const predCache = {};
+export const COLUMN_LABELS = { ReservedRoomType: "Room", MarketSegment: "Segment", LeadTime: "Lead time",
   StaysInWeekNights: "Week nights", StaysInWeekendNights: "Weekend nights" };
 
-async function renderUploadTab(task, m, box) {
+export async function renderUploadTab(task, m, box) {
   const id = dataset.id(), name = sessionStorage.getItem("dataset-name");
   if (!id) {
-    box.innerHTML = `<div class="placeholder">No file uploaded yet.<br><a class="btn primary" style="margin-top:14px" href="#/overview">${svg(ICONS.upload, 15)}Upload a CSV on the Overview page</a></div>`;
+    box.innerHTML = `<div class="placeholder">No file uploaded yet.<br><a class="btn primary" style="margin-top:14px" href="#/overview">${svg(ICONS.upload, 15)}Upload a CSV on the Data page</a></div>`;
     return;
   }
   const key = `${id}/${task}/${m.id}`;
@@ -490,30 +108,30 @@ async function renderUploadTab(task, m, box) {
 }
 
 /* ---------- Single booking: live prediction ---------- */
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const single = JSON.parse(sessionStorage.getItem("booking") || "null") || {
+export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export const single = JSON.parse(sessionStorage.getItem("booking") || "null") || {
   date: "2017-07-14", StaysInWeekNights: 2, StaysInWeekendNights: 1, LeadTime: 60, Adults: 2, Children: 0,
   ReservedRoomType: "A", Meal: "BB", MarketSegment: "Online TA", DistributionChannel: "TA/TO", Agent: "9", PreviousBookingsNotCanceled: 0,
 };
-const view_ = { tree: 0, seq: 0, timer: null, shown: null, whatif: "LeadTime" };
+export const view_ = { tree: 0, seq: 0, timer: null, shown: null, whatif: "LeadTime" };
 
-function isoWeek(y, m, d) {
+export function isoWeek(y, m, d) {
   const t = new Date(Date.UTC(y, m, d)), day = t.getUTCDay() || 7;
   t.setUTCDate(t.getUTCDate() + 4 - day);
   return Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7);
 }
-function bookingForModel() {
+export function bookingForModel() {
   const [y, m, d] = single.date.split("-").map(Number);
   const { date, ...rest } = single;
   return { ...rest, ArrivalDateYear: y, ArrivalDateMonth: MONTHS[m - 1], ArrivalDateWeekNumber: isoWeek(y, m - 1, d) };
 }
 
-const stepper = (name, label, min, max, hint = "") => `<div class="field"><label for="f-${name}">${label}${hint ? `<span class="hint">${hint}</span>` : ""}</label>
+export const stepper = (name, label, min, max, hint = "") => `<div class="field"><label for="f-${name}">${label}${hint ? `<span class="hint">${hint}</span>` : ""}</label>
   <div class="stepper"><button type="button" data-step="${name}" data-d="-1" aria-label="Less">−</button>
   <input id="f-${name}" name="${name}" type="number" min="${min}" max="${max}" step="1" value="${esc(single[name])}">
   <button type="button" data-step="${name}" data-d="1" aria-label="More">+</button></div></div>`;
 
-function choice(name, label, spec, total) {
+export function choice(name, label, spec, total) {
   const opts = spec.values.map((v, i) => {
     const share = spec.counts ? ` · ${pct(spec.counts[i] / total, spec.counts[i] / total < 0.01 ? 1 : 0)}` : "";
     return `<option value="${esc(v)}"${String(single[name]) === String(v) ? " selected" : ""}>${esc(v)}${share}</option>`;
@@ -521,7 +139,7 @@ function choice(name, label, spec, total) {
   return `<div class="field"><label for="f-${name}">${label}</label><select id="f-${name}" name="${name}">${opts}</select></div>`;
 }
 
-async function renderSingleTab(task, m, box) {
+export async function renderSingleTab(task, m, box) {
   const [sch, list] = await Promise.all([api(`/api/schema/${task}`), api(`/api/models/${task}`)]);
   const c = sch.columns, total = c.ReservedRoomType.counts.reduce((a, b) => a + b, 0);
   const other = list.models.find((x) => x.id !== m.id);
@@ -601,12 +219,12 @@ async function renderSingleTab(task, m, box) {
   schedule(task, m, other, 0);
 }
 
-function schedule(task, m, other, wait = 70) {
+export function schedule(task, m, other, wait = 70) {
   clearTimeout(view_.timer);
   view_.timer = setTimeout(() => livePredict(task, m, other), wait);
 }
 
-async function livePredict(task, m, other) {
+export async function livePredict(task, m, other) {
   const seq = ++view_.seq, dot = document.getElementById("live-dot");
   if (!dot) return;
   dot.classList.add("busy");
@@ -631,7 +249,7 @@ async function livePredict(task, m, other) {
   }
 }
 
-function tween(el, to) {
+export function tween(el, to) {
   const from = view_.shown == null ? to : view_.shown, start = performance.now();
   view_.shown = to;
   const step = (now) => {
@@ -643,7 +261,7 @@ function tween(el, to) {
   if (Math.abs(from - to) > 0.005) { el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); }
 }
 
-function paintResult(m, other, r, o) {
+export function paintResult(m, other, r, o) {
   const prev = view_.shown;
   tween(document.getElementById("price"), r.prediction);
   const delta = document.getElementById("delta"), d = prev == null ? 0 : r.prediction - prev;
@@ -666,7 +284,7 @@ function paintResult(m, other, r, o) {
 }
 
 /* ----- explanation: forest ----- */
-function paintWhy(task, m, other, ex) {
+export function paintWhy(task, m, other, ex) {
   // m (the model's registry entry) is used by the explanations for its settings
   const box = document.getElementById("why");
   if (!ex) { box.innerHTML = `<h2>How this model decided</h2><p class="muted">This model has no explanation view yet.</p>`; return; }
@@ -700,13 +318,13 @@ function paintWhy(task, m, other, ex) {
   updateTree(box, ex);
 }
 
-function treeLayout(ex) {
+export function treeLayout(ex) {
   const W = 960, top = 34, gap = 74;
   const pos = (d, s) => [W * (s + 0.5) / Math.pow(2, d), top + d * gap];
   return { W, top, gap, pos };
 }
 
-function treeSvg(ex) {
+export function treeSvg(ex) {
   const { W, top, gap, pos } = treeLayout(ex);
   const H = top + (ex.draw_depth + 1) * gap + 70;
   const byKey = new Map(ex.nodes.map((n) => [`${n.depth}:${n.slot}`, n]));
@@ -727,7 +345,7 @@ function treeSvg(ex) {
   return `<svg class="tree-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Decision path through one tree">${edges}${nodes}<g id="tree-tail"></g></svg>`;
 }
 
-function updateTree(box, ex) {
+export function updateTree(box, ex) {
   const { top, gap, pos } = treeLayout(ex);
   const on = new Set(ex.nodes.filter((n) => n.on_path).map((n) => n.id));
   const deepest = ex.nodes.filter((n) => n.on_path).sort((a, b) => b.depth - a.depth)[0];
@@ -767,7 +385,7 @@ function updateTree(box, ex) {
   paintVotes(box, ex);
 }
 
-function paintVotes(box, ex) {
+export function paintVotes(box, ex) {
   const v = ex.votes, sorted = [...v].sort((a, b) => a - b), q = (p) => sorted[Math.floor(p * (sorted.length - 1))];
   box._typical = v.reduce((best, x, i) => (Math.abs(x - ex.average) < Math.abs(v[best] - ex.average) ? i : best), 0);
   const lo = Math.floor(sorted[0] / 10) * 10, hi = Math.max(lo + 10, Math.ceil(sorted[sorted.length - 1] / 10) * 10);
@@ -784,7 +402,7 @@ function paintVotes(box, ex) {
 }
 
 /* ----- what-if curve: the model's price as one input sweeps its range ----- */
-function paintWhatIf(task, m, other, w, price) {
+export function paintWhatIf(task, m, other, w, price) {
   const box = document.getElementById("whatif");
   if (!box) return;
   if (!box.querySelector(".whatif-controls")) {
@@ -828,7 +446,7 @@ function paintWhatIf(task, m, other, w, price) {
 }
 
 /* ----- price staircase: typical booking → one step per input → this booking ----- */
-function staircase(ex) {
+export function staircase(ex) {
   const moved = ex.items.filter((d) => Math.abs(d.log) > 0.0005).sort((a, b) => Math.abs(b.log) - Math.abs(a.log));
   const main = moved.slice(0, 6), extra = moved.slice(6);
   const steps = main.map((d) => ({ label: d.label, log: d.log }));
@@ -857,13 +475,13 @@ function staircase(ex) {
 }
 
 /* ----- explanation: linear contributions ----- */
-const CONTRIB_ORDER = ["ArrivalDateYear", "ArrivalDateMonth", "ArrivalDateWeekNumber", "LeadTime", "StaysInWeekNights",
+export const CONTRIB_ORDER = ["ArrivalDateYear", "ArrivalDateMonth", "ArrivalDateWeekNumber", "LeadTime", "StaysInWeekNights",
   "StaysInWeekendNights", "Adults", "Children", "PreviousBookingsNotCanceled", "ReservedRoomType", "Meal", "MarketSegment",
   "DistributionChannel", "Agent"];
-const CONTRIB_SCALE = 0.4; // a bar reaching the edge = ×1.49 or ×0.67; fixed, so bars keep the same scale between changes
+export const CONTRIB_SCALE = 0.4; // a bar reaching the edge = ×1.49 or ×0.67; fixed, so bars keep the same scale between changes
 
 /** Linear model: one fixed row per input, updated in place so bars slide and the row you changed lights up. */
-function paintContributions(box, ex) {
+export function paintContributions(box, ex) {
   const show = (v) => (v === "none" ? "no agent" : v);
   const byKey = Object.fromEntries(ex.items.map((d) => [d.feature, d]));
   const order = [...CONTRIB_ORDER.filter((k) => byKey[k]), ...ex.items.map((d) => d.feature).filter((k) => !CONTRIB_ORDER.includes(k))];
@@ -908,7 +526,7 @@ function paintContributions(box, ex) {
   box.querySelector("#contrib-math").textContent = `${eur(ex.typical_price)} × ${moved.map((d) => d.factor.toFixed(3)).join(" × ") || "1"} = ${eur(ex.price)}`;
 }
 
-async function pageModel(task, id) {
+export async function pageModel(task, id) {
   loading(6);
   const m = await api(`/api/models/${task}/${encodeURIComponent(id)}`);
   const t = m.test, u = m.untuned_test || {}, v = m.validation || {};
@@ -971,7 +589,7 @@ async function pageModel(task, id) {
 
 
 /* ---------- "How this model works": a drawing and the steps, from the model's real settings ---------- */
-function howItWorks(m) {
+export function howItWorks(m) {
   const p = m.params || {}, n = int(m.training_rows);
   if (m.family === "forest") {
     const trees = p.n_estimators || 300;
@@ -1045,7 +663,7 @@ function howItWorks(m) {
 }
 
 /* ---------- tuning results (model page) ---------- */
-function paintTuning(t) {
+export function paintTuning(t) {
   const box = document.getElementById("tuning");
   if (!box) return;
   const chosen = t.rows.find((r) => r.chosen), best = t.rows[0];
@@ -1070,97 +688,3 @@ function paintTuning(t) {
         <td class="muted">${esc(r.search)}</td><td class="num">${eur(r.MAE)}</td></tr>`).join("")}</tbody></table></div>
     ${explain(`Each dot is one setting; higher = lower validation error. Orange = the setting in use.`)}`;
 }
-
-/* ---------- comparison page ---------- */
-function multiLine({ labels, series, height = 230 }) {
-  const W = 560, H = height, L = 46, R = 10, T = 12, B = 28, n = labels.length;
-  const vals = series.flatMap((s) => s.values.filter((v) => v != null));
-  const { top, step } = niceScale(Math.max(...vals));
-  const X = (i) => L + ((i + 0.5) / n) * (W - L - R), Y = (v) => T + (1 - v / top) * (H - T - B);
-  let g = "";
-  for (let v = 0; v <= top + 1e-9; v += step) g += `<line class="grid-line" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end">€${v}</text>`;
-  labels.forEach((l, i) => (g += `<text x="${X(i)}" y="${H - 8}" text-anchor="middle">${esc(l)}</text>`));
-  series.forEach((s) => {
-    const pts = s.values.map((v, i) => (v == null ? null : [X(i), Y(v)])).filter(Boolean);
-    g += `<path d="${pts.map((p, i) => `${i ? "L" : "M"}${p[0]} ${p[1]}`).join(" ")}" style="fill:none;stroke:${s.color};stroke-width:2;${s.dash ? "stroke-dasharray:5 4" : ""}"/>`;
-    s.values.forEach((v, i) => { if (v != null) g += `<circle cx="${X(i)}" cy="${Y(v)}" r="3.5" style="fill:var(--panel);stroke:${s.color};stroke-width:2"><title>${esc(s.name)} · ${esc(labels[i])}: ${eur(v)}</title></circle>`; });
-  });
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img">${g}</svg>`;
-}
-
-async function pageComparison() {
-  loading(3);
-  const c = await api("/api/comparison/regression");
-  const rules = c.rows.filter((r) => r.kind === "rule"), models = c.rows.filter((r) => r.kind === "model");
-  const bestRule = rules.length ? Math.min(...rules.map((r) => r.MAE)) : null;
-  const best = models.reduce((a, b) => (b.MAE < a.MAE ? b : a));
-  const all = [...rules, ...models].sort((a, b) => b.MAE - a.MAE);
-  const max = Math.max(...all.map((r) => r.MAE));
-  const colorOf = (s) => (s.id === "random_forest" ? "var(--accent)" : "var(--text-2)");
-  const lineSeries = (key) => c.series.map((s) => ({ name: `${s.name} · ${s.variant.toLowerCase()}`, values: s[key], color: colorOf(s), dash: s.variant === "Untuned" }));
-  const legend = c.series.map((s) => `<span><i style="background:${colorOf(s)};${s.variant === "Untuned" ? "opacity:.45" : ""}"></i>${esc(s.name)} · ${s.variant.toLowerCase()}${s.variant === "Untuned" ? " (dashed)" : ""}</span>`).join("");
-  const tunedWorse = c.series.filter((s) => s.variant === "Tuned").map((s) => {
-    const u = models.find((r) => r.id === s.id && r.variant === "Untuned"), t = models.find((r) => r.id === s.id && r.variant === "Tuned");
-    return { name: s.name, d: t.MAE - u.MAE };
-  });
-  view.innerHTML = `<div class="page">
-    ${head("Models", "Comparison", `Simple rules, untuned and tuned models on the same ${int(c.test_rows)} test bookings (arrivals May–Aug 2017), never used for training or tuning.`)}
-    <div class="grid kpis">
-      ${kpi("Lowest test MAE", eur(best.MAE), `${esc(best.name)} · ${best.variant.toLowerCase()}`, "accent")}
-      ${bestRule != null ? kpi("Best simple rule", eur(bestRule), "room type × month × segment average") : ""}
-      ${bestRule != null ? kpi("Gain over the best rule", pct((bestRule - best.MAE) / bestRule, 0), "lower error than the rule", "good") : ""}
-      ${tunedWorse.map((x) => kpi(`${x.name}: tuned vs untuned`, `${x.d > 0 ? "+" : "−"}${eur(Math.abs(x.d))}`, x.d > 0 ? "tuned is worse on test" : "tuned is better on test", x.d > 0 ? "bad" : "good")).join("")}
-    </div>
-    <div class="card" style="margin-bottom:12px"><div class="card-head"><div><h2>Test MAE, every approach</h2><div class="muted">Average error per night on the test bookings. Lower is better.</div></div></div>
-      <div class="hbars">${all.map((r) => `<div class="hbar" style="grid-template-columns:260px 1fr 70px">
-        <span>${esc(r.name)} <span class="muted">${r.kind === "rule" ? "rule" : r.variant.toLowerCase()}</span></span>
-        <div class="hbar-track"><div class="hbar-fill" style="width:${(100 * r.MAE) / max}%;background:${r === best ? "var(--accent)" : r.kind === "rule" ? "var(--bar-2)" : "var(--bar)"}"></div></div>
-        <span class="hbar-num">${eur(r.MAE)}</span></div>`).join("")}</div>
-      ${explain(`Same test bookings for all. Rules are simple baselines, such as the average price per room type; a model has to beat them.`)}</div>
-    <div class="grid two">
-      <div class="card"><div class="card-head"><div><h2>Error by arrival month</h2><div class="muted">Test MAE per month</div></div></div>${multiLine({ labels: c.months, series: lineSeries("by_month") })}
-        <div class="legend" style="margin-top:8px">${legend}</div>
-        </div>
-      <div class="card"><div class="card-head"><div><h2>Error by room price</h2><div class="muted">Test MAE per band of the real ADR</div></div></div>${multiLine({ labels: c.bands, series: lineSeries("by_band") })}
-        <div class="legend" style="margin-top:8px">${legend}</div>
-        ${explain(`Very cheap and very expensive rooms are missed most: the models pull towards typical prices.`)}</div>
-    </div>
-    <div class="card"><h2>All scores</h2><div class="table-wrap"><table>
-      <thead><tr><th>Approach</th><th>Kind</th><th class="num">MAE</th><th class="num">RMSE</th><th class="num">R²</th><th class="num">Bias</th><th class="num">vs best rule</th></tr></thead>
-      <tbody>${[...rules, ...models].map((r) => `<tr class="${r === best ? "highlight" : ""}"><td>${esc(r.name)}</td><td class="muted">${r.kind === "rule" ? "simple rule" : r.variant.toLowerCase()}</td>
-        <td class="num"><b>${eur(r.MAE)}</b></td><td class="num">${eur(r.RMSE)}</td><td class="num">${dec(r.R2)}</td><td class="num">${r.Bias >= 0 ? "+" : "−"}${eur(Math.abs(r.Bias))}</td>
-        <td class="num">${bestRule == null ? "–" : r.MAE === bestRule ? '<span class="muted">reference</span>' : `<span class="${r.MAE < bestRule ? "up-t" : r.MAE > bestRule ? "down-t" : ""}">${r.MAE <= bestRule ? "−" : "+"}${pct(Math.abs(r.MAE - bestRule) / bestRule, 0)}</span>`}</td></tr>`).join("")}</tbody></table></div>
-      ${explain(`<b>Bias</b> = average of predicted − real (negative = too low). <b>vs best rule</b> = % change in MAE.`)}</div>
-  </div>`;
-}
-
-function pageEmpty(route) {
-  const pages = {
-    comparison: ["Models", "Comparison", "Baseline against tuned results for every model family.", "comparison",
-      "Comparison tables are coming", "Baseline and tuned scores for each regression model, side by side, are added in a later step."],
-    clustering: ["Task C", "Clustering", "Booking segments discovered without using any outcome.", "clustering",
-      "No clustering results yet", "Clustering results appear here as soon as they are exported and registered."],
-  }[route];
-  view.innerHTML = `<div class="page">${head(pages[0], pages[1], pages[2])}${empty(pages[3], pages[4], pages[5])}</div>`;
-}
-
-/* ---------- router ---------- */
-async function route() {
-  const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
-  const page = parts[0] || "overview";
-  document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === page));
-  try {
-    if (page === "overview") await pageOverview();
-    else if ((page === "regression" || page === "classification") && parts[1]) await pageModel(page, parts[1]);
-    else if (page === "regression" || page === "classification") await pageTask(page);
-    else if (page === "comparison") await pageComparison();
-    else if (page === "clustering") pageEmpty(page);
-    else location.hash = "#/overview";
-  } catch (e) {
-    showError(e);
-  }
-  view.focus({ preventScroll: true });
-  window.scrollTo(0, 0);
-}
-window.addEventListener("hashchange", route);
-route();

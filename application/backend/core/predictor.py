@@ -1,7 +1,7 @@
 """Load saved models from models/ and predict for new bookings (used by the CLI and the web app).
 
 Nothing here trains or refits: every prediction goes through a saved pipeline (preprocessing + model), so new
-bookings are encoded exactly as the training bookings were. Models are listed in models/registry.json; a model a
+bookings are encoded exactly as the training bookings were. Models are listed in models/<task>/registry.json; a model a
 teammate exports and registers there becomes available without changing this file.
 """
 import json
@@ -14,9 +14,9 @@ import joblib
 import numpy as np
 import pandas as pd
 
-PROJECT = Path(__file__).resolve().parents[2]
-ARTIFACTS = PROJECT / "models"
-REGISTRY = ARTIFACTS / "registry.json"
+PROJECT = Path(__file__).resolve().parents[3]  # the repository root
+ARTIFACTS = PROJECT / "application" / "models"  # one folder per task, each with its own registry.json
+TASKS = ("regression", "classification", "clustering")
 PARALLEL_FROM_ROWS = 1000  # below this, single-threaded prediction is faster (73 ms vs 128 ms for one booking)
 _jobs_lock = threading.Lock()
 
@@ -29,15 +29,19 @@ class NotExportedError(FileNotFoundError):
     """No saved model yet."""
 
 
-def registry():
-    """Read on every call (it is small), so a newly exported model appears without restarting the app."""
-    if not REGISTRY.exists():
-        raise NotExportedError("No saved models yet. Run:  python main.py export --task regression")
-    return json.loads(REGISTRY.read_text(encoding="utf-8"))
-
-
 def models(task):
-    return registry().get(task, [])
+    """The task's saved models, from models/<task>/registry.json. Read on every call (it is small), so a newly
+    exported model appears without restarting the app."""
+    path = ARTIFACTS / task / "registry.json"
+    if not path.exists():
+        raise NotExportedError(f"No saved {task} models yet.")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def default_model(task):
+    """The model a task page opens with: the one marked "default": true, else the first."""
+    ms = models(task)
+    return next((m for m in ms if m.get("default")), ms[0] if ms else None)
 
 
 def model_info(task, model_id):
@@ -52,7 +56,7 @@ def model_info(task, model_id):
 def load_model(task, model_id):
     """Loaded once per process and then kept in memory (the Random Forest file takes about 2.5 s to load)."""
     info = model_info(task, model_id)
-    path = ARTIFACTS / info["file"]
+    path = ARTIFACTS / task / info["file"]
     if not path.exists():
         raise NotExportedError(f"{path.name} is missing. Run:  python main.py export --task {task}")
     return joblib.load(path)
