@@ -7,6 +7,10 @@
 | exp-0003 | 2026-12-11 | LightGBM | baseline | 0.9422 ± 0.0066 | 0.9340 | active | 20a5fc4-dirty | Best CV ROC-AUC; fastest; native categorical handling |
 | exp-0004 | 2026-12-11 | XGBoost | baseline | 0.9414 ± 0.0060 | 0.9344 | active | 20a5fc4-dirty | Competitive; native categorical handling; ensemble candidate |
 | exp-0005 | 2026-12-11 | Ensemble | OOF stack | 0.9439 ± 0.0058 | 0.9378 | active | fe70b60-dirty | CatBoost + LightGBM probability mean; current best test ROC-AUC |
+| exp-0006 | 2026-12-14 | Logistic Regression | PCA 95% | 0.8912 ± 0.0104 | 0.8870 | active | 72fb7d8 | Required PCA arm; 38.9 ± 0.32 components; -0.0101 OOF vs exp-0001 |
+| exp-0007 | 2026-12-14 | LightGBM | dense control | 0.9420 ± 0.0058 | 0.9342 | active | 72fb7d8 | Dense one-hot control for exp-0008; encoding costs -0.0002 vs native |
+| exp-0008 | 2026-12-14 | LightGBM | PCA 95% | 0.9277 ± 0.0055 | 0.9272 | active | 72fb7d8 | Required PCA arm; -0.0142 OOF vs dense control |
+| exp-0009 | 2026-12-14 | Logistic Regression | LDA 1 | 0.8957 ± 0.0085 | 0.8918 | active | 72fb7d8 | Required LDA arm; one supervised component, -0.0054 OOF vs exp-0001 |
 
 ## Status values
 

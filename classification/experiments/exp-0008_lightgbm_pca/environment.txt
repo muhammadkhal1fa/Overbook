@@ -1,0 +1,8 @@
+python=3.11.3
+platform=Windows-10-10.0.19045-SP0
+scikit-learn=1.8.0
+pandas=3.0.1
+numpy=2.4.3
+scipy=1.17.1
+matplotlib=3.11.2
+lightgbm=4.7.0

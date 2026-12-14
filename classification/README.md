@@ -71,6 +71,29 @@ cd classification
 python -m src.data.audit --check
 ```
 
+### Dimensionality reduction
+
+PCA and LDA are model-pipeline steps, not standalone preprocessing:
+
+- `src/preprocessing/dimensionality.py` provides `DenseTransformer` (sparse one-hot to dense `float32`) and `build_reducer`, which reads an optional `reduction` block from the experiment config (`type: none | pca | lda`).
+- The reducer is fitted once per CV fold on that fold's training rows. It is never fitted on the development set as a whole or on the test set.
+- `n_components: 0.95` for PCA means "retain 95% of variance"; the component count is resolved per fold and recorded in `reduction_summary.csv`.
+- The dense one-hot path (including LightGBM) uses `src/models/reduced_model.py`.
+
+Run the required comparison:
+
+```powershell
+cd classification
+python -m src.models.reduced_model --config configs/classification/logreg_pca.yaml   # exp-0006
+python -m src.models.reduced_model --config configs/classification/lightgbm_dense.yaml # exp-0007
+python -m src.models.reduced_model --config configs/classification/lightgbm_pca.yaml  # exp-0008
+python -m src.models.reduced_model --config configs/classification/logreg_lda.yaml    # exp-0009
+python -m src.evaluation.pca_sensitivity   # component-count sweep
+python -m src.evaluation.pca_report        # writes reports/pca_lda.md
+```
+
+Results and the explained-variance justification: `classification/reports/pca_lda.md`.
+
 ## Data
 
 `H2.csv` is not committed to Git.

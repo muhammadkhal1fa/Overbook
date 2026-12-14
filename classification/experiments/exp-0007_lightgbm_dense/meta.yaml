@@ -1,0 +1,10 @@
+id: exp-0007
+task: classification
+model: lightgbm
+variant: dense_control
+status: active
+created_at: '2026-12-14'
+git_commit: 55f60ec-dirty
+owner: Ali-Abdelgawad
+prediction_point: confirmation
+config: classification/configs/classification/lightgbm_dense.yaml
