@@ -170,6 +170,56 @@ Every experiment folder must contain:
 
 Never overwrite an existing experiment folder. A rerun gets a new ID. Abandoned models keep their folder and code and are marked `status: abandoned` with a reason.
 
+## Hyperparameter tuning
+
+`src/tuning/search.py` runs an Optuna TPE study on the same ten group-aware
+folds the experiments report, selecting on mean fold ROC-AUC:
+
+```powershell
+cd classification
+python -m src.tuning.search --model logistic_regression --trials 60 --fresh
+python -m src.tuning.search --model lightgbm --trials 60 --fresh
+python -m src.tuning.search --model xgboost --trials 60 --fresh
+python -m src.tuning.search --model catboost --trials 30 --fresh   # GPU by default
+```
+
+`src/tuning/freeze.py` turns the winning parameters into a normal experiment
+config and copies the study (`tuning_best_params.json`, `tuning_trials.csv`)
+next to the experiment:
+
+```powershell
+python -m src.tuning.freeze --model lightgbm \
+  --baseline configs/classification/lightgbm_baseline.yaml \
+  --output configs/classification/lightgbm_tuned.yaml \
+  --experiment-id exp-0011 --slug exp-0011_lightgbm_tuned \
+  --created-at 2026-12-14
+python -m src.models.lightgbm_model --config configs/classification/lightgbm_tuned.yaml
+python -m src.evaluation.tuning_report
+```
+
+## Inference and demo
+
+Every run saves `model.joblib`, `oof_predictions.csv` and
+`test_predictions.csv` under `classification/artifacts/experiments/<slug>/`.
+The saved experiment folder (`config.yaml` + `metrics.json`) is enough to
+rebuild the exact inference path.
+
+Score a CSV or JSON file of raw booking rows:
+
+```powershell
+cd classification
+python -m src.inference.predict --experiment exp-0013_catboost_tuned --input bookings.csv --output scores.csv
+```
+
+Launch the Tkinter form for a single booking:
+
+```powershell
+python -m src.inference.gui --experiment exp-0013_catboost_tuned
+```
+
+Both paths use the F1-optimal threshold recorded in `metrics.json`; pass
+`--threshold` to the CLI to override it.
+
 ## Commit and tag conventions
 
 ```text
