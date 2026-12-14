@@ -6,11 +6,12 @@ Core modules in `classification/`:
 |---|---|---|
 | `schema.py` | single source of truth: 24 pre-booking fields, 9-column leakage firewall, `fine_group_key`, `coarse_group_key` | — |
 | `data.py` | inspect, normalise, drop impossible PMS glitches, leakage audit, 80/20 coarse-grouped split, SHA-256 holdout lock | `prepare` `inspect` `leakage` `clean` `split` `pipeline-spec` |
-| `features.py` | `BookingFeatureEngineer` (24 raw -> 50 engineered), `RareCategoryGrouper`, `CoarseGroupTargetEncoder`, 4 preprocessing branches | — |
-| `models.py` | 4-family / 8-variant registry (`logreg`, `rf`, `lgbm`, `mlp` baseline + tuned) + representation axis (`raw`, `pca`, `lda`) | — |
-| `run.py` | matrix, Optuna tuning, PCA/LDA study, feature ablation, dedup ablation, temporal drift check, calibration/cost sweep, single holdout audit | `matrix` `tune` `dimreduce` `feature-ablation` `dedup-ablation` `temporal-check` `sweep` `audit` |
+| `features.py` | `BookingFeatureEngineer` (24 raw -> 50 engineered), `RareCategoryGrouper`, `CoarseGroupTargetEncoder`, 5 preprocessing branches (`native_cat`, `catboost_cat`, `tree_target_enc`, `linear_neural`, `linear_unsupervised`) | — |
+| `models.py` | 4-family / 12-variant registry (`logreg`, `rf`, `lgbm`, `catboost`, `xgboost`, `mlp` baseline + tuned) + representation axis (`raw`, `dense_control`, `pca`, `lda`) | — |
+| `run.py` | matrix, multivariate-TPE+MedianPruner SQLite tuning, unsupervised PCA/LDA + dense control, feature ablation, dedup ablation, temporal drift, OOF ensemble, 2,000-draw paired coarse-block bootstrap, calibration/cost sweep, single holdout audit | `matrix` `tune` `dimreduce` `feature-ablation` `dedup-ablation` `temporal-check` `ensemble` `bootstrap` `sweep` `audit` |
 | `report.py` | leaderboard, multi-dir compare, PCA/LDA summary, full markdown report | `leaderboard` `compare` `dimreduce` `write-report` |
-| `serve.py` | train / save / load / predict the served classifier with `manifest.json` + SHA-256 + leakage guard | `train` `predict` |
+| `serve.py` | train / save / load / predict the served classifier with `manifest.json` + SHA-256 + exact OOF F1 threshold + leakage guard | `train` `predict` |
+| `gui.py` | self-contained Tkinter single-booking predictor over any saved `serve.py` `.joblib` artifact | — |
 
 `tests/` holds the automated test suite (`python -m pytest classification/tests -q`).
 

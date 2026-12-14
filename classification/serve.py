@@ -36,7 +36,7 @@ if str(ROOT) not in sys.path:
 
 from classification.data import sha256_file
 from classification.models import VARIANT_NAMES, build_pipeline
-from classification.run import block_bootstrap_ci, compute_all_views
+from classification.run import block_bootstrap_ci, compute_all_views, find_f1_threshold
 from classification.schema import PREBOOKING_COLUMNS, TARGET, assert_no_leakage, coarse_group_key, fine_group_key
 
 SEED = 42
@@ -44,18 +44,8 @@ DEFAULT_ARTIFACT_DIR = Path(__file__).resolve().parent / "artifacts"
 
 
 def tune_threshold(y_true: np.ndarray, proba: np.ndarray) -> tuple[float, float]:
-    y_true = np.asarray(y_true, dtype=int)
-    proba = np.asarray(proba, dtype=float)
-    best_t, best_score = 0.5, -1.0
-    for threshold in np.round(np.linspace(0.05, 0.95, 91), 4):
-        score = float(f1_score(y_true, (proba >= threshold).astype(int), zero_division=0))
-        if score > best_score + 1e-12:
-            best_t, best_score = float(threshold), score
-        elif abs(score - best_score) <= 1e-12 and abs(float(threshold) - 0.5) < abs(best_t - 0.5):
-            best_t = float(threshold)
-    if best_score <= 0.0:
-        return 0.5, 0.0
-    return best_t, best_score
+    """Exact F1-optimal probability threshold from the precision-recall curve."""
+    return find_f1_threshold(y_true, proba)
 
 
 def classification_metrics(y_true: np.ndarray, proba: np.ndarray, threshold: float) -> dict[str, Any]:

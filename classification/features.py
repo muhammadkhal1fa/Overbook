@@ -196,10 +196,17 @@ class BookingFeatureEngineer(TransformerMixin, BaseEstimator):
 class RareCategoryGrouper(TransformerMixin, BaseEstimator):
     """Fold-fitted rare-category grouper keeping real Missing separate from __OTHER__."""
 
-    def __init__(self, min_frequency: int = 10, missing_label: str = "Missing", other_label: str = "__OTHER__"):
+    def __init__(
+        self,
+        min_frequency: int = 10,
+        missing_label: str = "Missing",
+        other_label: str = "__OTHER__",
+        as_str: bool = False,
+    ):
         self.min_frequency = min_frequency
         self.missing_label = missing_label
         self.other_label = other_label
+        self.as_str = as_str
 
     def fit(self, X, y=None):
         frame = pd.DataFrame(X)
@@ -219,7 +226,10 @@ class RareCategoryGrouper(TransformerMixin, BaseEstimator):
         for column in self.feature_names_in_:
             values = frame[column].astype("string").fillna(self.missing_label).astype(str)
             values = values.where(values.isin(self.categories_[column]), self.other_label)
-            out[column] = pd.Categorical(values, categories=self.categories_[column])
+            if self.as_str:
+                out[column] = values.astype(object)
+            else:
+                out[column] = pd.Categorical(values, categories=self.categories_[column])
         return pd.DataFrame(out, index=frame.index)
 
     def get_feature_names_out(self, input_features=None):
@@ -381,6 +391,16 @@ def _build_columns(name: str, feature_set: str = "engineered") -> ColumnTransfor
             verbose_feature_names_out=False,
         ).set_output(transform="pandas")
 
+    if name == "catboost_cat":
+        return ColumnTransformer(
+            [
+                ("num", SimpleImputer(strategy="median", add_indicator=True), cols["num_all"]),
+                ("cat", RareCategoryGrouper(min_frequency=10, as_str=True), cols["cat_all"]),
+            ],
+            remainder="drop",
+            verbose_feature_names_out=False,
+        ).set_output(transform="pandas")
+
     if name == "tree_target_enc":
         return ColumnTransformer(
             [
@@ -489,4 +509,4 @@ def _build_columns(name: str, feature_set: str = "engineered") -> ColumnTransfor
     raise ValueError(f"unknown preprocessing: {name}")
 
 
-PREPROCESSINGS = ("native_cat", "tree_target_enc", "linear_neural", "linear_unsupervised")
+PREPROCESSINGS = ("native_cat", "catboost_cat", "tree_target_enc", "linear_neural", "linear_unsupervised")

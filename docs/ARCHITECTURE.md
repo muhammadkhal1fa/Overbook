@@ -59,13 +59,13 @@ Orchestration & Colab helpers:
 - `classification/experiments/taskb_pipeline.py` — resumable end-to-end runner (`tune -> patch -> matrix -> dimreduce -> dedup-ablation -> temporal-check -> sweep -> serve -> audit -> report`).
 - `colab/taskb_full_pipeline.ipynb` & `colab/AGENT-PROMPT.md` — single merged Colab runner.
 
-## Registered Model Families (8 Canonical Variants)
+## Registered Model Families (12 Canonical Variants)
 
 | family | variants | preprocessing | role |
 | --- | --- | --- | --- |
 | `linear` | `logreg_baseline`, `logreg_tuned` | `linear_neural` | interpretable linear baseline & tuned challenger |
 | `bagging` | `rf_baseline`, `rf_tuned` | `tree_target_enc` | variance-reducing non-boosting tree ensemble |
-| `boosting` | `lgbm_baseline`, `lgbm_tuned` | `native_cat` | primary high-performing tabular family (native categorical splits + optional GPU) |
+| `boosting` | `lgbm_baseline`, `lgbm_tuned`, `catboost_baseline`, `catboost_tuned`, `xgboost_baseline`, `xgboost_tuned` | `native_cat` / `catboost_cat` | primary high-performing tabular family (per-fold native categorical splits + optional GPU + OOF ensemble via `run.py ensemble`) |
 | `neural` | `mlp_baseline`, `mlp_tuned` | `linear_neural` | deep/neural tabular paradigm |
 
 ## Invariants
