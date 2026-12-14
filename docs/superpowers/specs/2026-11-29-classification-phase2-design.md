@@ -93,6 +93,6 @@ Note: the EDA PDF only *reports* the duplicate count; it does not mandate remova
 
 ## 9. Out of scope
 
-- Regression (ADR) and clustering tasks, the end-to-end application, and H1 data.
+- Regression (ADR) and clustering tasks, the end-to-end application, and data outside the City Hotel H2 scope.
 - Exhaustive 2000+ cross-product of all technique axes.
 - Re-running the cleaning pipeline or changing the locked split.

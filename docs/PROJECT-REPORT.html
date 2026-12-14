@@ -1,0 +1,445 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Overbook Classification Report</title><style>
+body{max-width:1100px;margin:2rem auto;padding:0 1.5rem;font-family:Segoe UI,system-ui,sans-serif;line-height:1.5;color:#1d1d1f}
+h1{border-bottom:2px solid #ddd;padding-bottom:.3rem}
+h2{margin-top:2rem;border-bottom:1px solid #eee;padding-bottom:.2rem}
+table{border-collapse:collapse;margin:1rem 0;font-size:.92em}
+th,td{border:1px solid #ccc;padding:.35rem .6rem;text-align:left}
+th{background:#f4f4f6}
+code{background:#f2f2f4;padding:.1rem .3rem;border-radius:3px;font-size:.9em}
+pre{background:#f6f6f8;padding:.8rem;border-radius:6px;overflow:auto}
+blockquote{border-left:4px solid #ddd;margin-left:0;padding-left:1rem;color:#555}
+</style></head><body><h1 id="overbook-classification-project-report">Overbook - Classification Project Report</h1>
+<p>Branch: <code>phase1-classification</code> · Repo: <code>F:/Notes/Projects/GENERAL/Overbook</code> · Report date: 2026-12-11
+Course context: Khalifa ML / CSE382, City Hotel (H2), Task B (cancellation classification).
+Every number below is read from a repo results file or was measured in this session; source files are named.</p>
+<h2 id="0-tldr">0. TL;DR</h2>
+<ul>
+<li>Data: H2.csv (79,330 rows) -&gt; leakage-filtered -&gt; deduplicated 52,580 -&gt; locked split 42,064 dev / 10,516 holdout.</li>
+<li>Champion: <code>histgb_plain</code> (sklearn HistGradientBoosting), dev ROC-AUC <strong>0.8875 +- 0.0042</strong> (5 folds x 3 seeds),
+  holdout ROC-AUC <strong>0.8854</strong> (single, already-spent evaluation).</li>
+<li>Best challengers are within noise: <code>lgbm_tuned</code> 0.8918, <code>catboost_tuned</code> 0.8911, <code>ensemble_stacking_next</code> 0.8895,
+  <code>histgb_tuned</code> 0.8885 (single-seed 5-fold runs).</li>
+<li>PCA/LDA hurt every tree/booster model (LDA up to -0.12); they only leave linear/MLP roughly flat.</li>
+<li>No-dedup data inflates every score by ~0.05 ROC-AUC (duplicate copies are 65.8% canceled vs 30.0% unique);
+  it is useful for relative comparison only, always with grouped folds.</li>
+<li>Codebase consolidated from 20 modules to <strong>5 scripts</strong> (<code>data.py</code>, <code>models.py</code>, <code>run.py</code>, <code>report.py</code>, <code>serve.py</code>).</li>
+</ul>
+<h2 id="1-task-and-data">1. Task and data</h2>
+<ul>
+<li>Prediction point: the instant the guest clicks Book Now. Target: <code>IsCanceled</code>.</li>
+<li><code>H2.csv</code> lives outside the repo (pointer: <code>F:/Notes/Projects/BUILD_ARTIFACT/cse382-hotel-ml/data/H2.csv</code>); it is never copied in (LAW-4).</li>
+<li>Raw: 79,330 rows x 31 source columns. <code>IsCanceled</code> raw rate 0.4173; 25,902 exact duplicate copies.</li>
+<li>Duplicate copies are 65.84% canceled while unique rows are 30.04% canceled (measured 2026-12-11).</li>
+<li>Leakage firewall (never features): <code>ReservationStatus</code>, <code>ReservationStatusDate</code>, <code>AssignedRoomType</code>,
+  <code>BookingChanges</code>, <code>DaysInWaitingList</code>, <code>Company</code>, row ids. <code>ArrivalDateWeekNumber</code> is also excluded
+  (53.8% inconsistent with the true arrival date).</li>
+<li>Processed data (<code>data/processed/</code>, gitignored):</li>
+<li><code>leakage_filtered.csv</code> 79,330 rows</li>
+<li><code>clean.csv</code> 52,580 rows (26,750 duplicate rows removed)</li>
+<li><code>train.csv</code> 42,064 rows / <code>holdout.csv</code> 10,516 rows, locked by SHA-256 in <code>holdout.lock.json</code></li>
+<li>No-dedup dataset (<code>data/processed_nodedup/</code>, built this session): 79,330 rows kept, split 63,464 / 15,866, own lock file.</li>
+<li>Six exploratory cleaning variants in <code>data/clean/</code> (as-is, no-nullcompany, drop-constant, outliers-clipped, minimal,
+  full-engineered) used by the dimensionality study.</li>
+</ul>
+<h2 id="2-timeline-reconstructed-from-git-history-and-repo-records">2. Timeline (reconstructed from git history and repo records)</h2>
+<ol>
+<li><strong>Raw material.</strong> Data uploads and EDA (<code>statistical analysis.pdf</code>, <code>understanding data script</code>), initial commits.</li>
+<li><strong>Regression track.</strong> PR #1 from <code>Regression</code> merged (<code>596167e</code>).</li>
+<li><strong>Classification baseline.</strong> <code>053fcce</code>: preprocessing + logistic classifier, grouped 60/20/20 split,
+   threshold tuning, artifact + manifest, train/predict CLIs.</li>
+<li><strong>Cleaning pipeline.</strong> <code>487b5f1</code>: inspect -&gt; leakage audit -&gt; clean -&gt; locked split -&gt; pipeline spec,
+   with its own SPEC/README; <code>a164b96</code> pointed it at H2.csv.</li>
+<li><strong>Research.</strong> <code>classification/research/model-landscape.md</code> (2026-11-28): per-library constraints for this exact
+   machine (Python 3.10, CPU, sklearn 1.7.2), Hugging Face tabular models, source links.</li>
+<li><strong>Experiment harness.</strong> <code>models.py</code> variant registry, <code>run_matrix.py</code>, <code>report.py</code>, <code>holdout_audit.py</code>;
+   279 trials across 5 folds x 3 seeds; single final holdout audit -&gt; champion <code>histgb_plain</code> (0.8854).</li>
+<li><strong>Phase-2 plan/spec</strong> (<code>docs/superpowers/{plans,specs}/2026-11-29-*</code>): six families x six technique axes,
+   ~300-trial manifest, Colab GPU run. Partially executed (the harness part); the manifest/technique
+   modules, Colab execution and <code>docs/classification-report.md</code> were never built.</li>
+<li><strong>Parallel workers (2026-12-02):</strong></li>
+<li>more models: 6 new variants (<code>histgb_class_weighted</code>, <code>histgb_shallow</code>, <code>rf_250_entropy</code>,
+     <code>extra_trees_300_unweighted</code>, <code>xgb_shallow_unweighted</code>, <code>lgbm_leaf15_unweighted</code>) + saved models;</li>
+<li>compare harness: <code>compare.py</code> merging every results dir + 8 tests;</li>
+<li>improvement research: 22 cited sources, ranked recommendations, 3-round plan;</li>
+<li>dimensionality study: six cleaning variants x raw/PCA/LDA x three families -&gt; <code>results/dimreduce/REPORT.md</code>.</li>
+<li><strong>Booster session</strong> (<code>TRACKED-SUMMARY.md</code>): lightgbm 4.7.0 + xgboost 3.2.0 installed; histgb randomized
+   search (48 trials -&gt; <code>histgb_tuned</code>); threshold sweep; target-encoding variant; blend. New variants
+   added: <code>lgbm_leaf15_unweighted</code>, etc.</li>
+<li><strong>This session (2026-12-10/11):</strong><ul>
+<li>pre-dedup vs dedup A/B (grouped 5-fold, identical features);</li>
+<li>consolidation of 20 modules into 5 scripts; tests migrated and passing;</li>
+<li>no-dedup dataset generated; grouped-fold support and a <code>raw|pca|lda</code> representation axis added;</li>
+<li>two model-shortlist research rounds, a methods playbook, and a data diagnosis;</li>
+<li>540-trial representation sweep on the no-dedup data.</li>
+</ul>
+</li>
+</ol>
+<h2 id="3-codebase-today">3. Codebase today</h2>
+<p><code>classification/</code> contains exactly five scripts (plus <code>__init__.py</code> and <code>tests/</code>):</p>
+<table>
+<thead>
+<tr>
+<th>script</th>
+<th>contains</th>
+<th>subcommands</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>data.py</code></td>
+<td>H2 loader/feature contract, leakage firewall, cleaning, inspection, locked split, pipeline spec, sklearn preprocessors</td>
+<td><code>prepare inspect leakage clean split pipeline-spec</code></td>
+</tr>
+<tr>
+<td><code>models.py</code></td>
+<td>variant registry (~40 variants, 7 families), preprocessing branches, <code>build_pipeline(name, seed, representation)</code></td>
+<td>-</td>
+</tr>
+<tr>
+<td><code>run.py</code></td>
+<td>matrix runner, randomized tuning, threshold sweep, final holdout audit</td>
+<td><code>matrix tune sweep audit</code></td>
+</tr>
+<tr>
+<td><code>report.py</code></td>
+<td>leaderboard, compare-all harness, PCA/LDA study</td>
+<td><code>leaderboard compare dimreduce</code></td>
+</tr>
+<tr>
+<td><code>serve.py</code></td>
+<td>train/save/load/predict the served logistic classifier</td>
+<td><code>train predict</code></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Tests: <code>classification/tests/test_report.py</code> - 8 passed.</li>
+<li>Served artifact: <code>classification/artifacts/logistic_classifier.joblib</code> + <code>manifest.json</code> (regenerated after the refactor).</li>
+<li>Historical READMEs in <code>experiments/</code> and <code>data_cleaning/</code> carry a pointer to the consolidated layout.</li>
+</ul>
+<h3 id="31-model-inventory-41-registered-variants-in-7-families">3.1 Model inventory - 41 registered variants in 7 families</h3>
+<p>Counted from <code>classification/models.py</code> (<code>VARIANTS</code>) on 2026-12-11.</p>
+<table>
+<thead>
+<tr>
+<th>family</th>
+<th style="text-align: right;">n</th>
+<th>variants</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>linear</td>
+<td style="text-align: right;">7</td>
+<td><code>logreg_l2_balanced</code>, <code>logreg_l2_unweighted</code>, <code>logreg_l1_balanced</code>, <code>logreg_l2_rare100</code> (OHE min-frequency 100), <code>logreg_l2_robust</code> (robust scaling), <code>sgd_logloss</code>, <code>sgd_modified_huber</code></td>
+</tr>
+<tr>
+<td>calibration</td>
+<td style="text-align: right;">5</td>
+<td><code>calibrated_linearsvc</code>, <code>calibrated_logreg_sigmoid</code>, <code>calibrated_logreg_isotonic</code>, <code>calibrated_histgb_sigmoid</code>, <code>calibrated_histgb_isotonic</code></td>
+</tr>
+<tr>
+<td>bagging</td>
+<td style="text-align: right;">5</td>
+<td><code>rf_250_balanced</code>, <code>rf_500_depth16</code>, <code>extra_trees_300</code>, <code>rf_250_entropy</code>, <code>extra_trees_300_unweighted</code></td>
+</tr>
+<tr>
+<td>boosting</td>
+<td style="text-align: right;">17</td>
+<td>sklearn: <code>histgb_plain</code>, <code>histgb_regularized</code>, <code>histgb_target_enc</code>, <code>histgb_tuned</code>, <code>histgb_class_weighted</code>, <code>histgb_shallow</code>; XGBoost: <code>xgb_hist</code>, <code>xgb_baseline</code>, <code>xgb_tuned</code>, <code>xgb_shallow_unweighted</code>; LightGBM: <code>lgbm_gbdt</code>, <code>lgbm_baseline</code>, <code>lgbm_tuned</code>, <code>lgbm_leaf15_unweighted</code>; CatBoost: <code>catboost_ohe</code>, <code>catboost_baseline</code>, <code>catboost_tuned</code></td>
+</tr>
+<tr>
+<td>deep</td>
+<td style="text-align: right;">2</td>
+<td><code>mlp_64</code>, <code>mlp_128_64</code> (one-hot scaled)</td>
+</tr>
+<tr>
+<td>kernel</td>
+<td style="text-align: right;">2</td>
+<td><code>svm_rbf_baseline</code> (C=1, gamma=scale), <code>svm_rbf_tuned</code> (C=10, gamma=0.01)</td>
+</tr>
+<tr>
+<td>ensemble</td>
+<td style="text-align: right;">3</td>
+<td><code>ensemble_voting</code>, <code>ensemble_stacking</code>, <code>ensemble_stacking_next</code></td>
+</tr>
+</tbody>
+</table>
+<p>Every variant is trained and scored by the same harness (5-fold stratified CV on development data, metrics ROC-AUC, PR-AUC, F1, Brier, log loss, wall time).</p>
+<h3 id="32-baseline-vs-tuned-what-exists-honestly">3.2 Baseline vs tuned - what exists, honestly</h3>
+<table>
+<thead>
+<tr>
+<th>family</th>
+<th>baseline</th>
+<th>tuned</th>
+<th>Evidence that a search ran</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HistGradientBoosting</td>
+<td><code>histgb_plain</code></td>
+<td><code>histgb_tuned</code></td>
+<td><strong>Yes</strong> - <code>RandomizedSearchCV</code>, 48 trials, result at <code>classification/experiments/results/next_steps/tuning/histgb_random_search.json</code></td>
+</tr>
+<tr>
+<td>LightGBM</td>
+<td><code>lgbm_baseline</code></td>
+<td><code>lgbm_tuned</code></td>
+<td>No search record in the repo; the tuned config is hard-coded in <code>models.py</code></td>
+</tr>
+<tr>
+<td>XGBoost</td>
+<td><code>xgb_baseline</code></td>
+<td><code>xgb_tuned</code></td>
+<td>No search record; hard-coded config</td>
+</tr>
+<tr>
+<td>CatBoost</td>
+<td><code>catboost_baseline</code></td>
+<td><code>catboost_tuned</code></td>
+<td>No search record; hard-coded config</td>
+</tr>
+<tr>
+<td>SVM-RBF</td>
+<td><code>svm_rbf_baseline</code></td>
+<td><code>svm_rbf_tuned</code></td>
+<td>No search record; hard-coded (C=10, gamma=0.01)</td>
+</tr>
+<tr>
+<td>Logistic Regression</td>
+<td>-</td>
+<td>-</td>
+<td>No explicit baseline/tuned pair (variants differ in penalty/scaling, not tuning)</td>
+</tr>
+</tbody>
+</table>
+<p>So five baseline/tuned pairs exist (the assignment needs three), but only the histgb pair has documented search evidence. The main results (<code>results/leaderboard.md</code>, the booster session, the threshold sweep, the PCA/LDA study) were all computed on <code>data/processed/train.csv</code> - the <strong>deduplicated clean data</strong> (42,064 rows). The no-dedup sweep is the only work on the pre-dedup data, and it is clearly separated in section 5.6.</p>
+<h2 id="4-splits-exactly">4. Splits, exactly</h2>
+<ol>
+<li><strong>Data split</strong> (<code>data.py split</code>): <code>StratifiedShuffleSplit(test_size=0.2, random_state=42)</code> on <code>clean.csv</code>;
+   holdout made read-only and locked by SHA-256. Dedup: 42,064 / 10,516. No-dedup: 63,464 / 15,866.</li>
+<li><strong>Served-model split</strong> (<code>serve.py</code>): <code>StratifiedGroupKFold(5, shuffle, seed=42)</code> grouped by a hash of the
+   booking's source features (duplicates can never span sides); folds 2-4 train (60%), fold 1 val (20%),
+   fold 0 test (20%); grouped-shuffle fallback.</li>
+<li><strong>Experiment matrix</strong> (<code>run.py matrix</code>): <code>StratifiedKFold(--folds, shuffle, seed)</code> on <code>train.csv</code> only;
+   <code>--seeds</code> repeats it; <code>--grouped</code> switches to <code>StratifiedGroupKFold</code> (used for the no-dedup dataset).
+   The holdout is never read by the matrix.</li>
+</ol>
+<h2 id="5-results">5. Results</h2>
+<h3 id="51-main-leaderboard-resultsleaderboardmd-35-ranked-variants-465-trial-records-in-the-primary-dir">5.1 Main leaderboard (<code>results/leaderboard.md</code>, 35 ranked variants, 465 trial records in the primary dir)</h3>
+<p>Top 10: <code>histgb_plain</code> 0.8875 · <code>histgb_class_weighted</code> 0.8867 · <code>calibrated_histgb_sigmoid</code> 0.8852 ·
+<code>lgbm_leaf15_unweighted</code> 0.8838 · <code>catboost_tuned</code> 0.8834 · <code>rf_250_entropy</code> 0.8822 · <code>ensemble_stacking</code> 0.8822 ·
+<code>rf_250_balanced</code> 0.8815 · <code>xgb_tuned</code> 0.8812 · <code>catboost_baseline</code> 0.8810.
+Bottom: MLP 0.8608-0.8626, RBF-SVM 0.8111, linear models 0.8049-0.8090.</p>
+<h3 id="52-final-holdout-audit-holdout_reportmd-single-use-threshold-05">5.2 Final holdout audit (<code>holdout_report.md</code>, single use, threshold 0.5)</h3>
+<p>ROC-AUC 0.8854 · PR-AUC 0.7734 · F1 0.6658 · Brier 0.1245 · log loss 0.3797 · accuracy 0.8145 ·
+precision 0.7283 · recall 0.6131. Confusion: TN 6622, FP 725, FN 1226, TP 1943.
+The champion's margin over #2 is 0.0023, inside the 0.0042 fold std - the pick is noise-level,
+decided on calibration quality (Brier 0.1227 vs 0.1241) and 2.5x lower fit time.</p>
+<h3 id="53-booster-session-tracked-summarymd-single-seed-42-5-folds">5.3 Booster session (<code>TRACKED-SUMMARY.md</code>, single seed 42, 5 folds)</h3>
+<p><code>lgbm_tuned</code> 0.8918 · <code>catboost_tuned</code> 0.8911 · <code>xgb_tuned</code> 0.8885 · <code>lgbm_gbdt</code> 0.8876 ·
+<code>histgb_plain</code> 0.8874 · <code>catboost_ohe</code> 0.8872 · <code>histgb_regularized</code> 0.8813 · <code>xgb_hist</code> 0.8787.
+<code>histgb_tuned</code> (48-trial search) 0.8884, 10-fold 0.8885, paired gain over plain +0.0011 +- 0.0010.
+Boosters trade probability quality for ranking: LightGBM Brier 0.1317 vs 0.1229 for histgb.</p>
+<h3 id="54-threshold-sweep-next_stepsthreshold_sweepmd">5.4 Threshold sweep (<code>next_steps/threshold_sweep.md</code>)</h3>
+<p>Per 10,000 bookings: <code>lgbm_tuned</code> at 0.5 -&gt; F1 0.7130, 3,756 flagged, 2,414 caught, 1,342 false alarms.
+<code>histgb_plain</code> at 0.5 -&gt; F1 0.6791; at 0.4 -&gt; F1 0.7054 (3,187 flagged, 2,187 caught, 1,000 false alarms).
+0.4-0.5 is the F1 plateau; 0.6 is the precision-leaning choice.</p>
+<h3 id="55-pcalda-study-resultsdimreducereportmd">5.5 PCA/LDA study (<code>results/dimreduce/REPORT.md</code>)</h3>
+<p>On <code>clean-01</code> with <code>histgb_plain</code>: raw 0.8865 -&gt; PCA(50) 0.8546 (-0.0319) -&gt; LDA(1) 0.8013 (-0.0852).
+RF: PCA -0.0209, LDA -0.1226. Logistic: PCA -0.0068, LDA -0.0041 (flat).
+Winsorising ADR/LeadTime changed nothing (-0.0001, noise); dropping <code>Company</code> NULLs collapsed to 2,722 rows (0.8276);
+minimal/engineered variants were worse (0.8149 / 0.8270). <code>clean-01-as-is</code> is the best data variant.</p>
+<h3 id="56-no-dedup-representation-sweep-this-session-grouped-5-fold-seed-42-540-ok-trials">5.6 No-dedup representation sweep (this session; grouped 5-fold, seed 42, 540 ok trials)</h3>
+<p>Best per family x representation (mean ROC-AUC):</p>
+<table>
+<thead>
+<tr>
+<th>family</th>
+<th>raw</th>
+<th>PCA</th>
+<th>LDA</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>boosting</td>
+<td>0.9389 (<code>lgbm_tuned</code>)</td>
+<td>0.8235</td>
+<td>0.8763</td>
+</tr>
+<tr>
+<td>ensemble</td>
+<td>0.9373 (<code>ensemble_stacking_next</code>)</td>
+<td>blocked</td>
+<td>blocked</td>
+</tr>
+<tr>
+<td>calibration</td>
+<td>0.9348 (<code>calibrated_histgb_sigmoid</code>)</td>
+<td>0.8702</td>
+<td>0.8766</td>
+</tr>
+<tr>
+<td>bagging</td>
+<td>0.9335 (<code>rf_250_entropy</code>)</td>
+<td>0.8282</td>
+<td>0.8324</td>
+</tr>
+<tr>
+<td>deep</td>
+<td>0.9210 (<code>mlp_64</code>)</td>
+<td>0.9151</td>
+<td>0.8766</td>
+</tr>
+<tr>
+<td>linear</td>
+<td>0.8820 (<code>logreg_l1_balanced</code>)</td>
+<td>0.8701</td>
+<td>0.8766</td>
+</tr>
+</tbody>
+</table>
+<p>Representation deltas for key variants: <code>histgb_plain</code> raw 0.9361 -&gt; PCA 0.8210 -&gt; LDA 0.8452;
+<code>lgbm_tuned</code> 0.9389 -&gt; 0.8226 -&gt; 0.8422; <code>catboost_tuned</code> 0.9375 -&gt; 0.7473 -&gt; 0.8750;
+<code>logreg_l2_balanced</code> 0.8819 -&gt; 0.8701 -&gt; 0.8766; <code>mlp_128_64</code> 0.9166 -&gt; 0.9151 -&gt; 0.8766.
+Blockers: RBF-SVM could not finish a fold on 63k rows in 10 min; ensemble x PCA/LDA fails because the
+passthrough preprocessing passes raw date strings into the projection.</p>
+<h3 id="57-pre-dedup-vs-post-dedup-ab-this-session-identical-features-and-grouped-folds">5.7 Pre-dedup vs post-dedup A/B (this session, identical features and grouped folds)</h3>
+<table>
+<thead>
+<tr>
+<th>model</th>
+<th>pre-dedup</th>
+<th>post-dedup</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>histgb_plain</td>
+<td>0.9357 +- 0.0015</td>
+<td>0.8889 +- 0.0026</td>
+</tr>
+<tr>
+<td>lgbm_tuned</td>
+<td>0.9392 +- 0.0016</td>
+<td>0.8939 +- 0.0031</td>
+</tr>
+</tbody>
+</table>
+<p>The pre-dedup gains are an evaluation artifact: duplicates are 65.84% canceled, so keeping them reweights the
+problem and inflates both train and test. Deduplication remains the correct choice for comparable numbers.</p>
+<h3 id="58-optuna-tuning-session-2026-12-11">5.8 Optuna tuning session (2026-12-11)</h3>
+<p>Search: Optuna TPE, 5-fold <code>StratifiedKFold</code> on the clean development set (42,064 rows), scoring ROC-AUC,
+per-trial checkpointing. Spaces: HistGB (7 params), LightGBM (8), XGBoost (8), CatBoost (4), SVM (C, gamma).
+Saved studies (<code>classification/experiments/results/next_steps/tuning/&lt;family&gt;_optuna_search.json</code>):
+histgb 15 trials (best CV 0.8889), lgbm 15 (0.8911), xgb 8 (0.8892), catboost 4 (0.8906).
+SVM is a recorded blocker: SVC with <code>probability=True</code> on 42k rows did not finish one trial in 10 minutes.</p>
+<p>The winners were registered as <code>histgb_optuna</code>, <code>lgbm_optuna</code>, <code>xgb_optuna</code>, <code>catboost_optuna</code> and scored against
+their baselines on identical folds (<code>classification/experiments/results/optuna_pairs</code>, 40 trials, all ok):</p>
+<table>
+<thead>
+<tr>
+<th>pair</th>
+<th style="text-align: right;">baseline ROC-AUC</th>
+<th style="text-align: right;">tuned ROC-AUC</th>
+<th style="text-align: right;">paired delta</th>
+<th style="text-align: right;">delta std</th>
+<th style="text-align: right;">folds won</th>
+<th style="text-align: right;">Brier base/tuned</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>histgb_plain -&gt; histgb_optuna</td>
+<td style="text-align: right;">0.8874</td>
+<td style="text-align: right;">0.8889</td>
+<td style="text-align: right;">+0.0015</td>
+<td style="text-align: right;">0.0006</td>
+<td style="text-align: right;">5/5</td>
+<td style="text-align: right;">0.1229 / 0.1219</td>
+</tr>
+<tr>
+<td>lgbm_baseline -&gt; lgbm_optuna</td>
+<td style="text-align: right;">0.8876</td>
+<td style="text-align: right;">0.8912</td>
+<td style="text-align: right;">+0.0036</td>
+<td style="text-align: right;">0.0013</td>
+<td style="text-align: right;">5/5</td>
+<td style="text-align: right;">0.1371 / 0.1208</td>
+</tr>
+<tr>
+<td>xgb_baseline -&gt; xgb_optuna</td>
+<td style="text-align: right;">0.8787</td>
+<td style="text-align: right;">0.8892</td>
+<td style="text-align: right;">+0.0105</td>
+<td style="text-align: right;">0.0012</td>
+<td style="text-align: right;">5/5</td>
+<td style="text-align: right;">0.1387 / 0.1277</td>
+</tr>
+<tr>
+<td>catboost_baseline -&gt; catboost_optuna</td>
+<td style="text-align: right;">0.8872</td>
+<td style="text-align: right;">0.8914</td>
+<td style="text-align: right;">+0.0042</td>
+<td style="text-align: right;">0.0007</td>
+<td style="text-align: right;">5/5</td>
+<td style="text-align: right;">0.1391 / 0.1204</td>
+</tr>
+</tbody>
+</table>
+<p>All four tuned variants are ahead on every fold, and the outside-fold deltas are far larger than the paired std -
+this is the first tuning evidence in the project that is consistent across folds. Note the search budget was small
+(4-15 trials), so the numbers are lower bounds on what more trials could give; and the CV used for search is not
+nested, so the reported deltas remain slightly optimistic.</p>
+<h2 id="6-what-we-learned">6. What we learned</h2>
+<ul>
+<li><strong>The ceiling is ~0.89 on the clean data.</strong> Every family tops out within ~0.008, which is about two fold standard
+  deviations. Nothing has demonstrated a real win over <code>histgb_plain</code>.</li>
+<li><strong>GBDTs own this dataset.</strong> Boosting &gt; ensemble &gt; calibration &gt; bagging &gt; deep &gt; linear, on both datasets.</li>
+<li><strong>PCA/LDA do not help.</strong> They cost trees 0.02-0.19 ROC-AUC across two independent studies; only linear/MLP
+  tolerate PCA, and nothing is helped by LDA.</li>
+<li><strong>Calibration is not the bottleneck.</strong> HistGradientBoosting is already well calibrated (Brier 0.1227; ECE 0.0048
+  for the tuned model); the error is ranking error, concentrated in the 0.2-0.8 probability band.</li>
+<li><strong>Imbalance work is not indicated</strong> at ~30% positive (IR ~2.3); class weights change F1 more than AUC.</li>
+<li><strong>Threshold matters more than model choice</strong> for business outcomes: the F1 plateau is 0.4-0.5, not 0.5.</li>
+<li><strong>Measurement is the weakest link.</strong> Plain single-seed CV + tuned-on-the-same-folds variants overstate differences;
+  paired per-fold comparisons are ~3x tighter than the unpaired fold std.</li>
+</ul>
+<h2 id="7-research-backlog-documents-in-classificationresearch">7. Research backlog (documents in <code>classification/research/</code>)</h2>
+<ul>
+<li><code>model-landscape.md</code> - the original per-library landscape.</li>
+<li><code>improvement-research-2026-12-02.md</code> - 22 sources; encoding, calibration, ensembling, measurement.</li>
+<li><code>model-shortlist-2026-12-10.md</code> - round 1: LightGBM refinement, CatBoost native categoricals, EBM, RealMLP, decorrelated stack.</li>
+<li><code>model-shortlist-round2-2026-12-10.md</code> - round 2: xRFM, GRANDE, RuleFit, ModernNCA, interaction-constrained HGB.</li>
+<li><code>methods-playbook-2026-12-10.md</code> - 31 sources; ranked methods incl. paired evaluation harness, nested CV, calibration + cost threshold, Country provenance ablation, count encoding, seasonality features.</li>
+<li><code>data-diagnosis-2026-12-10.md</code> - profiled ceiling: max univariate AUC 0.638 (LeadTime); <code>Agent</code> missingness carries signal; <code>ArrivalDateYear/Week/Day</code> are corrupted into nanosecond strings by the cleaning pipeline's date parser; 855 rows with ADR=0.</li>
+</ul>
+<h2 id="8-what-remains">8. What remains</h2>
+<p>Submission/reporting:
+1. The formal course report (this document is the working draft; the phase-2 plan's <code>docs/classification-report.md</code> was never generated).
+2. Document PCA/LDA per selected model, baseline vs tuned per model, and the leakage audit in the final deliverable.
+3. Confirm the M2 deadline (the phase-2 design notes 11 Dec 2026) and what exactly must be submitted.</p>
+<p>Modelling:
+4. Repeat the no-dedup raw winners across seeds (<code>--seeds 42,7,2026</code>); everything so far is one seed.
+5. Paired evaluation harness + nested CV before trusting any 0.002-0.004 gap.
+6. Register and test the shortlisted model types (xRFM, GRANDE, RuleFit, ModernNCA, EBM, RealMLP, <code>interaction_cst</code> HGB).
+7. Count/frequency encoding of <code>Agent</code>/<code>Country</code>; seasonality features; Country provenance ablation.
+8. Calibrate <code>lgbm_tuned</code> and re-run the business threshold sweep.
+9. LLM-guided search experiment (LLM proposes configs/features/representations, CV scores each proposal).
+10. Optional: kernel family on the no-dedup data (sample or LinearSVC), ensemble x PCA/LDA fix.</p>
+<p>Housekeeping:
+11. Decide the <code>ArrivalDateYear/Week/Day</code> corruption fix (changes data -&gt; requires a full re-run).
+12. Commit the untracked/consolidated work when the user asks.</p>
+<h2 id="9-evidence-index">9. Evidence index</h2>
+<ul>
+<li><code>results/leaderboard.md</code>, <code>results/models/README.md</code></li>
+<li><code>classification/experiments/results/{leaderboard.md,holdout_report.md,TRACKED-SUMMARY.md,final_audit/final_audit.json}</code></li>
+<li><code>classification/experiments/results/compare/{leaderboard.md,summary.json}</code></li>
+<li><code>results/dimreduce/REPORT.md</code></li>
+<li><code>classification/experiments/results/nodedup_repr/*/trials.jsonl</code> (540 ok trials)</li>
+<li><code>docs/handoffs/*.md</code> (five worker briefs), <code>docs/superpowers/{plans,specs}/2026-11-29-*</code></li>
+<li><code>classification/research/*.md</code> (six research documents)</li>
+</ul></body></html>

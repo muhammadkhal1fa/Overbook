@@ -1,10 +1,4 @@
-"""Experiment runner: matrix, tuning, threshold sweep and the final holdout audit.
-
-One CLI for every training-side experiment:
-    python classification/run.py matrix --data data/processed/train.csv --folds 5
-    python classification/run.py tune --trials 48
-    python classification/run.py sweep --results classification/experiments/results/next_steps_eval
-    python classification/run.py audit --confirm-final
+"""Experiment runner: matrix, Optuna tuning, PCA/LDA study, dedup ablation, sweep, audit.
 
 Development data only, except ``audit`` which is the single final holdout evaluation.
 """
@@ -12,8 +6,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
-import importlib
 import json
 import platform
 import statistics
@@ -24,9 +16,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import joblib
 import numpy as np
 import pandas as pd
 import sklearn
+from sklearn.decomposition import PCA
+from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 from sklearn.metrics import (
     accuracy_score,
     average_precision_score,
@@ -37,57 +32,166 @@ from sklearn.metrics import (
     recall_score,
     roc_auc_score,
 )
-from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold
+from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold, cross_val_score
+from sklearn.pipeline import Pipeline
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from classification.data import sha256_file
-from classification.serve import group_key
+from classification.features import (
+    ENGINEERED_CAT_COLS,
+    ENGINEERED_NUMERIC_COLS,
+    HIGH_CARD_CAT_COLS,
+    LOW_CARD_CAT_COLS,
+    build_preprocessor,
+)
 from classification.models import (
-    BANNED_COLUMNS,
-    CATEGORICAL_FEATURES,
-    FEATURES,
-    NUMERIC_FEATURES,
+    FAMILIES,
     REPRESENTATIONS,
     SMOKE_VARIANTS,
     TARGET,
+    TUNED_PARAMS,
     build_pipeline,
     missing_dependencies,
     select_variants,
+    variant_by_name,
 )
+from classification.schema import MONTHS, PREBOOKING_COLUMNS, assert_no_leakage, coarse_group_key, fine_group_key
 
 RESULTS = ROOT / "classification" / "experiments" / "results"
 DEFAULT_DATA = ROOT / "data" / "processed" / "train.csv"
 DEFAULT_OUT = RESULTS
-DEFAULT_TUNE_OUT = RESULTS / "next_steps" / "tuning"
-DEFAULT_SWEEP_OUT = RESULTS / "next_steps"
+DEFAULT_TUNE_OUT = RESULTS / "tuning"
+DEFAULT_DIMREDUCE_OUT = RESULTS / "dimreduce"
+DEFAULT_SWEEP_OUT = RESULTS / "sweep"
 DEFAULT_HOLDOUT = ROOT / "data" / "processed" / "holdout.csv"
 DEFAULT_LOCK = ROOT / "data" / "processed" / "holdout.lock.json"
 
+TUNE_TRIALS = {"logreg": 25, "rf": 15, "lgbm": 35, "mlp": 15}
+TUNE_BASE_VARIANTS = {
+    "logreg": "logreg_baseline",
+    "rf": "rf_baseline",
+    "lgbm": "lgbm_baseline",
+    "mlp": "mlp_baseline",
+}
+DIMREDUCE_MODELS = ("logreg_baseline", "mlp_baseline", "rf_baseline", "lgbm_baseline")
 
-def compute_metrics(y_true: np.ndarray, proba: np.ndarray) -> dict[str, float]:
+
+def load_dev(path: Path) -> pd.DataFrame:
+    frame = pd.read_csv(path)
+    missing = [column for column in PREBOOKING_COLUMNS + [TARGET] if column not in frame.columns]
+    if missing:
+        raise SystemExit(f"BLOCKED: columns missing from {path}: {missing}")
+    assert_no_leakage([column for column in frame.columns if column != TARGET])
+    return frame
+
+
+def metric_view(
+    y_true: np.ndarray,
+    proba: np.ndarray,
+    threshold: float = 0.5,
+    sample_weight: np.ndarray | None = None,
+) -> dict[str, float]:
     y_true = np.asarray(y_true, dtype=int)
     proba = np.asarray(proba, dtype=float)
-    pred = (proba >= 0.5).astype(int)
+    pred = (proba >= threshold).astype(int)
     clipped = np.clip(proba, 1e-12, 1 - 1e-12)
+    weights = {} if sample_weight is None else {"sample_weight": np.asarray(sample_weight, dtype=float)}
     return {
-        "roc_auc": float(roc_auc_score(y_true, proba)),
-        "pr_auc": float(average_precision_score(y_true, proba)),
-        "f1": float(f1_score(y_true, pred, zero_division=0)),
-        "brier": float(brier_score_loss(y_true, proba)),
-        "log_loss": float(log_loss(y_true, clipped, labels=[0, 1])),
-        "accuracy": float(accuracy_score(y_true, pred)),
-        "precision": float(precision_score(y_true, pred, zero_division=0)),
-        "recall": float(recall_score(y_true, pred, zero_division=0)),
+        "roc_auc": float(roc_auc_score(y_true, proba, **weights)),
+        "pr_auc": float(average_precision_score(y_true, proba, **weights)),
+        "f1": float(f1_score(y_true, pred, zero_division=0, **weights)),
+        "brier": float(brier_score_loss(y_true, proba, **weights)),
+        "log_loss": float(log_loss(y_true, clipped, labels=[0, 1], **weights)),
+        "accuracy": float(accuracy_score(y_true, pred, **weights)),
+        "precision": float(precision_score(y_true, pred, zero_division=0, **weights)),
+        "recall": float(recall_score(y_true, pred, zero_division=0, **weights)),
         "positive_rate": float(y_true.mean()),
     }
+
+
+def compute_metrics(y_true: np.ndarray, proba: np.ndarray, threshold: float = 0.5) -> dict[str, float]:
+    return metric_view(y_true, proba, threshold)
+
+
+def fine_block_sizes(fine_keys) -> np.ndarray:
+    values = pd.Series(np.asarray(fine_keys))
+    return values.map(values.value_counts()).to_numpy(dtype=float)
+
+
+def compute_all_views(y_true, proba, fine_keys, threshold: float = 0.5) -> dict[str, Any]:
+    y = np.asarray(y_true, dtype=int)
+    p = np.asarray(proba, dtype=float)
+    sizes = fine_block_sizes(fine_keys)
+    views: dict[str, Any] = {"row_weighted": metric_view(y, p, threshold)}
+    try:
+        views["block_uniform"] = metric_view(y, p, threshold, sample_weight=1.0 / sizes)
+    except ValueError as exc:
+        views["block_uniform"] = {"error": str(exc)}
+    mask = sizes == 1
+    n_singletons = int(mask.sum())
+    if n_singletons and len(np.unique(y[mask])) == 2:
+        views["singleton_only"] = metric_view(y[mask], p[mask], threshold)
+    else:
+        views["singleton_only"] = {}
+    views["singleton_only"]["n_singletons"] = n_singletons
+    return views
+
+
+def block_bootstrap_ci(y_true, proba, fine_keys, coarse_keys, n_boot: int = 300, seed: int = 42) -> dict[str, Any]:
+    y = np.asarray(y_true, dtype=int)
+    p = np.asarray(proba, dtype=float)
+    weights = 1.0 / fine_block_sizes(fine_keys)
+    codes = pd.factorize(pd.Series(np.asarray(coarse_keys)))[0]
+    n_blocks = int(codes.max()) + 1
+    block_rows = [np.flatnonzero(codes == block) for block in range(n_blocks)]
+    rng = np.random.default_rng(seed)
+    row_aucs: list[float] = []
+    block_aucs: list[float] = []
+    for _ in range(n_boot):
+        drawn = rng.integers(0, n_blocks, n_blocks)
+        idx = np.concatenate([block_rows[block] for block in drawn])
+        yy, pp = y[idx], p[idx]
+        if len(np.unique(yy)) < 2:
+            continue
+        row_aucs.append(float(roc_auc_score(yy, pp)))
+        block_aucs.append(float(roc_auc_score(yy, pp, sample_weight=weights[idx])))
+
+    def ci(values: list[float]) -> dict[str, Any]:
+        arr = np.asarray(values)
+        return {
+            "mean": float(arr.mean()) if len(arr) else None,
+            "ci_low": float(np.percentile(arr, 2.5)) if len(arr) else None,
+            "ci_high": float(np.percentile(arr, 97.5)) if len(arr) else None,
+            "n_boot": int(len(arr)),
+        }
+
+    return {"row_weighted_roc_auc": ci(row_aucs), "block_uniform_roc_auc": ci(block_aucs)}
+
+
+def expected_calibration_error(y_true: np.ndarray, proba: np.ndarray, bins: int = 10) -> float:
+    edges = np.linspace(0.0, 1.0, bins + 1)
+    index = np.clip(np.digitize(proba, edges[1:-1]), 0, bins - 1)
+    error = 0.0
+    for bucket in range(bins):
+        mask = index == bucket
+        if not mask.any():
+            continue
+        error += float(mask.mean()) * abs(float(y_true[mask].mean()) - float(proba[mask].mean()))
+    return error
 
 
 def append_jsonl(path: Path, record: dict[str, Any]) -> None:
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(record, sort_keys=True, default=str) + "\n")
+
+
+def trial_id(variant: str, representation: str, seed: int, fold: int) -> str:
+    if representation == "raw":
+        return f"{variant}__seed{seed}__fold{fold}"
+    return f"{variant}__{representation}__seed{seed}__fold{fold}"
 
 
 def run_fold(
@@ -99,57 +203,60 @@ def run_fold(
     y_train: np.ndarray,
     X_val: pd.DataFrame,
     y_val: np.ndarray,
+    fine_val: np.ndarray,
+    coarse_val: np.ndarray,
     out: Path,
+    data_sha256: str,
     save_models: bool,
     save_predictions: bool,
 ) -> dict[str, Any]:
-    trial_id = f"{variant.name}__seed{seed}__fold{fold}" if representation == "raw" else f"{variant.name}__{representation}__seed{seed}__fold{fold}"
+    tid = trial_id(variant.name, representation, seed, fold)
     started = time.perf_counter()
     record: dict[str, Any] = {
-        "trial_id": trial_id,
+        "trial_id": tid,
         "variant": variant.name,
         "representation": representation,
         "family": variant.family,
-        "preprocessing": variant.preprocessing,
+        "preprocessing": variant.preprocessing if representation == "raw" else "linear_neural",
         "description": variant.description,
         "seed": seed,
         "fold": fold,
+        "data_sha256": data_sha256,
         "n_train": int(len(X_train)),
         "n_val": int(len(X_val)),
         "status": "failed",
         "error": None,
         "metrics": None,
+        "views": None,
+        "bootstrap": None,
         "wall_s": None,
         "artifacts": {},
         "finished_at": None,
     }
     try:
         pipeline = build_pipeline(variant.name, seed=seed, representation=representation)
-        params = {
-            key: value for key, value in pipeline.get_params(deep=False).items()
-            if key in ("preprocess", "model")
-        }
         record["config"] = {
             "estimator": type(pipeline.named_steps["model"]).__name__,
-            "estimator_params": {
-                key: value for key, value in pipeline.named_steps["model"].get_params(deep=False).items()
-                if not hasattr(value, "fit")
-            },
-            "pipeline_steps": list(params),
+            "pipeline_steps": list(pipeline.named_steps),
         }
         pipeline.fit(X_train, y_train)
         proba = pipeline.predict_proba(X_val)[:, 1]
-        record["metrics"] = compute_metrics(y_val, proba)
+        views = compute_all_views(y_val, proba, fine_val)
+        record["views"] = views
+        record["metrics"] = views["row_weighted"]
+        if seed == 42:
+            record["bootstrap"] = block_bootstrap_ci(y_val, proba, fine_val, coarse_val)
         record["status"] = "ok"
-
         if save_predictions:
-            pred_path = out / "predictions" / f"{trial_id}.npz"
-            np.savez_compressed(pred_path, y_true=y_val, proba=proba)
+            pred_path = out / "predictions" / f"{tid}.npz"
+            np.savez_compressed(
+                pred_path, y_true=y_val, proba=proba,
+                fine_keys=np.asarray(fine_val, dtype=np.uint64),
+                coarse_keys=np.asarray(coarse_val, dtype=np.uint64),
+            )
             record["artifacts"]["predictions"] = str(pred_path)
         if save_models:
-            import joblib
-
-            model_path = out / "models" / f"{trial_id}.joblib"
+            model_path = out / "models" / f"{tid}.joblib"
             joblib.dump(pipeline, model_path, compress=3)
             record["artifacts"]["model"] = str(model_path)
     except Exception as exc:
@@ -157,10 +264,28 @@ def run_fold(
         record["traceback"] = traceback.format_exc(limit=6)
     record["wall_s"] = round(time.perf_counter() - started, 3)
     record["finished_at"] = datetime.now(timezone.utc).isoformat()
-    trial_path = out / "trials" / f"{trial_id}.json"
+    trial_path = out / "trials" / f"{tid}.json"
     trial_path.write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")
     record["artifacts"]["trial_json"] = str(trial_path)
     return record
+
+
+def read_existing_trial_ids(out: Path) -> set[str]:
+    existing: set[str] = set()
+    jsonl_path = out / "trials.jsonl"
+    if jsonl_path.exists() and jsonl_path.stat().st_size > 0:
+        for line in jsonl_path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if record.get("trial_id"):
+                existing.add(str(record["trial_id"]))
+    for trial_file in (out / "trials").glob("*.json"):
+        existing.add(trial_file.stem)
+    return existing
 
 
 def write_metrics_table(records: list[dict[str, Any]], path: Path) -> None:
@@ -169,10 +294,7 @@ def write_metrics_table(records: list[dict[str, Any]], path: Path) -> None:
     for record in records:
         metrics = record.get("metrics") or {}
         values = [
-            record["trial_id"],
-            record["family"],
-            str(record["fold"]),
-            record["status"],
+            record["trial_id"], record["family"], str(record["fold"]), record["status"],
             f"{metrics.get('roc_auc', float('nan')):.4f}" if metrics else "-",
             f"{metrics.get('pr_auc', float('nan')):.4f}" if metrics else "-",
             f"{metrics.get('f1', float('nan')):.4f}" if metrics else "-",
@@ -188,32 +310,24 @@ def cmd_matrix(args) -> int:
     data_path = Path(args.data)
     if not data_path.exists():
         print(f"BLOCKED: development CSV not found: {data_path}")
-        print("Run: python classification/data.py prepare --input <H2.csv> --outdir data/processed --target IsCanceled")
         return 1
-    frame = pd.read_csv(data_path)
-    missing_columns = [column for column in FEATURES + [args.target] if column not in frame.columns]
-    if missing_columns:
-        print(f"BLOCKED: columns missing from {data_path}: {missing_columns}")
-        return 1
-    leaked = sorted(set(FEATURES) & BANNED_COLUMNS)
-    if leaked or args.target in FEATURES:
-        print(f"BLOCKED: leakage firewall violation in selected features: {leaked or [args.target]}")
-        return 1
-
+    frame = load_dev(data_path)
     if args.sample is not None and args.sample < len(frame):
         frame = frame.sample(n=args.sample, random_state=args.seed).reset_index(drop=True)
     elif args.smoke:
         frame = frame.sample(n=min(3000, len(frame)), random_state=args.seed).reset_index(drop=True)
 
-    folds = args.folds if args.folds is not None else (2 if args.smoke else 3)
+    folds = args.folds if args.folds is not None else (2 if args.smoke else 5)
     if folds < 2:
         print("BLOCKED: --folds must be at least 2")
         return 1
-    y = frame[args.target].to_numpy(dtype=int)
+    y = frame[TARGET].to_numpy(dtype=int)
     if len(np.unique(y)) != 2:
-        print(f"BLOCKED: target {args.target} is not binary in {data_path}")
+        print(f"BLOCKED: target {TARGET} is not binary in {data_path}")
         return 1
-    X = frame[FEATURES].copy()
+    X = frame[PREBOOKING_COLUMNS].copy()
+    groups = coarse_group_key(frame)
+    fine_keys = fine_group_key(frame)
 
     variants = list(select_variants(tuple(f for f in args.family if f != "all"), tuple(args.variant)))
     if args.smoke and not args.variant:
@@ -226,222 +340,165 @@ def cmd_matrix(args) -> int:
     out = Path(args.out)
     for sub in ("trials", "predictions", "models"):
         (out / sub).mkdir(parents=True, exist_ok=True)
-    for stale in (out / "predictions").glob("*.npz"):
-        if not args.no_predictions:
-            stale.unlink()
     jsonl_path = out / "trials.jsonl"
-
-    existing_trial_ids: set[str] = set()
-    if jsonl_path.exists() and jsonl_path.stat().st_size > 0:
-        try:
-            with jsonl_path.open("r", encoding="utf-8") as handle:
-                for line in handle:
-                    line = line.strip()
-                    if line:
-                        try:
-                            rec = json.loads(line)
-                            tid = rec.get("trial_id")
-                            if tid:
-                                existing_trial_ids.add(tid)
-                        except json.JSONDecodeError:
-                            pass
-        except Exception:
-            pass
-    if not existing_trial_ids:
-        for trial_file in (out / "trials").glob("*.json"):
-            tid = trial_file.stem
-            if tid:
-                existing_trial_ids.add(tid)
-
     if not jsonl_path.exists():
         jsonl_path.write_text("", encoding="utf-8")
 
-    if args.seeds:
-        seeds = [int(value) for value in args.seeds.split(",") if value.strip()]
-    else:
-        seeds = [args.seed]
-    if not seeds:
-        print("BLOCKED: no seeds parsed from --seeds")
-        return 1
+    existing_trial_ids = read_existing_trial_ids(out)
 
-    manifest: dict[str, Any] = {
-        "status": "running",
-        "started_at": datetime.now(timezone.utc).isoformat(),
-        "data": str(data_path),
-        "data_sha256": sha256_file(data_path),
-        "rows": int(len(frame)),
-        "columns": list(FEATURES),
-        "target": args.target,
-        "seed": seeds[0],
-        "seeds": seeds,
-        "folds": folds,
-        "smoke": bool(args.smoke),
-        "variants": [variant.name for variant in variants],
-        "max_trials": args.max_trials,
-        "versions": {
-            "python": platform.python_version(),
-            "sklearn": sklearn.__version__,
-            "numpy": np.__version__,
-            "pandas": pd.__version__,
-        },
-    }
-    (out / "matrix_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    seeds = [int(value) for value in args.seeds.split(",") if value.strip()] if args.seeds else [args.seed]
+    representations = args.representation or ["raw"]
+    manifest_path = out / "matrix_manifest.json"
+    manifest: dict[str, Any] = {}
+    if manifest_path.exists():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            manifest = {}
+    manifest.update(
+        {
+            "status": "running",
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "data": str(data_path),
+            "data_sha256": sha256_file(data_path),
+            "rows": int(len(frame)),
+            "target": TARGET,
+            "seeds": seeds,
+            "folds": folds,
+            "grouped": bool(not args.no_grouped),
+            "smoke": bool(args.smoke),
+            "representations": representations,
+            "variants": sorted({variant.name for variant in variants} | set(manifest.get("variants", []))),
+            "max_trials": args.max_trials,
+            "versions": {
+                "python": platform.python_version(),
+                "sklearn": sklearn.__version__,
+                "numpy": np.__version__,
+                "pandas": pd.__version__,
+            },
+        }
+    )
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
     records: list[dict[str, Any]] = []
-    model_artifacts: dict[str, Any] = manifest.setdefault("model_artifacts", {})
-    trial_budget = args.max_trials
-    representations = args.representation or ["raw"]
-    manifest["representations"] = representations
-    manifest["grouped"] = bool(args.grouped)
-    groups = group_key(frame) if args.grouped else None
+    budget = args.max_trials
     for seed in seeds:
-        if args.grouped:
-            splitter = StratifiedGroupKFold(n_splits=folds, shuffle=True, random_state=seed)
-            fold_indices = list(splitter.split(X, y, groups))
-        else:
+        if args.no_grouped:
             splitter = StratifiedKFold(n_splits=folds, shuffle=True, random_state=seed)
             fold_indices = list(splitter.split(X, y))
+        else:
+            splitter = StratifiedGroupKFold(n_splits=folds, shuffle=True, random_state=seed)
+            fold_indices = list(splitter.split(X, y, groups))
         for variant in variants:
             missing = missing_dependencies(variant)
             if missing:
+                tid = f"{variant.name}__seed{seed}__skipped"
+                if tid in existing_trial_ids:
+                    continue
                 record = {
-                    "trial_id": f"{variant.name}__seed{seed}__skipped",
-                    "variant": variant.name,
-                    "family": variant.family,
-                    "preprocessing": variant.preprocessing,
-                    "description": variant.description,
-                    "seed": seed,
-                    "fold": -1,
-                    "n_train": 0,
-                    "n_val": 0,
-                    "status": "skipped",
-                    "error": f"missing package(s): {', '.join(missing)}",
-                    "metrics": None,
-                    "wall_s": 0.0,
-                    "artifacts": {},
+                    "trial_id": tid, "variant": variant.name, "representation": "raw",
+                    "family": variant.family, "preprocessing": variant.preprocessing,
+                    "description": variant.description, "seed": seed, "fold": -1,
+                    "n_train": 0, "n_val": 0, "status": "skipped",
+                    "error": f"missing package(s): {', '.join(missing)}", "metrics": None,
+                    "wall_s": 0.0, "artifacts": {},
                     "finished_at": datetime.now(timezone.utc).isoformat(),
                 }
                 records.append(record)
                 append_jsonl(jsonl_path, record)
+                existing_trial_ids.add(tid)
                 print(f"SKIP {variant.name}: {record['error']}")
                 continue
             for representation in representations:
                 for fold, (train_idx, val_idx) in enumerate(fold_indices):
-                    if trial_budget is not None and len(records) >= trial_budget:
+                    if budget is not None and len(records) >= budget:
                         break
-                    trial_id = f"{variant.name}__seed{seed}__fold{fold}" if representation == "raw" else f"{variant.name}__{representation}__seed{seed}__fold{fold}"
-                    if trial_id in existing_trial_ids:
-                        print(f"SKIP {trial_id}: already exists")
+                    tid = trial_id(variant.name, representation, seed, fold)
+                    if tid in existing_trial_ids:
+                        print(f"SKIP {tid}: already exists")
                         continue
                     record = run_fold(
-                        variant,
-                        representation,
-                        seed,
-                        fold,
-                        X.iloc[train_idx],
-                        y[train_idx],
-                        X.iloc[val_idx],
-                        y[val_idx],
-                        out,
-                        args.save_models,
-                        not args.no_predictions,
+                        variant, representation, seed, fold,
+                        X.iloc[train_idx], y[train_idx], X.iloc[val_idx], y[val_idx],
+                        fine_keys[val_idx], groups[val_idx],
+                        out, manifest["data_sha256"], args.save_models, not args.no_predictions,
                     )
                     records.append(record)
                     append_jsonl(jsonl_path, record)
-                    model_rel = record["artifacts"].get("model")
-                    if model_rel:
-                        model_file = Path(model_rel)
-                        model_artifacts[record["trial_id"]] = {
-                            "variant": variant.name,
-                            "representation": representation,
-                            "seed": seed,
-                            "fold": fold,
-                            "path": model_rel,
-                            "size_bytes": int(model_file.stat().st_size) if model_file.exists() else None,
-                        }
+                    existing_trial_ids.add(tid)
                     metrics = record["metrics"] or {}
                     print(
-                        f"{record['status'].upper():7} {record['trial_id']:52} "
+                        f"{record['status'].upper():7} {record['trial_id']:56} "
                         f"roc_auc={metrics.get('roc_auc', float('nan')):.4f} wall={record['wall_s']:.2f}s"
                     )
                     if record["status"] == "failed":
                         print(f"  error: {record['error']}")
-                if trial_budget is not None and len(records) >= trial_budget:
+                if budget is not None and len(records) >= budget:
                     break
-            if trial_budget is not None and len(records) >= trial_budget:
+            if budget is not None and len(records) >= budget:
                 break
-        if trial_budget is not None and len(records) >= trial_budget:
+        if budget is not None and len(records) >= budget:
             break
 
     write_metrics_table(records, out / "last_run_metrics.md")
     manifest["status"] = "complete"
     manifest["finished_at"] = datetime.now(timezone.utc).isoformat()
-    manifest["trials"] = len(records)
-    manifest["succeeded"] = sum(1 for record in records if record["status"] == "ok")
-    manifest["failed"] = sum(1 for record in records if record["status"] == "failed")
-    manifest["skipped"] = sum(1 for record in records if record["status"] == "skipped")
-    (out / "matrix_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    print(f"trials={len(records)} ok={manifest['succeeded']} failed={manifest['failed']} skipped={manifest['skipped']}")
+    manifest["resumed_existing_trials"] = len(existing_trial_ids) - len(records)
+    manifest["trials_this_run"] = len(records)
+    manifest["succeeded_this_run"] = sum(1 for record in records if record["status"] == "ok")
+    manifest["failed_this_run"] = sum(1 for record in records if record["status"] == "failed")
+    manifest["skipped_this_run"] = sum(1 for record in records if record["status"] == "skipped")
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    print(
+        f"trials={len(records)} ok={manifest['succeeded_this_run']} failed={manifest['failed_this_run']} "
+        f"skipped={manifest['skipped_this_run']} resumed={manifest['resumed_existing_trials']}"
+    )
     print(f"metrics table -> {out / 'last_run_metrics.md'}")
-    if manifest["succeeded"] == 0:
+    if records and manifest["succeeded_this_run"] == 0:
         print("BLOCKED: no successful trials; see trials.jsonl for exact errors")
         return 1
     return 0
 
 
-TUNE_BASE_VARIANTS = {
-    "histgb": "histgb_plain",
-    "lgbm": "lgbm_baseline",
-    "xgb": "xgb_baseline",
-    "catboost": "catboost_baseline",
-    "svm": "svm_rbf_baseline",
-}
-
-
 def suggest_params(family: str, trial: Any) -> dict[str, Any]:
-    if family == "histgb":
+    if family == "logreg":
+        penalty = trial.suggest_categorical("penalty", ["l2", "l1"])
         return {
-            "model__max_iter": trial.suggest_int("max_iter", 120, 600),
-            "model__learning_rate": trial.suggest_float("learning_rate", 0.01, 0.15, log=True),
-            "model__max_leaf_nodes": trial.suggest_int("max_leaf_nodes", 7, 63),
-            "model__max_depth": trial.suggest_int("max_depth", 3, 12),
-            "model__min_samples_leaf": trial.suggest_int("min_samples_leaf", 10, 80),
-            "model__l2_regularization": trial.suggest_float("l2_regularization", 1e-4, 5.0, log=True),
-            "model__max_bins": trial.suggest_int("max_bins", 160, 256),
+            "model__C": trial.suggest_float("C", 1e-3, 100.0, log=True),
+            "model__penalty": penalty,
+            "model__solver": "liblinear" if penalty == "l1" else "lbfgs",
+        }
+    if family == "rf":
+        return {
+            "model__n_estimators": trial.suggest_int("n_estimators", 200, 500),
+            "model__max_depth": trial.suggest_int("max_depth", 10, 30),
+            "model__min_samples_leaf": trial.suggest_int("min_samples_leaf", 5, 50),
+            "model__max_features": trial.suggest_categorical("max_features", ["sqrt", 0.3, 0.5]),
+            "model__criterion": trial.suggest_categorical("criterion", ["gini", "entropy"]),
         }
     if family == "lgbm":
         return {
-            "model__n_estimators": trial.suggest_int("n_estimators", 100, 1200),
-            "model__learning_rate": trial.suggest_float("learning_rate", 0.005, 0.2, log=True),
-            "model__num_leaves": trial.suggest_int("num_leaves", 7, 127),
-            "model__min_child_samples": trial.suggest_int("min_child_samples", 5, 100),
-            "model__subsample": trial.suggest_float("subsample", 0.5, 1.0),
+            "model__n_estimators": trial.suggest_int("n_estimators", 150, 1200),
+            "model__learning_rate": trial.suggest_float("learning_rate", 0.01, 0.15, log=True),
+            "model__num_leaves": trial.suggest_int("num_leaves", 15, 127),
+            "model__min_child_samples": trial.suggest_int("min_child_samples", 20, 200),
+            "model__subsample": trial.suggest_float("subsample", 0.6, 1.0),
+            "model__subsample_freq": 1,
             "model__colsample_bytree": trial.suggest_float("colsample_bytree", 0.5, 1.0),
             "model__reg_alpha": trial.suggest_float("reg_alpha", 1e-3, 10.0, log=True),
             "model__reg_lambda": trial.suggest_float("reg_lambda", 1e-3, 10.0, log=True),
+            "model__min_data_per_group": trial.suggest_int("min_data_per_group", 50, 300),
+            "model__cat_smooth": trial.suggest_float("cat_smooth", 5.0, 80.0),
         }
-    if family == "xgb":
+    if family == "mlp":
+        layers = trial.suggest_categorical(
+            "hidden_layer_sizes", ["(64,)", "(128,)", "(128, 64)", "(256, 128)", "(128, 64, 32)"]
+        )
         return {
-            "model__n_estimators": trial.suggest_int("n_estimators", 100, 1200),
-            "model__max_depth": trial.suggest_int("max_depth", 2, 10),
-            "model__learning_rate": trial.suggest_float("learning_rate", 0.005, 0.2, log=True),
-            "model__subsample": trial.suggest_float("subsample", 0.5, 1.0),
-            "model__colsample_bytree": trial.suggest_float("colsample_bytree", 0.5, 1.0),
-            "model__min_child_weight": trial.suggest_int("min_child_weight", 1, 20),
-            "model__reg_lambda": trial.suggest_float("reg_lambda", 1e-3, 10.0, log=True),
-            "model__scale_pos_weight": trial.suggest_float("scale_pos_weight", 0.5, 4.0),
-        }
-    if family == "catboost":
-        return {
-            "model__iterations": trial.suggest_int("iterations", 200, 1200),
-            "model__depth": trial.suggest_int("depth", 4, 10),
-            "model__learning_rate": trial.suggest_float("learning_rate", 0.01, 0.2, log=True),
-            "model__l2_leaf_reg": trial.suggest_float("l2_leaf_reg", 0.5, 20.0, log=True),
-        }
-    if family == "svm":
-        return {
-            "model__C": trial.suggest_float("C", 0.01, 100.0, log=True),
-            "model__gamma": trial.suggest_float("gamma", 1e-4, 1.0, log=True),
+            "model__hidden_layer_sizes": eval(layers),
+            "model__alpha": trial.suggest_float("alpha", 1e-5, 1e-1, log=True),
+            "model__learning_rate_init": trial.suggest_float("learning_rate_init", 3e-4, 5e-3, log=True),
+            "model__batch_size": trial.suggest_categorical("batch_size", [128, 256, 512]),
         }
     raise ValueError(f"unknown tuning family: {family}")
 
@@ -449,43 +506,34 @@ def suggest_params(family: str, trial: Any) -> dict[str, Any]:
 def cmd_tune(args) -> int:
     import optuna
     from sklearn.base import clone
-    from sklearn.model_selection import cross_val_score
 
     data_path = Path(args.data)
     if not data_path.exists():
         print(f"BLOCKED: development CSV not found: {data_path}")
         return 1
-    frame = pd.read_csv(data_path)
-    missing = [column for column in FEATURES + [args.target] if column not in frame.columns]
-    if missing:
-        print(f"BLOCKED: columns missing from {data_path}: {missing}")
-        return 1
-    leaked = sorted(set(FEATURES) & BANNED_COLUMNS)
-    if leaked or args.target in FEATURES:
-        print(f"BLOCKED: leakage firewall violation: {leaked or [args.target]}")
-        return 1
+    frame = load_dev(data_path)
+    X = frame[PREBOOKING_COLUMNS].copy()
+    y = frame[TARGET].to_numpy(dtype=int)
+    groups = coarse_group_key(frame)
+    splitter = StratifiedGroupKFold(n_splits=args.folds, shuffle=True, random_state=args.seed)
+    fold_indices = list(splitter.split(X, y, groups))
 
-    X = frame[FEATURES].copy()
-    y = frame[args.target].to_numpy(dtype=int)
-    cv = StratifiedKFold(n_splits=args.folds, shuffle=True, random_state=args.seed)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     optuna.logging.set_verbosity(optuna.logging.WARNING)
-    families = args.family or ["histgb"]
+    families = args.family or list(TUNE_BASE_VARIANTS)
 
     for family in families:
         base = build_pipeline(TUNE_BASE_VARIANTS[family], seed=args.seed)
+        n_trials = args.trials if args.trials is not None else TUNE_TRIALS[family]
 
         def objective(trial, base=base, family=family):
-            params = suggest_params(family, trial)
-            if family == "lgbm":
-                params["model__subsample_freq"] = 1
-            estimator = clone(base).set_params(**params)
-            scores = cross_val_score(estimator, X, y, cv=cv, scoring="roc_auc", n_jobs=1)
+            estimator = clone(base).set_params(**suggest_params(family, trial))
+            scores = cross_val_score(estimator, X, y, cv=fold_indices, scoring="roc_auc", n_jobs=1)
             return float(np.mean(scores))
 
         started = time.perf_counter()
-        json_path = out / f"{family}_optuna_search.json"
+        json_path = out / f"{family}_optuna.json"
 
         def persist(study, trial=None):
             completed = [t for t in study.trials if t.value is not None]
@@ -498,9 +546,11 @@ def cmd_tune(args) -> int:
                 "family": family,
                 "base_variant": TUNE_BASE_VARIANTS[family],
                 "scoring": "roc_auc",
+                "cv": "StratifiedGroupKFold",
                 "folds": args.folds,
                 "seed": args.seed,
-                "n_trials": args.trials,
+                "n_trials_requested": n_trials,
+                "n_trials_completed": len(completed),
                 "rows": int(len(frame)),
                 "elapsed_s": round(time.perf_counter() - started, 2),
                 "best_value": float(ranked[0].value),
@@ -518,61 +568,379 @@ def cmd_tune(args) -> int:
             json_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
         study = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=args.seed))
-        study.optimize(objective, n_trials=args.trials, callbacks=[persist])
+        study.optimize(objective, n_trials=n_trials, callbacks=[persist], catch=(Exception,))
         persist(study)
-        elapsed = time.perf_counter() - started
 
         completed = [trial for trial in study.trials if trial.value is not None]
-        ranked = sorted(completed, key=lambda trial: -trial.value)
-        if not ranked:
+        if not completed:
             print(f"BLOCKED: no completed trials for {family}")
             return 1
-
+        ranked = sorted(completed, key=lambda trial: -trial.value)
         print(f"== {family} (base {TUNE_BASE_VARIANTS[family]}) ==")
-        print(f"rows={len(frame)} folds={args.folds} trials={len(completed)} elapsed={elapsed:.1f}s")
+        print(f"rows={len(frame)} folds={args.folds} trials={len(completed)} elapsed={time.perf_counter() - started:.1f}s")
         print(f"best_cv_roc_auc={ranked[0].value:.4f} params={ranked[0].params}")
         print(f"json -> {json_path}")
     return 0
 
 
-def load_trials(results: Path) -> list[dict[str, Any]]:
-    path = results / "trials.jsonl"
-    if not path.exists():
-        return []
-    records = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if line.strip():
-            records.append(json.loads(line))
-    return records
+def base_feature_name(name: str) -> str:
+    if name.startswith("missingindicator_"):
+        return name[len("missingindicator_"):]
+    if name.endswith("_freq"):
+        return name[:-5]
+    for column in sorted(LOW_CARD_CAT_COLS, key=len, reverse=True):
+        if name == column or name.startswith(column + "_"):
+            return column
+    for column in sorted(HIGH_CARD_CAT_COLS, key=len, reverse=True):
+        if name == column:
+            return column
+    for column in sorted(ENGINEERED_NUMERIC_COLS, key=len, reverse=True):
+        if name == column:
+            return column
+    return name
 
 
-def best_variant(records: list[dict[str, Any]]) -> str:
-    by_variant: dict[str, list[float]] = {}
-    for record in records:
-        if record.get("status") == "ok" and isinstance(record.get("metrics"), dict):
-            by_variant.setdefault(record["variant"], []).append(float(record["metrics"]["roc_auc"]))
-    if not by_variant:
-        raise SystemExit("BLOCKED: no successful trials in trials.jsonl")
-    return max(by_variant.items(), key=lambda item: statistics.fmean(item[1]))[0]
+def cmd_dimreduce(args) -> int:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    data_path = Path(args.data)
+    frame = load_dev(data_path)
+    X = frame[PREBOOKING_COLUMNS].copy()
+    y = frame[TARGET].to_numpy(dtype=int)
+    groups = coarse_group_key(frame)
+    fine_keys = fine_group_key(frame)
+    splitter = StratifiedGroupKFold(n_splits=args.folds, shuffle=True, random_state=args.seed)
+    fold_indices = list(splitter.split(X, y, groups))
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+
+    curves = []
+    for train_idx, _ in fold_indices:
+        pre = build_preprocessor("linear_neural")
+        Xt = pre.fit_transform(X.iloc[train_idx], y[train_idx])
+        Xt = np.asarray(Xt, dtype=float)
+        pca = PCA(n_components=min(Xt.shape[0], Xt.shape[1]), random_state=args.seed)
+        pca.fit(Xt)
+        curves.append(np.cumsum(pca.explained_variance_ratio_))
+    max_n = min(len(curve) for curve in curves)
+    mean_curve = np.mean([curve[:max_n] for curve in curves], axis=0)
+    grid = sorted({n for n in (5, 10, 20, 30, 50, 75, 100, 150, 200, 300) if n <= max_n} | {max_n})
+    pca_rows = [
+        {"n_components": n, "cumulative_variance": round(float(mean_curve[n - 1]), 6)}
+        for n in grid
+    ]
+    retained = next((row["n_components"] for row in pca_rows if row["cumulative_variance"] >= 0.95), grid[-1])
+    pd.DataFrame(pca_rows).to_csv(out / "pca-variance.csv", index=False)
+
+    fig, ax = plt.subplots(figsize=(7, 4.5))
+    ax.plot([row["n_components"] for row in pca_rows], [row["cumulative_variance"] for row in pca_rows], marker="o", label="mean cumulative explained variance")
+    ax.axhline(0.95, linestyle="--", color="red", label="95% threshold")
+    ax.axvline(retained, linestyle=":", color="green", label=f"retained n={retained}")
+    ax.set_xlabel("n_components")
+    ax.set_ylabel("Cumulative explained variance ratio")
+    ax.set_title("PCA cumulative explained variance (fitted inside training folds)")
+    ax.legend()
+    ax.grid(alpha=0.3)
+    fig.savefig(out / "pca-variance.png", dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+    comparison = []
+    for representation in ("raw", "pca", "lda"):
+        for model_name in args.models or DIMREDUCE_MODELS:
+            rows, blocks, singles, prs, walls = [], [], [], [], []
+            n_features = None
+            for train_idx, val_idx in fold_indices:
+                started = time.perf_counter()
+                pipeline = build_pipeline(model_name, seed=args.seed, representation=representation)
+                pipeline.fit(X.iloc[train_idx], y[train_idx])
+                proba = pipeline.predict_proba(X.iloc[val_idx])[:, 1]
+                views = compute_all_views(y[val_idx], proba, fine_keys[val_idx])
+                rows.append(views["row_weighted"]["roc_auc"])
+                prs.append(views["row_weighted"]["pr_auc"])
+                blocks.append(views["block_uniform"].get("roc_auc", np.nan))
+                singles.append(views["singleton_only"].get("roc_auc", np.nan))
+                walls.append(time.perf_counter() - started)
+                n_features = int(pipeline[:-1].transform(X.iloc[val_idx]).shape[1])
+            comparison.append(
+                {
+                    "representation": representation,
+                    "model": model_name,
+                    "n_features": n_features,
+                    "row_weighted_roc_auc_mean": round(float(np.mean(rows)), 6),
+                    "row_weighted_roc_auc_std": round(float(np.std(rows)), 6),
+                    "row_weighted_pr_auc_mean": round(float(np.mean(prs)), 6),
+                    "block_uniform_roc_auc_mean": round(float(np.nanmean(blocks)), 6),
+                    "singleton_roc_auc_mean": round(float(np.nanmean(singles)), 6),
+                    "wall_s_mean": round(float(np.mean(walls)), 3),
+                }
+            )
+            print(
+                f"{representation:4} {model_name:18} row={np.mean(rows):.4f} "
+                f"block={np.nanmean(blocks):.4f} singleton={np.nanmean(singles):.4f} pr={np.mean(prs):.4f}"
+            )
+    pd.DataFrame(comparison).to_csv(out / "dimreduce_comparison.csv", index=False)
+
+    lda_sums: dict[str, float] = {}
+    for train_idx, _ in fold_indices:
+        pipeline = Pipeline(
+            [("preprocess", build_preprocessor("linear_neural")), ("lda", LinearDiscriminantAnalysis())]
+        )
+        pipeline.fit(X.iloc[train_idx], y[train_idx])
+        names = pipeline.named_steps["preprocess"].get_feature_names_out()
+        coef = np.abs(pipeline.named_steps["lda"].coef_.ravel())
+        for name, weight in zip(names, coef):
+            base = base_feature_name(str(name))
+            lda_sums[base] = lda_sums.get(base, 0.0) + float(weight) / len(fold_indices)
+    lda_rows = sorted(lda_sums.items(), key=lambda item: -item[1])
+    with (out / "lda_coefficients.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["base_feature", "abs_coefficient_sum", "rank"])
+        for rank, (base, weight) in enumerate(lda_rows, start=1):
+            writer.writerow([base, f"{weight:.8f}", rank])
+
+    pca_pipeline = Pipeline(
+        [("preprocess", build_preprocessor("linear_neural")), ("pca", PCA(n_components=0.95, random_state=args.seed))]
+    )
+    pca_pipeline.fit(X, y)
+    joblib.dump(pca_pipeline, out / "pca_pipeline.joblib", compress=3)
+    lda_pipeline = Pipeline(
+        [("preprocess", build_preprocessor("linear_neural")), ("lda", LinearDiscriminantAnalysis())]
+    )
+    lda_pipeline.fit(X, y)
+    joblib.dump(lda_pipeline, out / "lda_pipeline.joblib", compress=3)
+
+    summary = {
+        "status": "complete",
+        "finished_at": datetime.now(timezone.utc).isoformat(),
+        "data": str(data_path),
+        "data_sha256": sha256_file(data_path),
+        "rows": int(len(frame)),
+        "target": TARGET,
+        "folds": args.folds,
+        "seed": args.seed,
+        "cumulative_target": 0.95,
+        "retained_n_components": retained,
+        "pca_rows": pca_rows,
+        "lda_top_features": [(base, round(weight, 6)) for base, weight in lda_rows[:10]],
+        "comparison": comparison,
+    }
+    (out / "dimreduce_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print(f"retained n_components (95% variance): {retained}")
+    print(f"outputs -> {out}")
+    return 0
 
 
-def load_predictions(results: Path, variant: str, seed: int):
-    pattern = f"{variant}__seed{seed}__fold*.npz"
+def cv_regime(frame: pd.DataFrame, name: str, folds: int, seed: int, mode: str, dedup_train: bool = False) -> dict[str, Any]:
+    X = frame[PREBOOKING_COLUMNS]
+    y = frame[TARGET].to_numpy(dtype=int)
+    if mode == "grouped":
+        splitter = StratifiedGroupKFold(n_splits=folds, shuffle=True, random_state=seed)
+        fold_indices = list(splitter.split(X, y, coarse_group_key(frame)))
+    else:
+        splitter = StratifiedKFold(n_splits=folds, shuffle=True, random_state=seed)
+        fold_indices = list(splitter.split(X, y))
+    fine = fine_group_key(frame)
+    row_auc, block_auc, singleton_auc, brier = [], [], [], []
+    for train_idx, val_idx in fold_indices:
+        train_frame = frame.iloc[train_idx]
+        if dedup_train:
+            keys = pd.Series(fine_group_key(train_frame)).astype(str) + "|" + train_frame[TARGET].astype(str)
+            train_frame = train_frame.loc[~keys.duplicated()]
+        pipeline = build_pipeline(name, seed=seed)
+        pipeline.fit(train_frame[PREBOOKING_COLUMNS], train_frame[TARGET])
+        proba = pipeline.predict_proba(X.iloc[val_idx])[:, 1]
+        views = compute_all_views(y[val_idx], proba, fine[val_idx])
+        row_auc.append(views["row_weighted"]["roc_auc"])
+        block_auc.append(views["block_uniform"].get("roc_auc", np.nan))
+        singleton_auc.append(views["singleton_only"].get("roc_auc", np.nan))
+        brier.append(views["row_weighted"]["brier"])
+
+    def summarise(values) -> dict[str, float]:
+        arr = np.asarray(values, dtype=float)
+        return {"mean": round(float(np.nanmean(arr)), 6), "std": round(float(np.nanstd(arr)), 6)}
+
+    return {
+        "variant": name,
+        "rows": int(len(frame)),
+        "folds": folds,
+        "seed": seed,
+        "mode": mode,
+        "dedup_train": dedup_train,
+        "row_weighted_roc_auc": summarise(row_auc),
+        "block_uniform_roc_auc": summarise(block_auc),
+        "singleton_roc_auc": summarise(singleton_auc),
+        "row_weighted_brier": summarise(brier),
+    }
+
+
+def cmd_dedup_ablation(args) -> int:
+    train_path = Path(args.data_dir) / "train.csv"
+    if not train_path.exists():
+        print(f"BLOCKED: required file missing: {train_path}")
+        return 1
+    train = pd.read_csv(train_path)
+    conditions = [
+        ("keep_all_coarse_grouped", cv_regime(train, args.variant, args.folds, args.seed, "grouped", dedup_train=False)),
+        ("dedup_train_coarse_grouped", cv_regime(train, args.variant, args.folds, args.seed, "grouped", dedup_train=True)),
+        ("keep_all_random", cv_regime(train, args.variant, args.folds, args.seed, "random", dedup_train=False)),
+    ]
+    payload = {
+        "variant": args.variant,
+        "folds": args.folds,
+        "seed": args.seed,
+        "data_dir": str(args.data_dir),
+        "train_rows": int(len(train)),
+        "conditions": {name: result for name, result in conditions},
+        "note": "Dev rows only. The locked holdout is never touched.",
+        "finished_at": datetime.now(timezone.utc).isoformat(),
+    }
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "dedup_ablation.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    for name, result in conditions:
+        row = result["row_weighted_roc_auc"]
+        block = result["block_uniform_roc_auc"]
+        singleton = result["singleton_roc_auc"]
+        print(
+            f"{name:28} row={row['mean']:.4f} block={block['mean']:.4f} "
+            f"singleton={singleton['mean']:.4f} brier={result['row_weighted_brier']['mean']:.4f}"
+        )
+    print(f"json -> {out / 'dedup_ablation.json'}")
+    return 0
+
+
+def cmd_temporal_check(args) -> int:
+    frame = load_dev(Path(args.data))
+    arrival = pd.to_datetime(
+        pd.DataFrame(
+            {
+                "year": pd.to_numeric(frame["ArrivalDateYear"], errors="coerce"),
+                "month": frame["ArrivalDateMonth"].astype("string").str.strip().map(MONTHS),
+                "day": pd.to_numeric(frame["ArrivalDateDayOfMonth"], errors="coerce"),
+            }
+        ),
+        errors="coerce",
+    )
+    cutoff = pd.Timestamp(args.cutoff)
+    past = (arrival < cutoff).to_numpy()
+    future = (arrival >= cutoff).to_numpy()
+    if not past.any() or not future.any():
+        print(f"BLOCKED: cutoff {cutoff.date()} leaves an empty side (past={int(past.sum())}, future={int(future.sum())})")
+        return 1
+    pipeline = build_pipeline(args.variant, seed=args.seed)
+    pipeline.fit(frame.loc[past, PREBOOKING_COLUMNS], frame.loc[past, TARGET])
+    proba = pipeline.predict_proba(frame.loc[future, PREBOOKING_COLUMNS])[:, 1]
+    views = compute_all_views(frame.loc[future, TARGET], proba, fine_group_key(frame)[future])
+    payload = {
+        "variant": args.variant,
+        "cutoff": str(cutoff.date()),
+        "train_rows": int(past.sum()),
+        "test_rows": int(future.sum()),
+        "train_positive_rate": round(float(frame.loc[past, TARGET].mean()), 6),
+        "test_positive_rate": round(float(frame.loc[future, TARGET].mean()), 6),
+        "views": views,
+        "finished_at": datetime.now(timezone.utc).isoformat(),
+    }
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "temporal_check.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    row = views["row_weighted"]
+    block = views["block_uniform"]
+    singleton = views["singleton_only"]
+    print(
+        f"temporal: train<{cutoff.date()} rows={int(past.sum())} test rows={int(future.sum())} "
+        f"row_auc={row['roc_auc']:.4f} block_auc={block.get('roc_auc', float('nan')):.4f} "
+        f"singleton_auc={singleton.get('roc_auc', float('nan')):.4f}"
+    )
+    print(f"json -> {out / 'temporal_check.json'}")
+    return 0
+
+
+def load_predictions(results: Path, variant: str, seed: int, representation: str = "raw") -> dict[str, Any]:
+    pattern = f"{variant}__seed{seed}__fold*.npz" if representation == "raw" else f"{variant}__{representation}__seed{seed}__fold*.npz"
     files = sorted((results / "predictions").glob(pattern))
     if not files:
         raise SystemExit(f"BLOCKED: no prediction files matching {pattern} in {results / 'predictions'}")
-    y_parts = []
-    p_parts = []
+    y_parts, p_parts, fine_parts, coarse_parts = [], [], [], []
     for path in files:
         with np.load(path) as data:
             y_parts.append(data["y_true"])
             p_parts.append(data["proba"])
-    return np.concatenate(y_parts), np.concatenate(p_parts), len(files)
+            if "fine_keys" in data:
+                fine_parts.append(data["fine_keys"])
+            if "coarse_keys" in data:
+                coarse_parts.append(data["coarse_keys"])
+    return {
+        "y_true": np.concatenate(y_parts),
+        "proba": np.concatenate(p_parts),
+        "folds": len(files),
+        "fine_keys": np.concatenate(fine_parts) if fine_parts else None,
+        "coarse_keys": np.concatenate(coarse_parts) if coarse_parts else None,
+    }
 
 
-def sweep(y_true: np.ndarray, proba: np.ndarray, thresholds: list[float], bookings: int) -> list[dict[str, Any]]:
-    scale = bookings / len(y_true)
-    positives = int(y_true.sum())
+def cmd_sweep(args) -> int:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    results = Path(args.results)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+
+    calibration = {}
+    for variant in args.variant or [v for v in ("logreg_tuned", "rf_tuned", "lgbm_tuned", "mlp_tuned")]:
+        try:
+            prediction = load_predictions(results, variant, args.seed)
+        except SystemExit as exc:
+            print(str(exc))
+            continue
+        y_true, proba = prediction["y_true"], prediction["proba"]
+        entry = {
+            "folds": prediction["folds"],
+            "rows": int(len(y_true)),
+            "brier": float(brier_score_loss(y_true, proba)),
+            "log_loss": float(log_loss(y_true, np.clip(proba, 1e-12, 1 - 1e-12), labels=[0, 1])),
+            "ece_10": expected_calibration_error(y_true, proba, bins=10),
+        }
+        if prediction["fine_keys"] is not None and prediction["coarse_keys"] is not None:
+            entry["block_bootstrap_ci"] = block_bootstrap_ci(
+                y_true, proba, prediction["fine_keys"], prediction["coarse_keys"]
+            )
+        calibration[variant] = entry
+    (out / "calibration.json").write_text(json.dumps(calibration, indent=2), encoding="utf-8")
+
+    fig, ax = plt.subplots(figsize=(6, 5))
+    ax.plot([0, 1], [0, 1], linestyle="--", color="gray", label="perfect")
+    for variant in calibration:
+        prediction = load_predictions(results, variant, args.seed)
+        y_true, proba = prediction["y_true"], prediction["proba"]
+        edges = np.linspace(0.0, 1.0, 11)
+        index = np.clip(np.digitize(proba, edges[1:-1]), 0, 9)
+        xs, ys = [], []
+        for bucket in range(10):
+            mask = index == bucket
+            if mask.any():
+                xs.append(float(proba[mask].mean()))
+                ys.append(float(y_true[mask].mean()))
+        ax.plot(xs, ys, marker="o", label=variant)
+    ax.set_xlabel("Mean predicted probability")
+    ax.set_ylabel("Observed cancellation rate")
+    ax.set_title("Calibration (dev out-of-fold)")
+    ax.legend(fontsize=7)
+    fig.savefig(out / "calibration_curve.png", dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+    champion = args.champion or (args.variant[0] if args.variant else "lgbm_tuned")
+    prediction = load_predictions(results, champion, args.seed)
+    y_true, proba, folds = prediction["y_true"], prediction["proba"], prediction["folds"]
+    thresholds = [round(t, 2) for t in np.arange(0.10, 0.9001, 0.05)]
+    scale = args.bookings / len(y_true)
     rows = []
     for threshold in thresholds:
         pred = (proba >= threshold).astype(int)
@@ -583,97 +951,55 @@ def sweep(y_true: np.ndarray, proba: np.ndarray, thresholds: list[float], bookin
         precision = tp / (tp + fp) if tp + fp else 0.0
         recall = tp / (tp + fn) if tp + fn else 0.0
         f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
-        rows.append(
-            {
-                "threshold": threshold,
-                "predicted_positive_rate": float(pred.mean()),
-                "precision": precision,
-                "recall": recall,
-                "f1": f1,
-                "tp": tp,
-                "fp": fp,
-                "fn": fn,
-                "tn": tn,
-                "caught_per_10k": round(tp * scale, 1),
-                "missed_per_10k": round(fn * scale, 1),
-                "false_alarms_per_10k": round(fp * scale, 1),
-                "flagged_per_10k": round((tp + fp) * scale, 1),
-                "actual_cancellations_per_10k": round(positives * scale, 1),
-            }
-        )
-    return rows
+        row = {
+            "threshold": threshold,
+            "precision": round(precision, 6),
+            "recall": round(recall, 6),
+            "f1": round(f1, 6),
+            "tp": tp, "fp": fp, "fn": fn, "tn": tn,
+            "caught_per_10k": round(tp * scale, 1),
+            "missed_per_10k": round(fn * scale, 1),
+            "false_alarms_per_10k": round(fp * scale, 1),
+            "flagged_per_10k": round((tp + fp) * scale, 1),
+        }
+        for label, fn_weight, fp_weight in (("cost_1_2", 1.0, 2.0), ("cost_1_3", 1.0, 3.0)):
+            row[label] = round((fn_weight * fn + fp_weight * fp) * scale, 1)
+        rows.append(row)
+    best_f1 = max(rows, key=lambda row: row["f1"])
+    payload = {
+        "results_dir": str(results),
+        "variant": champion,
+        "seed": args.seed,
+        "folds": folds,
+        "rows": int(len(y_true)),
+        "bookings": args.bookings,
+        "best_f1_threshold": best_f1["threshold"],
+        "table": rows,
+    }
+    (out / "threshold_sweep.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
-
-def render_markdown(variant: str, seed: int, folds: int, rows: list[dict[str, Any]], bookings: int, y_true: np.ndarray) -> str:
     lines = [
-        "# Decision threshold sweep (development data only)",
+        "# Threshold sweep (development OOF)",
         "",
-        f"Variant `{variant}`, seed {seed}, {folds} out-of-fold prediction sets covering all {len(y_true)} development rows.",
-        f"Business view scales the development confusion matrix to {bookings:,} bookings "
-        f"(base cancellation rate {y_true.mean():.4f}, i.e. {rows[0]['actual_cancellations_per_10k']:.0f} cancellations per {bookings:,}).",
+        f"Variant `{champion}`, seed {args.seed}, {folds} folds, {len(y_true)} rows, scaled to {args.bookings:,} bookings.",
+        f"Best F1 threshold: **{best_f1['threshold']:.2f}** (F1={best_f1['f1']:.4f}).",
         "",
-        "| threshold | precision | recall | F1 | flagged / 10k | caught / 10k | missed / 10k | false alarms / 10k |",
-        "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| thr | precision | recall | F1 | flagged/10k | caught/10k | missed/10k | false alarms/10k | cost FN:FP=1:2 | cost FN:FP=1:3 |",
+        "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for row in rows:
         lines.append(
-            f"| {row['threshold']:.1f} | {row['precision']:.4f} | {row['recall']:.4f} | {row['f1']:.4f} | "
+            f"| {row['threshold']:.2f} | {row['precision']:.4f} | {row['recall']:.4f} | {row['f1']:.4f} | "
             f"{row['flagged_per_10k']:.0f} | {row['caught_per_10k']:.0f} | {row['missed_per_10k']:.0f} | "
-            f"{row['false_alarms_per_10k']:.0f} |"
+            f"{row['false_alarms_per_10k']:.0f} | {row['cost_1_2']:.0f} | {row['cost_1_3']:.0f} |"
         )
-    lines.append("")
-    return "\n".join(lines)
-
-
-def cmd_sweep(args) -> int:
-    results = Path(args.results)
-    records = load_trials(results)
-    thresholds = [float(value) for value in args.thresholds.split(",") if value.strip()]
-    variants = args.variant or [best_variant(records)]
-
-    out = Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
-    payload: dict[str, Any] = {
-        "results_dir": str(results),
-        "seed": args.seed,
-        "thresholds": thresholds,
-        "bookings": args.bookings,
-        "variants": {},
-    }
-    sections = []
-    for variant in variants:
-        y_true, proba, folds = load_predictions(results, variant, args.seed)
-        rows = sweep(y_true, proba, thresholds, args.bookings)
-        payload["variants"][variant] = {"folds": folds, "rows": int(len(y_true)), "table": rows}
-        sections.append(render_markdown(variant, args.seed, folds, rows, args.bookings, y_true))
-        print(f"== {variant} (folds={folds}, rows={len(y_true)}) ==")
-        print(f"{'thr':>4} {'prec':>7} {'recall':>7} {'f1':>7} {'caught':>8} {'missed':>8} {'false':>8}")
-        for row in rows:
-            print(
-                f"{row['threshold']:>4.1f} {row['precision']:>7.4f} {row['recall']:>7.4f} {row['f1']:>7.4f} "
-                f"{row['caught_per_10k']:>8.0f} {row['missed_per_10k']:>8.0f} {row['false_alarms_per_10k']:>8.0f}"
-            )
-
-    markdown_path = out / "threshold_sweep.md"
-    json_path = out / "threshold_sweep.json"
-    markdown_path.write_text("\n".join(sections), encoding="utf-8")
-    json_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    print(f"markdown -> {markdown_path}")
-    print(f"json     -> {json_path}")
+    (out / "threshold_sweep.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"calibration -> {out / 'calibration.json'}")
+    print(f"sweep        -> {out / 'threshold_sweep.md'}")
     return 0
 
 
-def load_leader(path: Path) -> dict[str, Any]:
-    if not path.exists():
-        raise FileNotFoundError(f"leaderboard not found: {path}; run report.py first")
-    with path.open(newline="", encoding="utf-8") as handle:
-        for row in csv.DictReader(handle):
-            if row.get("status") == "OK":
-                return row
-    raise RuntimeError("no OK-ranked variant in leaderboard; only a complete variant may be audited")
-
-
-def save_curves(y_true: np.ndarray, proba: np.ndarray, out: Path) -> list[str]:
+def save_curves(y_true: np.ndarray, proba: np.ndarray, out: Path, threshold: float) -> list[str]:
     import matplotlib
 
     matplotlib.use("Agg")
@@ -689,10 +1015,10 @@ def save_curves(y_true: np.ndarray, proba: np.ndarray, out: Path) -> list[str]:
     ax.set_ylabel("True positive rate")
     ax.set_title("Holdout ROC")
     ax.legend()
-    roc_path = out / "holdout_roc.png"
-    fig.savefig(roc_path, dpi=150, bbox_inches="tight")
+    path = out / "holdout_roc.png"
+    fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
-    artifacts.append(str(roc_path))
+    artifacts.append(str(path))
 
     precision, recall, _ = precision_recall_curve(y_true, proba)
     fig, ax = plt.subplots(figsize=(5, 5))
@@ -702,10 +1028,21 @@ def save_curves(y_true: np.ndarray, proba: np.ndarray, out: Path) -> list[str]:
     ax.set_ylabel("Precision")
     ax.set_title("Holdout PR")
     ax.legend()
-    pr_path = out / "holdout_pr.png"
-    fig.savefig(pr_path, dpi=150, bbox_inches="tight")
+    path = out / "holdout_pr.png"
+    fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
-    artifacts.append(str(pr_path))
+    artifacts.append(str(path))
+
+    from sklearn.metrics import confusion_matrix, ConfusionMatrixDisplay
+
+    matrix = confusion_matrix(y_true, (proba >= threshold).astype(int), labels=[0, 1])
+    fig, ax = plt.subplots(figsize=(4, 4))
+    ConfusionMatrixDisplay(matrix, display_labels=["not canceled", "canceled"]).plot(ax=ax, colorbar=False)
+    ax.set_title(f"Holdout confusion @ {threshold:.2f}")
+    path = out / "holdout_confusion.png"
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    artifacts.append(str(path))
     return artifacts
 
 
@@ -713,75 +1050,82 @@ def cmd_audit(args) -> int:
     if not args.confirm_final:
         print("REFUSED: final holdout audit requires --confirm-final. Selection must be finished first.")
         return 2
-
     out = Path(args.results)
     audit_dir = out / "final_audit"
-    audit_dir.mkdir(parents=True, exist_ok=True)
+    audit_path = audit_dir / "final_audit.json"
+    if audit_path.exists() and not args.force_overwrite:
+        print(f"REFUSED: {audit_path} already exists; the holdout has already been read. Pass --force-overwrite to re-read.")
+        return 2
+
     dev_path = Path(args.data)
     holdout_path = Path(args.holdout)
     lock_path = Path(args.lock)
-    for path in (dev_path, holdout_path, lock_path, out / "leaderboard.csv"):
+    for path in (dev_path, holdout_path, lock_path):
         if not path.exists():
             print(f"BLOCKED: required file missing: {path}")
             return 1
 
-    for path in (dev_path, holdout_path):
-        frame_columns = pd.read_csv(path, nrows=0).columns
-        leaked = sorted(set(FEATURES) & BANNED_COLUMNS)
-        if leaked:
-            print(f"BLOCKED: leakage firewall violation in selected features for {path}: {leaked}")
-            return 1
-        missing = [column for column in FEATURES + [args.target] if column not in frame_columns]
-        if missing:
-            print(f"BLOCKED: columns missing from {path}: {missing}")
-            return 1
-
     lock = json.loads(lock_path.read_text(encoding="utf-8"))
     current_hash = sha256_file(holdout_path)
-    expected_hash = str(lock.get("holdout_sha256", ""))
-    if lock.get("status") != "LOCKED" or current_hash != expected_hash:
-        print(f"BLOCKED: holdout lock mismatch (expected {expected_hash[:12]}, found {current_hash[:12]})")
+    if lock.get("status") != "LOCKED" or current_hash != str(lock.get("holdout_sha256", "")):
+        print(f"BLOCKED: holdout lock mismatch (expected {str(lock.get('holdout_sha256', ''))[:12]}, found {current_hash[:12]})")
         return 1
 
-    leader = load_leader(out / "leaderboard.csv")
-    variant = str(leader["variant"])
     dev = pd.read_csv(dev_path)
     holdout = pd.read_csv(holdout_path)
-    y_dev = dev[args.target].to_numpy(dtype=int)
-    y_hold = holdout[args.target].to_numpy(dtype=int)
-    X_dev = dev[FEATURES].copy()
-    X_hold = holdout[FEATURES].copy()
+    assert_no_leakage([column for column in dev.columns if column != TARGET])
+    assert_no_leakage([column for column in holdout.columns if column != TARGET])
+
+    variant = args.variant
+    if variant is None:
+        leaderboard = out / "leaderboard.csv"
+        if not leaderboard.exists():
+            print("BLOCKED: no --variant given and no leaderboard.csv to pick a champion from")
+            return 1
+        with leaderboard.open(newline="", encoding="utf-8") as handle:
+            for row in csv.DictReader(handle):
+                if row.get("status") == "OK":
+                    variant = row["variant"]
+                    break
+        if variant is None:
+            print("BLOCKED: no OK-ranked variant in leaderboard.csv")
+            return 1
+
+    y_dev = dev[TARGET].to_numpy(dtype=int)
+    y_hold = holdout[TARGET].to_numpy(dtype=int)
+    pipeline = build_pipeline(variant, seed=args.seed)
+    pipeline.fit(dev[PREBOOKING_COLUMNS], y_dev)
+    proba = pipeline.predict_proba(holdout[PREBOOKING_COLUMNS])[:, 1]
+
+    fine_hold = fine_group_key(holdout)
+    coarse_hold = coarse_group_key(holdout)
+    audit_dir.mkdir(parents=True, exist_ok=True)
+    threshold = float(args.threshold)
+    views_at_05 = compute_all_views(y_hold, proba, fine_hold, threshold=0.5)
+    views_at_tuned = compute_all_views(y_hold, proba, fine_hold, threshold=threshold)
+    bootstrap = block_bootstrap_ci(y_hold, proba, fine_hold, coarse_hold)
+    metrics_at_05 = views_at_05["row_weighted"]
+    metrics_at_tuned = views_at_tuned["row_weighted"]
+    artifacts = save_curves(y_hold, proba, audit_dir, threshold)
 
     from sklearn.inspection import permutation_importance
-    from sklearn.metrics import classification_report, confusion_matrix
-
-    pipeline = build_pipeline(variant, seed=args.seed)
-    pipeline.fit(X_dev, y_dev)
-    proba = pipeline.predict_proba(X_hold)[:, 1]
-    metrics = compute_metrics(y_hold, proba)
-    matrix = confusion_matrix(y_hold, (proba >= 0.5).astype(int), labels=[0, 1])
-    report = classification_report(y_hold, (proba >= 0.5).astype(int), output_dict=True, zero_division=0)
-    artifacts = save_curves(y_hold, proba, audit_dir)
 
     importance = permutation_importance(
-        pipeline,
-        X_hold,
-        y_hold,
-        scoring="roc_auc",
-        n_repeats=max(1, args.n_repeats),
-        random_state=args.seed,
-        n_jobs=1,
+        pipeline, holdout[PREBOOKING_COLUMNS], y_hold, scoring="roc_auc",
+        n_repeats=max(1, args.n_repeats), random_state=args.seed, n_jobs=1,
     )
-    importance_rows = []
-    for index, feature in enumerate(FEATURES):
-        importance_rows.append(
+    importance_rows = sorted(
+        [
             {
                 "feature": feature,
                 "importance_mean": float(importance.importances_mean[index]),
                 "importance_std": float(importance.importances_std[index]),
             }
-        )
-    importance_rows.sort(key=lambda row: row["importance_mean"], reverse=True)
+            for index, feature in enumerate(PREBOOKING_COLUMNS)
+        ],
+        key=lambda row: row["importance_mean"],
+        reverse=True,
+    )
     importance_path = audit_dir / "permutation_importance.csv"
     with importance_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=("feature", "importance_mean", "importance_std"))
@@ -789,27 +1133,35 @@ def cmd_audit(args) -> int:
         writer.writerows(importance_rows)
     artifacts.append(str(importance_path))
 
+    from sklearn.metrics import confusion_matrix
+
+    matrix = confusion_matrix(y_hold, (proba >= threshold).astype(int), labels=[0, 1])
+    matrix_05 = confusion_matrix(y_hold, (proba >= 0.5).astype(int), labels=[0, 1])
     audit = {
         "status": "final_audit_complete",
         "finished_at": datetime.now(timezone.utc).isoformat(),
         "confirm_final": True,
         "variant": variant,
-        "leaderboard_roc_auc_mean": leader.get("roc_auc_mean"),
         "seed": args.seed,
-        "threshold": 0.5,
+        "threshold": threshold,
         "dev_rows": int(len(dev)),
         "holdout_rows": int(len(holdout)),
         "dev_sha256": sha256_file(dev_path),
         "holdout_sha256": current_hash,
         "lock_verified": True,
-        "metrics": metrics,
+        "metrics_at_0_5": metrics_at_05,
+        "metrics_at_tuned_threshold": metrics_at_tuned,
+        "views_at_0_5": views_at_05,
+        "views_at_tuned_threshold": views_at_tuned,
+        "block_bootstrap_ci": bootstrap,
         "confusion_matrix": {
-            "tn": int(matrix[0][0]),
-            "fp": int(matrix[0][1]),
-            "fn": int(matrix[1][0]),
-            "tp": int(matrix[1][1]),
+            "tn": int(matrix[0][0]), "fp": int(matrix[0][1]),
+            "fn": int(matrix[1][0]), "tp": int(matrix[1][1]),
         },
-        "classification_report": report,
+        "confusion_matrix_at_0_5": {
+            "tn": int(matrix_05[0][0]), "fp": int(matrix_05[0][1]),
+            "fn": int(matrix_05[1][0]), "tp": int(matrix_05[1][1]),
+        },
         "top_permutation_importance": importance_rows[:10],
         "artifacts": artifacts,
         "versions": {
@@ -819,32 +1171,28 @@ def cmd_audit(args) -> int:
             "pandas": pd.__version__,
         },
     }
-    audit_path = audit_dir / "final_audit.json"
     audit_path.write_text(json.dumps(audit, indent=2), encoding="utf-8")
-    print(json.dumps({key: audit[key] for key in ("status", "variant", "metrics", "confusion_matrix", "lock_verified")}, indent=2))
+    print(json.dumps({key: audit[key] for key in ("status", "variant", "metrics_at_0_5", "metrics_at_tuned_threshold", "confusion_matrix", "lock_verified")}, indent=2))
     print(f"audit -> {audit_path}")
     return 0
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog="run.py", description="Matrix, tuning, sweep and final holdout audit.")
+    parser = argparse.ArgumentParser(prog="run.py", description="Matrix, tuning, dimreduce, ablation, sweep and final holdout audit.")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    families = sorted({v.family for v in select_variants()})
-
-    p = sub.add_parser("matrix", help="Run the model x preprocessing x fold matrix on development data.")
+    p = sub.add_parser("matrix", help="Run the model x representation x seed x fold matrix on development data.")
     p.add_argument("--data", default=str(DEFAULT_DATA))
     p.add_argument("--out", default=str(DEFAULT_OUT))
-    p.add_argument("--target", default=TARGET)
     p.add_argument("--folds", type=int, default=None)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--seeds", default=None)
     p.add_argument("--sample", type=int, default=None)
     p.add_argument("--smoke", action="store_true")
-    p.add_argument("--family", action="append", choices=families + ["all"], default=[])
+    p.add_argument("--family", action="append", choices=list(FAMILIES) + ["all"], default=[])
     p.add_argument("--variant", action="append", default=[])
-    p.add_argument("--representation", action="append", choices=list(REPRESENTATIONS), default=[], help="Projection after preprocessing; repeatable. Default: raw.")
-    p.add_argument("--grouped", action="store_true", help="Group folds by booking identity (use on the no-dedup dataset).")
+    p.add_argument("--representation", action="append", choices=list(REPRESENTATIONS), default=[])
+    p.add_argument("--no-grouped", action="store_true", help="Use plain StratifiedKFold instead of coarse-grouped folds.")
     p.add_argument("--max-trials", type=int, default=None)
     p.add_argument("--save-models", action="store_true")
     p.add_argument("--no-predictions", action="store_true")
@@ -853,36 +1201,59 @@ def main(argv=None) -> int:
     p = sub.add_parser("tune", help="Optuna (TPE) hyperparameter search per model family.")
     p.add_argument("--data", default=str(DEFAULT_DATA))
     p.add_argument("--out", default=str(DEFAULT_TUNE_OUT))
-    p.add_argument("--target", default=TARGET)
     p.add_argument("--family", action="append", choices=list(TUNE_BASE_VARIANTS), default=[])
     p.add_argument("--folds", type=int, default=5)
     p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--trials", type=int, default=60)
+    p.add_argument("--trials", type=int, default=None, help="Override the per-family trial budget.")
     p.set_defaults(func=cmd_tune)
 
-    p = sub.add_parser("sweep", help="Decision-threshold sweep over out-of-fold predictions.")
-    p.add_argument("--results", default=str(DEFAULT_SWEEP_OUT))
-    p.add_argument("--variant", action="append", default=[])
+    p = sub.add_parser("dimreduce", help="Leakage-free PCA/LDA study on development data.")
+    p.add_argument("--data", default=str(DEFAULT_DATA))
+    p.add_argument("--out", default=str(DEFAULT_DIMREDUCE_OUT))
+    p.add_argument("--folds", type=int, default=5)
     p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--thresholds", default="0.3,0.4,0.5,0.6,0.7")
+    p.add_argument("--models", action="append", default=[])
+    p.set_defaults(func=cmd_dimreduce)
+
+    p = sub.add_parser("dedup-ablation", help="Dev-only duplicate-handling ablation.")
+    p.add_argument("--data-dir", default=str(ROOT / "data" / "processed"))
+    p.add_argument("--out", default=str(RESULTS / "dedup_ablation"))
+    p.add_argument("--variant", default="lgbm_baseline")
+    p.add_argument("--folds", type=int, default=5)
+    p.add_argument("--seed", type=int, default=42)
+    p.set_defaults(func=cmd_dedup_ablation)
+
+    p = sub.add_parser("temporal-check", help="Forward-in-time sanity check on development data.")
+    p.add_argument("--data", default=str(DEFAULT_DATA))
+    p.add_argument("--out", default=str(RESULTS / "temporal_check"))
+    p.add_argument("--variant", default="lgbm_tuned")
+    p.add_argument("--cutoff", default="2017-01-01")
+    p.add_argument("--seed", type=int, default=42)
+    p.set_defaults(func=cmd_temporal_check)
+
+    p = sub.add_parser("sweep", help="Calibration and threshold sweep over out-of-fold predictions.")
+    p.add_argument("--results", default=str(DEFAULT_OUT))
+    p.add_argument("--out", default=str(DEFAULT_SWEEP_OUT))
+    p.add_argument("--variant", action="append", default=[])
+    p.add_argument("--champion", default=None)
+    p.add_argument("--seed", type=int, default=42)
     p.add_argument("--bookings", type=int, default=10000)
-    p.add_argument("--out", default=None)
     p.set_defaults(func=cmd_sweep)
 
     p = sub.add_parser("audit", help="Single final holdout audit. Requires --confirm-final.")
     p.add_argument("--confirm-final", action="store_true")
+    p.add_argument("--force-overwrite", action="store_true")
     p.add_argument("--results", default=str(DEFAULT_OUT))
     p.add_argument("--data", default=str(DEFAULT_DATA))
     p.add_argument("--holdout", default=str(DEFAULT_HOLDOUT))
     p.add_argument("--lock", default=str(DEFAULT_LOCK))
-    p.add_argument("--target", default=TARGET)
+    p.add_argument("--variant", default=None)
+    p.add_argument("--threshold", type=float, default=0.5)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--n-repeats", type=int, default=5)
     p.set_defaults(func=cmd_audit)
 
     args = parser.parse_args(argv)
-    if getattr(args, "out", None) is None and args.command == "sweep":
-        args.out = str(DEFAULT_SWEEP_OUT)
     return args.func(args)
 
 

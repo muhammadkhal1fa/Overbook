@@ -1,0 +1,88 @@
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from classification import data
+from classification.features import (
+    BookingFeatureEngineer,
+    RareCategoryGrouper,
+    build_preprocessor,
+)
+from classification.models import VARIANTS, build_pipeline
+from classification.schema import PREBOOKING_COLUMNS, TARGET
+
+
+def raw_prebooking(raw_h2) -> tuple[pd.DataFrame, np.ndarray]:
+    frame = data.normalise(data.load_raw(raw_h2))
+    return frame[PREBOOKING_COLUMNS], frame[TARGET].to_numpy(dtype=int)
+
+
+def engineered_frame(raw_h2) -> tuple[pd.DataFrame, np.ndarray]:
+    X, y = raw_prebooking(raw_h2)
+    engineer = BookingFeatureEngineer()
+    return engineer.fit_transform(X, y), y
+
+
+def test_engineer_no_nullable_dtypes_and_clean_agent(raw_h2):
+    X, _ = engineered_frame(raw_h2)
+    for column in X.columns:
+        assert str(X[column].dtype) not in ("Int64", "string", "boolean")
+    numeric = X.select_dtypes(include=[np.number])
+    assert all(str(dtype) == "float64" for dtype in numeric.dtypes)
+    agents = set(X["Agent"].astype(str))
+    assert "9.0" not in agents
+    assert "9" in agents
+    assert "Missing" in agents
+    assert set(X["IsCompany"].unique()) <= {0.0, 1.0}
+
+
+def test_engineer_accepts_boolean_iscompany(raw_h2):
+    X, y = raw_prebooking(raw_h2)
+    X = X.copy()
+    X["IsCompany"] = X["IsCompany"].map({1: True, 0: False})
+    engine = BookingFeatureEngineer()
+    out = engine.fit_transform(X, y)
+    assert set(out["IsCompany"].unique()) <= {0.0, 1.0}
+
+
+def test_missing_vs_other_separation():
+    train = pd.DataFrame({"X": ["Missing"] * 5 + ["Common"] * 20 + ["Rare"] * 2})
+    grouper = RareCategoryGrouper(min_frequency=10).fit(train)
+    out = grouper.transform(pd.DataFrame({"X": ["Missing", "Common", "Rare", "Unseen"]}))
+    assert list(out["X"].astype(str)) == ["Missing", "Common", "__OTHER__", "__OTHER__"]
+
+
+def test_preprocessors_handle_unseen_and_unique_names(raw_h2):
+    X, y = raw_prebooking(raw_h2)
+    unseen = X.copy()
+    unseen["Meal"] = "ZZZ_UNSEEN"
+    unseen["Country"] = "ZZZ_UNSEEN"
+    unseen["Agent"] = "ZZZ_UNSEEN"
+    unseen["IsCompany"] = True
+    for name in ("native_cat", "tree_target_enc", "linear_neural"):
+        pre = build_preprocessor(name)
+        Xt = pre.fit_transform(X, y)
+        Xv = pre.transform(unseen)
+        assert Xt.shape[0] == len(X)
+        assert Xv.shape[0] == len(unseen)
+        names = list(pre.get_feature_names_out())
+        assert len(names) == len(set(names)), f"duplicate feature names in {name}"
+
+
+def test_native_cat_outputs_pandas_categories(raw_h2):
+    X, y = raw_prebooking(raw_h2)
+    pre = build_preprocessor("native_cat")
+    Xt = pre.fit_transform(X, y)
+    assert isinstance(Xt, pd.DataFrame)
+    assert any(str(dtype) == "category" for dtype in Xt.dtypes)
+
+
+def test_four_family_smoke(raw_h2):
+    X, y = raw_prebooking(raw_h2)
+    for variant in VARIANTS:
+        pipeline = build_pipeline(variant.name, seed=42)
+        pipeline.fit(X, y)
+        proba = pipeline.predict_proba(X)[:, 1]
+        assert len(proba) == len(y)
+        assert np.all((proba >= 0) & (proba <= 1))
