@@ -49,39 +49,27 @@ def lgbm_gpu_supported() -> bool:
 def lgbm_device() -> str:
     return "gpu" if lgbm_gpu_supported() else "cpu"
 
-TUNED_PARAMS = {
-    "logreg": {
-        "C": 1.0,
-        "penalty": "l2",
-        "solver": "lbfgs",
-    },
-    "rf": {
-        "n_estimators": 250,
-        "max_depth": None,
-        "min_samples_leaf": 5,
-        "max_features": "sqrt",
-        "criterion": "gini",
-    },
-    "lgbm": {
-        "n_estimators": 434,
-        "learning_rate": 0.034646653174710614,
-        "num_leaves": 59,
-        "min_child_samples": 32,
-        "subsample": 0.8059264473611898,
-        "subsample_freq": 1,
-        "colsample_bytree": 0.569746930326021,
-        "reg_alpha": 0.01474275315991467,
-        "reg_lambda": 0.029204338471814112,
-        "min_data_per_group": 100,
-        "cat_smooth": 10.0,
-    },
-    "mlp": {
-        "hidden_layer_sizes": [128, 64],
-        "alpha": 0.001,
-        "learning_rate_init": 0.001,
-        "batch_size": 256,
-    },
-}
+TUNED_PARAMS = {'logreg': {'C': 0.1616630746632614, 'penalty': 'l1', 'solver': 'liblinear'},
+ 'rf': {'n_estimators': 380,
+        'max_depth': 24,
+        'min_samples_leaf': 5,
+        'max_features': 'sqrt',
+        'criterion': 'entropy'},
+ 'lgbm': {'n_estimators': 1058,
+          'learning_rate': 0.018711617627308705,
+          'num_leaves': 102,
+          'min_child_samples': 30,
+          'subsample': 0.6460699285813561,
+          'subsample_freq': 1,
+          'colsample_bytree': 0.559974471428071,
+          'reg_alpha': 0.0027443969840681764,
+          'reg_lambda': 0.024148441619338542,
+          'min_data_per_group': 135,
+          'cat_smooth': 59.852299575263594},
+ 'mlp': {'hidden_layer_sizes': [128],
+         'alpha': 1.578532147864711e-05,
+         'learning_rate_init': 0.000516030769416255,
+         'batch_size': 128}}
 
 
 @dataclass(frozen=True)
