@@ -2,3 +2,4 @@ __pycache__/
 *.pyc
 .claude/
 *.stackdump
+data/H1.csv

@@ -8,9 +8,9 @@ export function modelCard(task, m) {
     <div style="display:flex;align-items:center;gap:8px"><span class="model-name">${esc(m.name)}</span><span class="pill accent">${esc(m.variant)}</span></div>
     <div class="model-sum">${esc(m.summary || "")}</div>
     ${dataset.id() ? `<div class="model-stats">
-      <div><span>Test MAE</span><b>${eur(t.MAE)}</b></div>
-      <div><span>Test RMSE</span><b>${eur(t.RMSE)}</b></div>
-      <div><span>Test R²</span><b>${dec(t.R2)}</b></div>
+      <div><span>H2 test MAE</span><b>${eur(t.MAE)}</b></div>
+      <div><span>H2 test RMSE</span><b>${eur(t.RMSE)}</b></div>
+      <div><span>H2 test R²</span><b>${dec(t.R2)}</b></div>
     </div>` : ""}
     <div class="model-foot"><span class="muted">${dataset.id() ? `Validation MAE ${eur(m.validation && m.validation.MAE)}` : "Scores appear after you upload a file"}</span>
       <span class="model-open">Open ${svg(ICONS.arrow, 14)}</span></div>
@@ -31,7 +31,7 @@ export async function pageTask(task) {
       : empty(task, "No saved models yet", `${esc(d.message || "")}`);
   } else {
     body = `<div class="grid models">${d.models.map((m) => modelCard(task, m)).join("")}</div>
-      ${dataset.id() ? `<p class="muted" style="margin-top:14px">Test scores are on the held-out test set (arrivals May–Aug 2017), which was never used for tuning. Lower MAE and RMSE are better; higher R² is better.</p>` : ""}`;
+      ${dataset.id() ? `<p class="muted" style="margin-top:14px">Scores from the report, on the City Hotel (H2) test set (arrivals May–Aug 2017). Your file's scores are on each model's page. Lower MAE and RMSE are better; higher R² is better.</p>` : ""}`;
   }
   view.innerHTML = `<div class="page">${head(meta[0], meta[1], meta[2])}${body}</div>`;
 }

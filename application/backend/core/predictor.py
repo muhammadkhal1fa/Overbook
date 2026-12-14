@@ -136,6 +136,28 @@ def prepare(task, data):
     return X
 
 
+def fingerprints(task, df, X=None):
+    """One number per booking, made from its model inputs, arrival day and price: two bookings with the same number
+    are the same booking as far as the model can tell. Used to find which uploaded bookings the model learned from."""
+    X = prepare(task, df) if X is None else X
+    key = X.reset_index(drop=True).copy()
+    for c in ("ArrivalDateDayOfMonth", "ADR"):
+        key[c] = pd.to_numeric(df[c], errors="coerce").round(2).to_numpy() if c in df.columns else np.nan
+    return pd.util.hash_pandas_object(key, index=False).to_numpy()
+
+
+@lru_cache(maxsize=None)
+def _training_rows(task):
+    path = ARTIFACTS / task / "training_rows.npy"
+    return np.load(path) if path.exists() else None
+
+
+def seen_in_training(task, df, X=None):
+    """True for each uploaded booking that is one of the model's training bookings (None if not recorded)."""
+    known = _training_rows(task)
+    return None if known is None else np.isin(fingerprints(task, df, X), known)
+
+
 def unknown_values(task, X):
     """Category values never seen in training (the model treats them as 'none of the known values')."""
     cols = schema(task)["columns"]

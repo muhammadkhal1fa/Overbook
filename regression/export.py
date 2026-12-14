@@ -200,15 +200,29 @@ def export_baselines():
                                                          "rules": rows}, indent=2), encoding="utf-8")
 
 
+def export_training_rows():
+    """Fingerprints of the training bookings (see predictor.fingerprints), so the app can tell which uploaded bookings
+    the models were trained on and which are a fair test. Only the numbers are stored, no booking data."""
+    from backend.core import predictor
+    (pp,) = import_from(RF_FOLDER, ["preprocessing"])
+    fit = split(pp)[0]
+    fp = np.unique(predictor.fingerprints("regression", fit))
+    np.save(REG_DIR / "training_rows.npy", fp)
+    print(f"  {len(fp):,} training-booking fingerprints saved ({len(fit):,} training bookings)")
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     REG_DIR.mkdir(parents=True, exist_ok=True)
     if "--baselines-only" in sys.argv:
         return export_baselines()
+    if "--training-rows-only" in sys.argv:
+        return export_training_rows()
     pp, fit, X_fit, rf = export_random_forest(test_rows=15081)
     lr = export_linear_regression(test_rows=15081)
     export_baselines()
     (REG_DIR / "input_schema.json").write_text(json.dumps(input_schema(pp, X_fit, fit), indent=2), encoding="utf-8")
+    export_training_rows()
     previous = {m["id"]: m for m in json.loads(REGISTRY.read_text(encoding="utf-8"))} if REGISTRY.exists() else {}
     for m in (rf, lr):  # keep which model the app opens with
         if previous.get(m["id"], {}).get("default"):

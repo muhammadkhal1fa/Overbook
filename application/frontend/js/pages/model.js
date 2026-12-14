@@ -24,6 +24,15 @@ export const PARAM_HELP = {
 };
 
 export const predCache = {};
+const predPending = {};
+/* Predictions for the uploaded file, fetched once and shared by the top cards and the "Uploaded file" tab. */
+export function getPredictions(task, m) {
+  const key = `${dataset.id()}/${task}/${m.id}`;
+  if (predCache[key]) return Promise.resolve(predCache[key]);
+  predPending[key] ||= api(`/api/datasets/${dataset.id()}/predict/${task}/${m.id}`, { method: "POST" })
+    .then((r) => (predCache[key] = r)).finally(() => delete predPending[key]);
+  return predPending[key];
+}
 export const COLUMN_LABELS = { ReservedRoomType: "Room", MarketSegment: "Segment", LeadTime: "Lead time",
   StaysInWeekNights: "Week nights", StaysInWeekendNights: "Weekend nights" };
 
@@ -37,7 +46,7 @@ export async function renderUploadTab(task, m, box) {
   if (!predCache[key]) {
     box.innerHTML = `<div class="placeholder"><div class="spinner"></div>Predicting every booking in <b>${esc(name)}</b> with ${esc(m.name)}…</div>`;
     try {
-      predCache[key] = await api(`/api/datasets/${id}/predict/${task}/${m.id}`, { method: "POST" });
+      await getPredictions(task, m);
     } catch (e) {
       if (e.status === 404) dataset.clear();
       box.innerHTML = `<div class="warn">${svg(ICONS.alert, 16)}<div><b>Cannot predict this file.</b> ${esc(e.message)}
@@ -46,31 +55,32 @@ export async function renderUploadTab(task, m, box) {
     }
   }
   const p = predCache[key], s = p.stats;
-  const after = (p.scores || []).find((x) => x.key === "after");
-  const train = (p.scores || []).find((x) => x.key === "train");
+  const after = (p.scores || []).find((x) => x.key === "unseen");
+  const train = (p.scores || []).find((x) => x.key === "seen" && x.rows > 0);
   const unknown = Object.entries(p.unknown || {});
 
   let scoreBlock = "";
   if (p.scores) {
-    const overlap = p.in_training_period > 0 && train
-      ? `<div class="warn" style="margin-bottom:12px">${svg(ICONS.alert, 16)}<div>${pct(p.in_training_period, 0)} of these bookings are from the training period, so their scores are optimistic.${after ? ` Honest score: <b>MAE ${eur(after.MAE)}</b>.` : ""}</div></div>` : "";
+    const overlap = train
+      ? `<div class="warn" style="margin-bottom:12px">${svg(ICONS.alert, 16)}<div>${pct(p.seen_in_training, 0)} of these bookings were in the training data, so their scores are optimistic.${after ? ` Fair test (never seen): <b>MAE ${eur(after.MAE)}</b>.` : ""}</div></div>`
+      : p.seen_in_training === 0 ? `<div class="note" style="margin-bottom:12px">${svg(ICONS.check, 16)}<div>None of these bookings were used in training, so every score here is a fair test.</div></div>` : "";
     const match = after && Math.abs(after.MAE - m.test.MAE) < 0.005 && after.rows === 15081
       ? `<div class="note" style="margin-top:12px">${svg(ICONS.check, 16)}<div>Matches the report's test MAE (${int(after.rows)} test bookings).</div></div>` : "";
     scoreBlock = `<div class="card" style="margin-top:14px"><div class="card-head"><div><h2>Accuracy against the file's real ADR</h2>
         <div class="muted">Bookings with a real room price only (the report's cleaning rules), ${int(p.excluded)} left out</div></div></div>
       ${overlap}
       <div class="table-wrap"><table><thead><tr><th>Bookings</th><th class="num">Count</th><th class="num">MAE</th><th class="num">RMSE</th><th class="num">R²</th><th class="num">Bias</th></tr></thead>
-      <tbody>${p.scores.map((x) => `<tr class="${x.key === "after" ? "highlight" : ""}"><td>${esc(x.group)}${x.key === "after" ? ' <span class="pill accent">honest score</span>' : ""}</td>
+      <tbody>${p.scores.map((x) => `<tr class="${x.key === "unseen" ? "highlight" : ""}"><td>${esc(x.group)}${x.key === "unseen" ? ' <span class="pill accent">fair test</span>' : ""}</td>
         <td class="num">${int(x.rows)}</td><td class="num"><b>${eur(x.MAE)}</b></td><td class="num">${eur(x.RMSE)}</td><td class="num">${dec(x.R2)}</td>
         <td class="num">${x.Bias >= 0 ? "+" : "−"}${eur(Math.abs(x.Bias))}</td></tr>`).join("")}</tbody></table></div>
       ${match}
-      ${explain(`<b>Honest score</b> = bookings from May 2017 on, never seen by the model. <b>MAE</b> average miss per night · <b>RMSE</b> big misses count more · <b>R²</b> share of price differences explained (1 = perfect) · <b>Bias</b> average of predicted − real (negative = too low).`)}</div>`;
+      ${explain(`<b>Fair test</b> = bookings the model never saw in training (matched booking by booking). <b>MAE</b> average miss per night · <b>RMSE</b> big misses count more · <b>R²</b> share of price differences explained (1 = perfect) · <b>Bias</b> average of predicted − real (negative = too low).`)}</div>`;
   }
 
   const charts = [];
   if (p.scatter) {
     charts.push(`<div class="card"><div class="card-head"><div><h2>Predicted against actual</h2><div class="muted">${int(p.scatter.actual.length)} bookings sampled · dashed line = perfect prediction</div>
-      ${p.scatter.after ? '<div class="legend" style="margin-top:8px"><span><i style="background:var(--bar);opacity:.5"></i>Training period</span><span><i style="background:var(--warm)"></i>From May 2017 (unseen)</span></div>' : ""}</div></div>
+      ${p.scatter.after ? '<div class="legend" style="margin-top:8px"><span><i style="background:var(--bar);opacity:.5"></i>Seen in training</span><span><i style="background:var(--warm)"></i>Never seen (fair test)</span></div>' : ""}</div></div>
       ${scatterChart(p.scatter)}
       ${explain(`Each dot is a booking. On the dashed line = exact; above = predicted too high, below = too low.`)}</div>`);
   }
@@ -548,8 +558,16 @@ export async function pageModel(task, id) {
       <div><div class="eyebrow"><a href="#/${task}">${taskName}</a> / ${esc(m.name)}</div>
         <div style="display:flex;gap:10px;align-items:center"><h1>${esc(m.name)}</h1><span class="pill">${esc(m.variant)}</span></div>
         <p class="sub">${esc(m.summary || "")}</p></div></div></div>
-    <div class="grid kpis">
-      ${kpi("Test MAE", eur(t.MAE), "average error per night", "accent")}
+    <div class="grid kpis" id="file-kpis">${'<div class="skeleton"></div>'.repeat(4)}</div>
+    ${howItWorks(m)}
+    <div class="card" style="margin-bottom:14px">
+      <div class="tabs" role="tablist"><button class="tab active" data-tab="upload">Uploaded file</button><button class="tab" data-tab="single">Single booking</button></div>
+      <div id="tab-body"></div>
+    </div>
+    <div class="card" style="margin-bottom:14px"><div class="card-head"><div><h2>From the report</h2>
+      <div class="muted">City Hotel (H2) test set, 15,081 bookings from May–Aug 2017 · fixed, does not change with your file</div></div></div>
+    <div class="grid kpis" style="margin:0;box-shadow:none">
+      ${kpi("Test MAE", eur(t.MAE), "average error per night")}
       ${kpi("Test RMSE", eur(t.RMSE), "punishes large errors")}
       ${kpi("Test R²", dec(t.R2), "share of price variation explained")}
       ${kpi("Validation MAE", eur(v.MAE), `mean of ${v.windows || "?"} time-based windows`)}
@@ -558,12 +576,7 @@ export async function pageModel(task, id) {
             delta == null ? "" : delta > 0 ? "bad" : "good")}
       ${kpi("Training bookings", int(m.training_rows), `fitted in ${m.training_time_s} s`)}
     </div>
-    <div style="margin:-6px 0 14px">${explain(`<b>MAE</b> average miss per night on unseen test bookings (May–Aug 2017) · <b>RMSE</b> big misses count more · <b>R²</b> share of price differences explained · <b>Validation MAE</b> score used to choose the settings.${delta > 0 ? ` Tuning won on validation but is ${eur(delta)} worse on test.` : ""}`, "What these numbers mean")}</div>
-    ${howItWorks(m)}
-    <div class="card" style="margin-bottom:14px">
-      <div class="tabs" role="tablist"><button class="tab active" data-tab="upload">Uploaded file</button><button class="tab" data-tab="single">Single booking</button></div>
-      <div id="tab-body"></div>
-    </div>
+    ${explain(`<b>MAE</b> average miss per night on unseen test bookings (May–Aug 2017) · <b>RMSE</b> big misses count more · <b>R²</b> share of price differences explained · <b>Validation MAE</b> score used to choose the settings.${delta > 0 ? ` Tuning won on validation but is ${eur(delta)} worse on test.` : ""}`, "What these numbers mean")}</div>
     <div class="grid two">
       <div class="card"><h2>Settings</h2><div class="muted" style="margin-bottom:8px">Hover a name for its meaning</div>
         <table><tbody>${Object.entries(m.params || {}).map(([k, val]) =>
@@ -594,6 +607,30 @@ export async function pageModel(task, id) {
   };
   tabs.forEach((b) => b.addEventListener("click", () => show(b.dataset.tab)));
   show(dataset.id() ? "upload" : "single");
+  paintFileKpis(task, m);
+}
+
+/* The top cards: this model on the uploaded file (the report's fixed numbers are in their own card below). */
+async function paintFileKpis(task, m) {
+  const box = document.getElementById("file-kpis");
+  let p;
+  try {
+    p = await getPredictions(task, m);
+  } catch (e) {
+    box.outerHTML = `<div class="warn" style="margin-bottom:14px">${svg(ICONS.alert, 16)}<div>${esc(e.message)}</div></div>`;
+    return;
+  }
+  const fair = (p.scores || []).find((x) => x.key === "unseen" && x.rows > 0);
+  const seen = p.seen_in_training;
+  box.innerHTML = [
+    kpi("Bookings in your file", int(p.rows), esc(sessionStorage.getItem("dataset-name") || "")),
+    fair ? kpi("MAE · fair test", eur(fair.MAE), `${int(fair.rows)} bookings never seen in training`, "accent")
+         : kpi("Mean predicted ADR", eur(p.stats.mean), p.scores ? "no never-seen bookings to score" : "the file has no ADR column, so no score", "accent"),
+    fair ? kpi("RMSE · fair test", eur(fair.RMSE), "big misses count more") : "",
+    fair ? kpi("R² · fair test", dec(fair.R2), "share of price differences explained") : "",
+    kpi("Seen in training", seen == null ? "–" : pct(seen, 0), seen === 0 ? "a fully fair test" : "scored separately below"),
+    fair ? kpi("Mean predicted ADR", eur(p.stats.mean), "per night") : "",
+  ].join("");
 }
 
 

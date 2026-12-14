@@ -149,8 +149,7 @@ def analyse(df, name):
     arrival = arrival_dates(df)
     if arrival is not None:
         if arrival.notna().any():
-            summary.update(first_arrival=f"{arrival.min():%Y-%m-%d}", last_arrival=f"{arrival.max():%Y-%m-%d}",
-                           in_training_period=float((arrival < TRAINING_END).mean()))
+            summary.update(first_arrival=f"{arrival.min():%Y-%m-%d}", last_arrival=f"{arrival.max():%Y-%m-%d}")
     if canceled is not None:
         summary["cancel_rate"] = _num(canceled.mean())
     if "LeadTime" in cols:
@@ -233,7 +232,8 @@ def _predictions(entry, task, model_id):
         except predictor.NotExportedError as e:
             raise HTTPException(404, str(e))
         store[key] = {"pred": pred, "seconds": time.perf_counter() - start,
-                      "unknown": predictor.unknown_values(task, X)}
+                      "unknown": predictor.unknown_values(task, X),
+                      "seen": predictor.seen_in_training(task, entry["df"], X)}
     return store[key]
 
 
@@ -244,9 +244,10 @@ PREVIEW_COLUMNS = ["ReservedRoomType", "MarketSegment", "Adults", "LeadTime", "S
 def predict_dataset(dataset_id: str, task: str, model_id: str):
     """ADR predictions for every booking of an upload, and, when the file has the real ADR, how close they are.
 
-    Scores are split by arrival date: bookings before May 2017 are in the period the models learned from (scores there
-    are optimistic); bookings from May 2017 on were never seen in training. For H2.csv, that second group with the
-    report's cleaning rules is exactly the report's test set, so its MAE equals the test MAE in the report."""
+    Scores are split by whether the model was trained on the booking (matched by fingerprint, not by date): scores on
+    seen bookings are optimistic; never-seen bookings are a fair test. For H2.csv the never-seen bookings with the
+    report's cleaning rules are exactly the report's test set, so their MAE equals the test MAE in the report; for any
+    other file (H1.csv, new bookings) every booking is never seen."""
     entry = _stored(dataset_id)
     try:
         info = predictor.model_info(task, model_id)
@@ -254,6 +255,7 @@ def predict_dataset(dataset_id: str, task: str, model_id: str):
         raise HTTPException(404, str(e))
     p = _predictions(entry, task, model_id)
     pred, df = p["pred"], entry["df"]
+    seen = pd.Series(p["seen"] if p["seen"] is not None else False, index=df.index)
     arrival = arrival_dates(df)
     out = {"rows": int(len(pred)), "seconds": round(p["seconds"], 2), "unknown": p["unknown"],
            "model": {"id": info["id"], "name": info["name"], "variant": info["variant"], "test": info["test"]},
@@ -261,24 +263,22 @@ def predict_dataset(dataset_id: str, task: str, model_id: str):
                      "max": float(pred.max())},
            "hist": histogram(pred),
            "download": f"/api/datasets/{dataset_id}/predictions/{task}/{model_id}.csv"}
-    if arrival is not None:
-        out["in_training_period"] = float((arrival < TRAINING_END).mean())
+    if p["seen"] is not None:
+        out["seen_in_training"] = float(seen.mean())
 
     if "ADR" in df.columns:
         adr = _col(df, "ADR")
         priced = priced_mask(df, adr)
-        groups = [("all", "All bookings with a real room price", priced)]
-        if arrival is not None:
-            groups += [("train", "Training period · arrivals before May 2017", priced & (arrival < TRAINING_END)),
-                       ("after", "After training · arrivals from May 2017", priced & (arrival >= TRAINING_END))]
+        groups = [("all", "All bookings with a real room price", priced),
+                  ("seen", "Seen in training · the model learned these", priced & seen),
+                  ("unseen", "Never seen by the model", priced & ~seen)]
         out["scores"] = [{"key": k, "group": g, **predictor.scores(adr[m], pred[m.to_numpy()])}
                          for k, g, m in groups if m.sum() > 0]
         out["excluded"] = int((~priced).sum())
         idx = np.flatnonzero(priced.to_numpy())
         pick = np.sort(np.random.default_rng(42).choice(idx, size=min(1500, len(idx)), replace=False))
         out["scatter"] = {"actual": adr.to_numpy()[pick].round(2).tolist(), "predicted": pred[pick].round(2).tolist(),
-                          "after": ((arrival.to_numpy()[pick] >= np.datetime64(TRAINING_END)).tolist()
-                                    if arrival is not None else None)}
+                          "after": (~seen.to_numpy()[pick]).tolist()}
 
     head = df.head(50)
     cols = [c for c in PREVIEW_COLUMNS if c in df.columns]

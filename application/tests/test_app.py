@@ -115,9 +115,10 @@ class WebApp(unittest.TestCase):
         self.assertTrue(d["regression"]["ready"])
         for m, mae in REPORT_TEST_MAE.items():
             p = self.client.post(f"/api/datasets/{d['id']}/predict/{TASK}/{m}").json()
-            after = next(s for s in p["scores"] if s["key"] == "after")
-            self.assertEqual(after["rows"], 15081)
-            self.assertAlmostEqual(after["MAE"], mae, places=2)
+            fair = next(s for s in p["scores"] if s["key"] == "unseen")  # never seen in training = the test set
+            self.assertEqual(fair["rows"], 15081)
+            self.assertAlmostEqual(fair["MAE"], mae, places=2)
+            self.assertAlmostEqual(p["seen_in_training"], 62976 / 79330, places=6)  # every pre-May-2017 booking
 
     def test_comparison_and_tuning(self):
         c = self.client.get(f"/api/comparison/{TASK}").json()
