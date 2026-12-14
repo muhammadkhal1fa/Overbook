@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import importlib
 import json
 import pprint
 import re
@@ -133,6 +134,9 @@ def step_patch_models() -> None:
     if count != 1 or updated == text:
         raise RuntimeError("could not patch TUNED_PARAMS in models.py")
     MODELS_PATH.write_text(updated, encoding="utf-8")
+    import classification.models as models_module
+
+    importlib.reload(models_module)
     log(f"patch: TUNED_PARAMS updated from tuning JSONs -> {json.dumps(params)[:200]}")
     mark("patch", {"params": params})
 
