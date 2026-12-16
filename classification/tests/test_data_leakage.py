@@ -75,7 +75,7 @@ def test_keeps_all_valid_rows_and_drops_only_glitches(tmp_path):
     report = json.loads((out / "clean_report.json").read_text(encoding="utf-8"))
     clean = pd.read_csv(out / "clean.csv")
     assert list(clean.columns) == PREBOOKING_COLUMNS + [TARGET]
-    assert report["exact_duplicate_rows"] > 0
+    assert "exact_duplicate_rows" not in report
     gf = report["glitch_filter"]
     assert gf["zero_guests_dropped"] == 1
     assert gf["anomalous_babies_dropped"] == 1
@@ -120,15 +120,12 @@ def test_fine_groups_nested_in_coarse_groups(prepared):
     assert (per_fine == 1).all()
 
 
-def test_leakage_subcommand_drops_banned(raw_h2, tmp_path):
-    out = tmp_path / "audit.json"
-    clean = tmp_path / "filtered.csv"
-    data.main(["leakage", "--input", str(raw_h2), "--output", str(out), "--clean-output", str(clean)])
-    report = json.loads(out.read_text(encoding="utf-8"))
-    dropped = set(report["dropped"])
-    assert dropped == BANNED - {TARGET, "SourceRowNumber"}
-    kept = pd.read_csv(clean)
-    assert not (set(kept.columns) & (BANNED - {TARGET}))
+def test_apply_leakage_drops_banned_columns(raw_h2):
+    frame = data.normalise(data.load_raw(raw_h2))
+    clean, report = data.apply_leakage(frame)
+    assert set(report["dropped"]) == BANNED - {TARGET, "SourceRowNumber"}
+    assert not (set(clean.columns) & (BANNED - {TARGET}))
+    assert TARGET in clean.columns
 
 
 def test_no_h1_references_in_code():
@@ -139,9 +136,6 @@ def test_no_h1_references_in_code():
         for path in (ROOT / "classification").rglob("*.py")
         if "tests" not in path.parts
     ]
-    colab = ROOT / "colab"
-    if colab.exists():
-        files.extend(colab.rglob("*.py"))
     assert files
     for path in files:
         text = path.read_text(encoding="utf-8")

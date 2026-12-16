@@ -1,7 +1,10 @@
-"""Canonical data pipeline: clean H2, drop impossible PMS glitches, firewall leakage, split, spec.
+"""Build the modelling tables: clean H2, drop impossible glitches, block leakage, split, spec.
 
-``prepare`` is the only data builder (keeps all valid room rows; no deduplication):
+``prepare`` is the only data command:
     python classification/data.py prepare --input F:/.../H2.csv --outdir data/processed --target IsCanceled
+
+It keeps every valid room booking and splits train/holdout
+by coarse group so the same booker never appears on both sides.
 """
 from __future__ import annotations
 
@@ -21,6 +24,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from classification.features import (
+    ENGINEERED_CATEGORICAL_COLUMNS,
+    ENGINEERED_NUMERIC_COLUMNS,
+)
 from classification.schema import (
     BANNED,
     BANNED_REASONS,
@@ -33,10 +40,6 @@ from classification.schema import (
     clean_agent_id,
     coarse_group_key,
     fine_group_key,
-)
-from classification.features import (
-    ENGINEERED_CAT_COLS,
-    ENGINEERED_NUMERIC_COLS,
 )
 
 PREDICTION_POINT = "the instant the guest clicks Book Now"
@@ -68,13 +71,6 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
-def load_table(path):
-    source = Path(path)
-    if not source.exists():
-        raise FileNotFoundError(f"Input not found: {source}")
-    return pd.read_csv(source)
-
-
 def load_raw(path):
     df = pd.read_csv(path, dtype=str, keep_default_na=False)
     missing = set(SOURCE_COLUMNS) - set(df.columns)
@@ -101,17 +97,17 @@ def normalise(raw):
 
 
 def drop_impossible_glitches(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, int]]:
-    """Drop only impossible PMS glitch rows while preserving valid edge cases.
+    """Drop only impossible PMS glitch rows while keeping valid edge cases.
 
     Drops:
-    - TotalGuests == 0 (Adults + Children + Babies == 0: zero humans in room)
-    - Babies > 4 (impossible typo rows such as Babies = 9 or 10)
-    - ADR > 1000 or ADR < 0 (impossible rate typo such as ADR = 5400)
+    - zero guests (Adults + Children + Babies == 0: nobody in the room)
+    - Babies > 4 (typos such as 9 or 10)
+    - ADR > 1000 or ADR < 0 (typos such as 5400)
 
     Keeps:
     - ADR == 0 (real complimentary / package bookings)
-    - Adults == 0 with Children + Babies > 0 (adjoining family/kids rooms)
-    - All valid duplicate room bookings (unit of decision is a room booking)
+    - Adults == 0 with Children + Babies > 0 (family rooms)
+    - all valid room bookings (one row = one room booking)
     """
     adults = df["Adults"].fillna(0.0)
     children = df["Children"].fillna(0.0)
@@ -137,19 +133,8 @@ def drop_impossible_glitches(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, 
     return cleaned, report
 
 
-def deduplicate(df):
-    before = len(df)
-    result = df.drop_duplicates().reset_index(drop=True)
-    return result, {
-        "rows_before": int(before),
-        "duplicate_rows_removed": int(before - len(result)),
-        "rows_after": int(len(result)),
-        "target_rate_before": round(float(df[TARGET].mean()), 6),
-        "target_rate_after": round(float(result[TARGET].mean()), 6),
-    }
-
-
 def apply_leakage(df):
+    """Record the post-booking / leakage columns and remove them from the frame."""
     decisions = []
     dropped = []
     for column in df.columns:
@@ -189,6 +174,7 @@ def apply_lock(path):
 
 
 def split_grouped(clean, train_output, holdout_output, output=None, lock_output=None, seed=42, n_splits=5):
+    """Grouped stratified split: one coarse group is held out, the rest becomes train."""
     y = clean[TARGET].to_numpy(dtype=int)
     coarse = coarse_group_key(clean)
     X = np.zeros((len(clean), 1))
@@ -241,7 +227,7 @@ def split_grouped(clean, train_output, holdout_output, output=None, lock_output=
 
 
 def build_pipeline_spec(train_path, output=None):
-    frame = load_table(train_path)
+    frame = pd.read_csv(train_path)
     missing = [column for column in PREBOOKING_COLUMNS + [TARGET] if column not in frame.columns]
     if missing:
         raise ValueError(f"pipeline spec source missing columns: {missing}")
@@ -254,12 +240,12 @@ def build_pipeline_spec(train_path, output=None):
         "positive_rate": round(float(frame[TARGET].mean()), 6),
         "source_columns": PREBOOKING_COLUMNS,
         "engineered": {
-            "numeric": ENGINEERED_NUMERIC_COLS,
-            "categorical": ENGINEERED_CAT_COLS,
+            "numeric": ENGINEERED_NUMERIC_COLUMNS,
+            "categorical": ENGINEERED_CATEGORICAL_COLUMNS,
         },
         "preprocessors": {
             "native_cat": "median impute + missing indicator numerics; per-fold RareCategoryGrouper ('Missing' separate from '__OTHER__') to pandas category dtype (LightGBM & XGBoost)",
-            "scaled_ohe": "purely unsupervised (zero target encoding): median impute + missing indicator; signed log1p + robust scaling for skewed numerics; standard scaling elsewhere; per-fold RareCategoryGrouper + one-hot (LogisticRegression, RandomForest, dense_control, PCA, LDA)",
+            "scaled_ohe": "purely unsupervised (zero target encoding): median impute + missing indicator; signed log1p + robust scaling for skewed numerics; standard scaling elsewhere; per-fold RareCategoryGrouper + one-hot (LogisticRegression, RandomForest)",
         },
         "banned_absent": sorted(BANNED - {TARGET}),
         "estimator": "per-variant (see classification/models.py)",
@@ -270,6 +256,7 @@ def build_pipeline_spec(train_path, output=None):
 
 
 def describe_frame(df, target=None):
+    """Basic column-by-column profile (saved as profile.json)."""
     details = []
     for column in df.columns:
         series = df[column]
@@ -287,7 +274,6 @@ def describe_frame(df, target=None):
         "rows": int(len(df)),
         "columns": int(df.shape[1]),
         "column_details": details,
-        "duplicate_rows": int(df.duplicated().sum()),
         "target": target if target in df.columns else None,
     }
     if target in df.columns:
@@ -297,6 +283,7 @@ def describe_frame(df, target=None):
 
 
 def block_diagnostics(frame):
+    """Describe booking group structure: fine/coarse block counts."""
     fine = pd.Series(fine_group_key(frame))
     coarse = pd.Series(coarse_group_key(frame))
     sizes = fine.value_counts()
@@ -307,7 +294,6 @@ def block_diagnostics(frame):
     rest_coarse = set(coarse.iloc[np.concatenate(fine_folds[1:])].tolist())
     return {
         "rows": int(len(frame)),
-        "exact_duplicate_rows": int(frame.duplicated().sum()),
         "fine_groups": int(len(sizes)),
         "fine_singletons": int((sizes == 1).sum()),
         "fine_max_block_size": int(sizes.max()),
@@ -381,11 +367,15 @@ def run_prepare(input_path, outdir, output=None, target=TARGET, seed=42, n_split
     save_json(manifest, manifest_path)
 
     print(f"prepare: raw={len(raw)} clean={len(clean)} train={lock['rows_train']} holdout={lock['rows_holdout']}")
-    print(f"  exact_duplicate_rows={diagnostics['exact_duplicate_rows']} "
-          f"fine_groups={diagnostics['fine_groups']} singletons={diagnostics['fine_singletons']} "
-          f"coarse_groups={diagnostics['coarse_groups']} "
-          f"coarse_groups_spanning_fine_only_split={diagnostics['coarse_groups_spanning_fine_only_split']}")
-    print(f"  target_rate={diagnostics['target_rate_raw']:.4f} holdout_sha256={lock['holdout_sha256'][:12]}... overlaps=0")
+    print(
+        f"  fine_groups={diagnostics['fine_groups']} singletons={diagnostics['fine_singletons']} "
+        f"coarse_groups={diagnostics['coarse_groups']} "
+        f"coarse_groups_spanning_fine_only_split={diagnostics['coarse_groups_spanning_fine_only_split']}"
+    )
+    print(
+        f"  target_rate={diagnostics['target_rate_raw']:.4f} "
+        f"holdout_sha256={lock['holdout_sha256'][:12]}... overlaps=0"
+    )
     print(f"  manifest -> {manifest_path}")
     return manifest
 
@@ -395,57 +385,14 @@ def cmd_prepare(args):
     return 0
 
 
-def cmd_inspect(args):
-    profile = describe_frame(load_table(args.input), args.target)
-    if args.output:
-        save_json(profile, args.output)
-    print(json.dumps({key: profile[key] for key in ("rows", "columns", "duplicate_rows", "target_distribution")}, indent=2))
-    return 0
-
-
-def cmd_leakage(args):
-    frame = load_table(args.input)
-    kept, report = apply_leakage(frame)
-    if args.output:
-        save_json(report, args.output)
-    if args.clean_output:
-        save_csv(kept, args.clean_output)
-    print(f"leakage: dropped={report['dropped']} kept={len(report['kept_columns'])}")
-    return 0
-
-
-def cmd_clean(args):
-    frame = load_table(args.input)
-    if not args.keep_duplicates:
-        frame, report = deduplicate(frame)
-    else:
-        report = {"deduplicated": False, "rows_after": int(len(frame))}
-    if args.output:
-        save_csv(frame, args.output)
-    if args.report:
-        save_json(report, args.report)
-    print(json.dumps(report, indent=2))
-    return 0
-
-
-def cmd_split(args):
-    clean = load_table(args.input)
-    lock = split_grouped(clean, args.train_output, args.holdout_output, args.output, args.lock_output, args.seed, args.splits)
-    print(f"split: train={lock['rows_train']} holdout={lock['rows_holdout']} sha256={lock['holdout_sha256'][:12]}...")
-    return 0
-
-
-def cmd_pipeline_spec(args):
-    build_pipeline_spec(args.input, args.output)
-    print(f"pipeline spec -> {args.output}")
-    return 0
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="data.py", description="Clean, audit, split and featurize the H2 booking data.")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("prepare", help="Full chain: inspect -> normalise -> drop glitches -> leakage -> coarse-group split -> spec (keeps all valid room rows).")
+    p = sub.add_parser(
+        "prepare",
+        help="Full chain: inspect -> normalise -> drop glitches -> leakage -> coarse-group split -> spec.",
+    )
     p.add_argument("--input", required=True)
     p.add_argument("--outdir", default="data/processed")
     p.add_argument("--output", default=None)
@@ -453,40 +400,6 @@ def main(argv=None):
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--splits", type=int, default=5)
     p.set_defaults(func=cmd_prepare)
-
-    p = sub.add_parser("inspect", help="Profile a table.")
-    p.add_argument("--input", required=True)
-    p.add_argument("--output", default=None)
-    p.add_argument("--target", default=None)
-    p.set_defaults(func=cmd_inspect)
-
-    p = sub.add_parser("leakage", help="Run the leakage firewall on a table.")
-    p.add_argument("--input", required=True)
-    p.add_argument("--output", default=None)
-    p.add_argument("--clean-output", default=None)
-    p.set_defaults(func=cmd_leakage)
-
-    p = sub.add_parser("clean", help="Strip, normalise and deduplicate a table.")
-    p.add_argument("--input", required=True)
-    p.add_argument("--output", default=None)
-    p.add_argument("--report", default=None)
-    p.add_argument("--keep-duplicates", action="store_true")
-    p.set_defaults(func=cmd_clean)
-
-    p = sub.add_parser("split", help="Grouped stratified split with a locked holdout.")
-    p.add_argument("--input", required=True)
-    p.add_argument("--train-output", required=True)
-    p.add_argument("--holdout-output", required=True)
-    p.add_argument("--output", default=None)
-    p.add_argument("--lock-output", default=None)
-    p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--splits", type=int, default=5)
-    p.set_defaults(func=cmd_split)
-
-    p = sub.add_parser("pipeline-spec", help="Write the pipeline specification from train.csv.")
-    p.add_argument("--input", required=True)
-    p.add_argument("--output", default=None)
-    p.set_defaults(func=cmd_pipeline_spec)
 
     args = parser.parse_args(argv)
     return args.func(args)

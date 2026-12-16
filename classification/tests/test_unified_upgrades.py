@@ -1,26 +1,32 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
-from classification import gui, models, run, serve
+from classification import models, run
 from classification.features import PREPROCESSINGS, build_preprocessor
 from classification.schema import PREBOOKING_COLUMNS, TARGET
 
 
-def test_simplified_four_model_registry_and_two_preprocessors():
+def test_registry_and_preprocessors():
     assert set(models.VARIANT_NAMES) == {
-        "logreg_baseline", "logreg_tuned",
-        "rf_baseline", "rf_tuned",
-        "lgbm_baseline", "lgbm_tuned",
-        "xgboost_baseline", "xgboost_tuned",
+        "logreg_baseline",
+        "logreg_tuned",
+        "rf_baseline",
+        "rf_tuned",
+        "lgbm_baseline",
+        "lgbm_tuned",
+        "xgboost_baseline",
+        "xgboost_tuned",
     }
     assert PREPROCESSINGS == ("native_cat", "scaled_ohe")
-    assert "dense_control" in models.REPRESENTATIONS
+    assert models.FAMILIES == ("linear", "bagging", "boosting")
 
 
-def test_scaled_ohe_and_dense_control_pipeline(prepared):
+def test_scaled_ohe_pipeline(prepared):
     train = pd.read_csv(prepared / "train.csv")
     X = train[PREBOOKING_COLUMNS]
     y = train[TARGET].to_numpy(dtype=int)
@@ -29,29 +35,19 @@ def test_scaled_ohe_and_dense_control_pipeline(prepared):
     Xt = pre.fit_transform(X)
     assert Xt.shape[0] == len(X)
 
-    pipe = models.build_pipeline("rf_baseline", seed=42, representation="dense_control")
+    pipe = models.build_pipeline("rf_baseline", seed=42)
     pipe.fit(X, y)
     proba = pipe.predict_proba(X)[:, 1]
     assert len(proba) == len(y)
     assert np.all((proba >= 0.0) & (proba <= 1.0))
 
 
-def test_paired_coarse_block_bootstrap_detects_better_model():
-    rng = np.random.default_rng(42)
-    n = 400
-    y = rng.integers(0, 2, size=n)
-    fine = np.arange(n, dtype=np.uint64)
-    coarse = (np.arange(n) // 2).astype(np.uint64)
-    p_good = np.clip(0.2 + 0.6 * y + rng.normal(0, 0.12, size=n), 0.01, 0.99)
-    p_weak = np.clip(0.4 + 0.2 * y + rng.normal(0, 0.2, size=n), 0.01, 0.99)
-
-    res = run.paired_block_bootstrap(y, p_good, p_weak, fine, coarse, n_boot=400, seed=42)
-    row = res["row_weighted_roc_auc"]
-    blk = res["block_uniform_roc_auc"]
-    assert row["observed"] > 0.1
-    assert row["ci_low"] > 0.0
-    assert row["p_direction"] < 0.01
-    assert blk["ci_low"] > 0.0
+def test_unknown_variant_is_rejected():
+    try:
+        models.build_pipeline("catboost_baseline")
+    except ValueError:
+        return
+    raise AssertionError("unknown variant should raise ValueError")
 
 
 def test_exact_find_f1_threshold():
@@ -62,7 +58,7 @@ def test_exact_find_f1_threshold():
     assert f1 == 1.0
 
 
-def test_matrix_bootstrap_and_ensemble_cli_roundtrip(prepared, tmp_path):
+def test_matrix_and_sweep_cli_roundtrip(prepared, tmp_path):
     results_dir = tmp_path / "results"
     code = run.main(
         [
@@ -76,49 +72,28 @@ def test_matrix_bootstrap_and_ensemble_cli_roundtrip(prepared, tmp_path):
         ]
     )
     assert code == 0
+    trials = (results_dir / "trials.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(trials) == 4
+    assert len(list((results_dir / "predictions").glob("*.npz"))) == 4
+    manifest = json.loads((results_dir / "matrix_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["status"] == "complete"
+    assert manifest["succeeded_this_run"] == 4
 
-    boot_out = tmp_path / "boot.json"
+    sweep_dir = tmp_path / "sweep"
     code = run.main(
         [
-            "bootstrap",
+            "sweep",
             "--results", str(results_dir),
-            "--left", "rf_baseline",
-            "--right", "logreg_baseline",
+            "--out", str(sweep_dir),
+            "--variant", "logreg_baseline",
+            "--champion", "logreg_baseline",
             "--seed", "42",
-            "--n-boot", "200",
-            "--out", str(boot_out),
         ]
     )
     assert code == 0
-    boot = json.loads(boot_out.read_text(encoding="utf-8"))
-    assert "row_weighted_roc_auc" in boot
-    assert "block_uniform_roc_auc" in boot
-
-    ens_dir = tmp_path / "ensemble"
-    code = run.main(
-        [
-            "ensemble",
-            "--results", str(results_dir),
-            "--out", str(ens_dir),
-            "--seed", "42",
-            "--n-boot", "200",
-        ]
-    )
-    assert code == 0
-    assert (ens_dir / "candidate_comparison.csv").exists()
-    summary = json.loads((ens_dir / "ensemble_summary.json").read_text(encoding="utf-8"))
-    assert summary["candidates_evaluated"] == 2
-    assert "paired_bootstrap_vs_best_single" in summary
-
-
-def test_gui_payload_predicts_without_training_csv(prepared, tmp_path):
-    artifacts = tmp_path / "artifacts"
-    serve.train_classification(prepared / "train.csv", seed=42, variant="logreg_baseline", out_dir=artifacts)
-    art = serve.load_artifact(artifacts / "logreg_baseline.joblib")
-
-    raw_form = {**gui.DEFAULT_NUMERIC_VALUES, **{k: v[0] for k, v in gui.DEFAULT_CATEGORICAL_CHOICES.items()}}
-    payload = gui.build_booking_payload(raw_form)
-    assert set(payload) == set(PREBOOKING_COLUMNS)
-    preds = serve.predict_cancel(art, payload)
-    assert len(preds) == 1
-    assert 0.0 <= preds[0]["cancel_probability"] <= 1.0
+    calibration = json.loads((sweep_dir / "calibration.json").read_text(encoding="utf-8"))
+    assert "logreg_baseline" in calibration
+    threshold = json.loads((sweep_dir / "threshold_sweep.json").read_text(encoding="utf-8"))
+    assert threshold["variant"] == "logreg_baseline"
+    assert 0.0 <= threshold["best_f1_threshold"] <= 1.0
+    assert (sweep_dir / "threshold_sweep.md").exists()

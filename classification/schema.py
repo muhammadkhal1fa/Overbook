@@ -72,7 +72,7 @@ BANNED_REASONS = {
     ),
     "ArrivalDateWeekNumber": (
         "inconsistent",
-        "53.8% disagrees with the actual arrival date; replaced by ArrivalWeekISO.",
+        "53.8% disagrees with the actual arrival date; raw ArrivalDateMonth is used instead.",
     ),
     "Company": (
         "mostly_missing",

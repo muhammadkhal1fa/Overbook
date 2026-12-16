@@ -1,16 +1,29 @@
-"""Feature engineering and two clean, unsupervised per-fold preprocessing branches.
+"""Feature engineering and preprocessing for the Task B cancellation model.
 
-All stateful transformations (imputation, scaling, rare-category grouping, and
-one-hot encoding) fit strictly inside each training fold. Zero target encoding
-anywhere — eliminating both target-encoding twin leakage and PCA label contamination.
+The raw data has 24 pre-booking fields (listed in ``schema.py``). This module
+does two jobs:
 
-Branches:
-- ``native_cat`` (LightGBM, XGBoost): median impute + missing indicator on numerics;
-  per-fold ``RareCategoryGrouper`` keeping ``"Missing"`` separate from ``"__OTHER__"``
-  as pandas ``category`` dtype.
-- ``scaled_ohe`` (LogisticRegression, RandomForest, dense_control, PCA, LDA):
-  median impute + indicator, ``SignedLog1p`` + ``RobustScaler`` on skewed numerics,
-  ``StandardScaler`` on remaining numerics, per-fold ``RareCategoryGrouper`` + ``OneHotEncoder``.
+1. ``BookingFeatureEngineer`` turns a booking row into model columns. On top
+   of the 24 raw fields it adds 8 engineered features:
+   - booking totals: ``TotalNights`` (weekend + week nights),
+     ``TotalStayCost`` (ADR x TotalNights)
+   - prior behaviour: ``PriorCancelRate`` (share of earlier bookings canceled)
+   - seasonality: ``ArrivalMonthSin`` / ``ArrivalMonthCos`` (month on a circle,
+     so December and January sit next to each other)
+   - three category pairings (Agent/Country/Deposit with MarketSegment) so a
+     linear model can learn interactions between those categories.
+
+2. ``build_preprocessor`` returns one of two preprocessing branches:
+
+   - ``native_cat`` (LightGBM, XGBoost): median-impute numbers, group rare
+     categories with ``RareCategoryGrouper``, keep categories as pandas
+     ``category`` dtype so the tree can split on them natively.
+   - ``scaled_ohe`` (LogisticRegression, RandomForest): median-impute numbers,
+     log-transform skewed money/duration columns then robust-scale them,
+     standard-scale the rest, group rare categories and one-hot encode.
+
+Everything that learns from data (medians, scales, category lists) is fitted
+inside the training fold only. There is no target encoding anywhere.
 """
 from __future__ import annotations
 
@@ -32,34 +45,42 @@ from classification.schema import (
     clean_agent_id,
 )
 
-ENGINEERED_NUMERIC_EXTRA = [
-    "TotalNights", "WeekendRatio", "TotalGuests", "HasChildren", "IsNoAdultWithKids",
-    "TotalStayCost", "ADRPerGuest", "IsZeroADR",
-    "PreviousBookingsTotal", "PriorCancelRate", "HasPriorHistory",
-    "ArrivalMonthNum", "ArrivalMonthSin", "ArrivalMonthCos", "ArrivalDayOfWeek",
-    "IsWeekendArrival", "ArrivalWeekISO", "ArrivalDayOfYear", "BookingMonth",
-    "BookingDayOfWeek", "HasAgent", "HasSpecialRequests", "HasParking",
+# Extra numeric columns we build from the raw fields.
+ENGINEERED_NUMERIC_COLUMNS = [
+    "TotalNights",
+    "TotalStayCost",
+    "PriorCancelRate",
+    "ArrivalMonthSin",
+    "ArrivalMonthCos",
 ]
 
-ENGINEERED_NUMERIC_COLS = RAW_NUMERIC_PREBOOKING + ENGINEERED_NUMERIC_EXTRA
-
-ENGINEERED_CAT_COLS = RAW_CATEGORICAL_PREBOOKING + [
-    "Agent_MarketSegment", "Country_MarketSegment", "Deposit_MarketSegment",
+# Extra categorical columns: <raw category>_MarketSegment.
+ENGINEERED_CATEGORICAL_COLUMNS = [
+    "Agent_MarketSegment",
+    "Country_MarketSegment",
+    "Deposit_MarketSegment",
 ]
 
-SKEWED_NUMERIC_COLS = [
-    "LeadTime", "ADR", "TotalStayCost", "ADRPerGuest", "PreviousCancellations",
-    "PreviousBookingsNotCanceled", "PreviousBookingsTotal",
-]
-NON_SKEWED_NUMERIC_COLS = [column for column in ENGINEERED_NUMERIC_COLS if column not in SKEWED_NUMERIC_COLS]
+# Every column the model sees, in order.
+MODEL_NUMERIC_COLUMNS = RAW_NUMERIC_PREBOOKING + ENGINEERED_NUMERIC_COLUMNS
+MODEL_CATEGORICAL_COLUMNS = RAW_CATEGORICAL_PREBOOKING + ENGINEERED_CATEGORICAL_COLUMNS
 
-RAW_SKEWED_NUMERIC_COLS = [
-    "LeadTime", "ADR", "PreviousCancellations", "PreviousBookingsNotCanceled",
+# Numeric columns that are heavily right-skewed (money and long durations).
+# They get a signed log1p transform before robust scaling in ``scaled_ohe``.
+SKEWED_NUMERIC_COLUMNS = [
+    "LeadTime",
+    "ADR",
+    "TotalStayCost",
+    "PreviousCancellations",
+    "PreviousBookingsNotCanceled",
 ]
-RAW_NON_SKEWED_NUMERIC_COLS = [column for column in RAW_NUMERIC_PREBOOKING if column not in RAW_SKEWED_NUMERIC_COLS]
+OTHER_NUMERIC_COLUMNS = [column for column in MODEL_NUMERIC_COLUMNS if column not in SKEWED_NUMERIC_COLUMNS]
+
+PREPROCESSINGS = ("native_cat", "scaled_ohe")
 
 
 def _normalise_input(frame: pd.DataFrame) -> pd.DataFrame:
+    """Strip spaces, turn NA markers into missing values, parse numeric fields."""
     df = pd.DataFrame(frame).copy()
     for column in df.columns:
         df[column] = df[column].astype("string").str.strip()
@@ -76,10 +97,7 @@ def _normalise_input(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 class BookingFeatureEngineer(TransformerMixin, BaseEstimator):
-    """Stateless row-local feature transformer over the 24 pre-booking fields."""
-
-    def __init__(self, include_engineered: bool = True):
-        self.include_engineered = include_engineered
+    """Turn the 24 pre-booking fields into the model's numeric + categorical columns."""
 
     def fit(self, X, y=None):
         frame = pd.DataFrame(X)
@@ -98,67 +116,23 @@ class BookingFeatureEngineer(TransformerMixin, BaseEstimator):
         for column in RAW_NUMERIC_PREBOOKING:
             out[column] = df[column].astype("float64")
 
-        if not self.include_engineered:
-            for column in RAW_CATEGORICAL_PREBOOKING:
-                out[column] = df[column].astype("string").fillna("Missing").astype(str)
-            return out[RAW_NUMERIC_PREBOOKING + RAW_CATEGORICAL_PREBOOKING]
+        # --- plain booking totals ---------------------------------------
+        nights = out["StaysInWeekendNights"].fillna(0.0) + out["StaysInWeekNights"].fillna(0.0)
+        out["TotalNights"] = nights
+        out["TotalStayCost"] = out["ADR"] * nights
 
-        children = out["Children"].fillna(0.0)
-        babies = out["Babies"].fillna(0.0)
-        adults = out["Adults"].fillna(0.0)
-        weekend = out["StaysInWeekendNights"].fillna(0.0)
-        week = out["StaysInWeekNights"].fillna(0.0)
-        adr = out["ADR"]
-        prev_cancel = out["PreviousCancellations"].fillna(0.0)
-        prev_keep = out["PreviousBookingsNotCanceled"].fillna(0.0)
+        # --- prior behaviour ---------------------------------------------
+        previous_canceled = out["PreviousCancellations"].fillna(0.0)
+        previous_total = previous_canceled + out["PreviousBookingsNotCanceled"].fillna(0.0)
+        out["PriorCancelRate"] = previous_canceled / np.maximum(previous_total, 1.0)
 
-        total_nights = weekend + week
-        total_guests = adults + children + babies
-        prev_total = prev_cancel + prev_keep
-
-        out["TotalNights"] = total_nights
-        out["WeekendRatio"] = weekend / np.maximum(total_nights, 1.0)
-        out["TotalGuests"] = total_guests
-        out["HasChildren"] = ((children + babies) > 0).astype("float64")
-        out["IsNoAdultWithKids"] = ((adults == 0.0) & ((children + babies) > 0.0)).astype("float64")
-        out["TotalStayCost"] = adr * total_nights
-        out["ADRPerGuest"] = adr / np.maximum(total_guests, 1.0)
-        out["IsZeroADR"] = (adr <= 0).astype("float64")
-        out["PreviousBookingsTotal"] = prev_total
-        out["PriorCancelRate"] = prev_cancel / np.maximum(prev_total, 1.0)
-        out["HasPriorHistory"] = (prev_total > 0).astype("float64")
-
-        month_num = pd.to_numeric(df["ArrivalDateMonth"].map(MONTHS), errors="coerce")
-        angle = 2 * np.pi * (month_num.astype("float64") - 1) / 12.0
-        out["ArrivalMonthNum"] = month_num.astype("float64")
+        # --- seasonality -------------------------------------------------
+        month_number = pd.to_numeric(df["ArrivalDateMonth"].map(MONTHS), errors="coerce")
+        angle = 2 * np.pi * (month_number.astype("float64") - 1) / 12.0
         out["ArrivalMonthSin"] = np.sin(angle)
         out["ArrivalMonthCos"] = np.cos(angle)
 
-        arrival = pd.to_datetime(
-            pd.DataFrame(
-                {
-                    "year": out["ArrivalDateYear"],
-                    "month": month_num.astype("float64"),
-                    "day": out["ArrivalDateDayOfMonth"],
-                }
-            ),
-            errors="coerce",
-        )
-        day_of_week = arrival.dt.dayofweek.astype("float64")
-        out["ArrivalDayOfWeek"] = day_of_week
-        out["IsWeekendArrival"] = (day_of_week >= 5).astype("float64")
-        iso = arrival.dt.isocalendar()
-        out["ArrivalWeekISO"] = iso["week"].astype("float64") if len(iso) else np.nan
-        out["ArrivalDayOfYear"] = arrival.dt.dayofyear.astype("float64")
-
-        booking = arrival - pd.to_timedelta(out["LeadTime"], unit="D")
-        out["BookingMonth"] = booking.dt.month.astype("float64")
-        out["BookingDayOfWeek"] = booking.dt.dayofweek.astype("float64")
-
-        out["HasAgent"] = df["Agent"].notna().astype("float64")
-        out["HasSpecialRequests"] = (out["TotalOfSpecialRequests"].fillna(0.0) > 0).astype("float64")
-        out["HasParking"] = (out["RequiredCarParkingSpaces"].fillna(0.0) > 0).astype("float64")
-
+        # --- categories --------------------------------------------------
         for column in RAW_CATEGORICAL_PREBOOKING:
             out[column] = df[column].astype("string").fillna("Missing").astype(str)
         for column, left, right in (
@@ -172,16 +146,18 @@ class BookingFeatureEngineer(TransformerMixin, BaseEstimator):
                 + df[right].astype("string").fillna("Missing").astype(str)
             )
 
-        return out[ENGINEERED_NUMERIC_COLS + ENGINEERED_CAT_COLS]
+        return out[MODEL_NUMERIC_COLUMNS + MODEL_CATEGORICAL_COLUMNS]
 
     def get_feature_names_out(self, input_features=None):
-        if self.include_engineered:
-            return np.asarray(ENGINEERED_NUMERIC_COLS + ENGINEERED_CAT_COLS, dtype=object)
-        return np.asarray(RAW_NUMERIC_PREBOOKING + RAW_CATEGORICAL_PREBOOKING, dtype=object)
+        return np.asarray(MODEL_NUMERIC_COLUMNS + MODEL_CATEGORICAL_COLUMNS, dtype=object)
 
 
 class RareCategoryGrouper(TransformerMixin, BaseEstimator):
-    """Fold-fitted rare-category grouper keeping real Missing separate from __OTHER__."""
+    """Replace rare category values with "__OTHER__", keeping "Missing" separate.
+
+    The category counts are learned from the training data only (``fit``), so
+    a value that is rare in a training fold is grouped consistently afterwards.
+    """
 
     def __init__(self, min_frequency: int = 10, missing_label: str = "Missing", other_label: str = "__OTHER__"):
         self.min_frequency = min_frequency
@@ -214,6 +190,8 @@ class RareCategoryGrouper(TransformerMixin, BaseEstimator):
 
 
 class SignedLog1pTransformer(TransformerMixin, BaseEstimator):
+    """Apply log(1 + |x|) while keeping the sign; compresses long tails."""
+
     def fit(self, X, y=None):
         self.n_features_in_ = np.asarray(X).shape[1] if np.asarray(X).ndim > 1 else 1
         return self
@@ -226,49 +204,19 @@ class SignedLog1pTransformer(TransformerMixin, BaseEstimator):
         return np.asarray(input_features, dtype=object)
 
 
-def _column_sets(feature_set: str) -> dict[str, list[str]]:
-    if feature_set == "engineered":
-        return {
-            "num_all": ENGINEERED_NUMERIC_COLS,
-            "num_skew": SKEWED_NUMERIC_COLS,
-            "num_rest": NON_SKEWED_NUMERIC_COLS,
-            "cat_all": ENGINEERED_CAT_COLS,
-        }
-    if feature_set == "raw":
-        return {
-            "num_all": RAW_NUMERIC_PREBOOKING,
-            "num_skew": RAW_SKEWED_NUMERIC_COLS,
-            "num_rest": RAW_NON_SKEWED_NUMERIC_COLS,
-            "cat_all": RAW_CATEGORICAL_PREBOOKING,
-        }
-    raise ValueError(f"unknown feature_set: {feature_set}; expected 'engineered' or 'raw'")
-
-
-def build_preprocessor(name: str, feature_set: str = "engineered") -> Pipeline:
-    include_engineered = feature_set == "engineered"
-    return Pipeline(
-        [
-            ("engineer", BookingFeatureEngineer(include_engineered=include_engineered)),
-            ("columns", _build_columns(name, feature_set=feature_set)),
-        ]
-    )
-
-
-def _build_columns(name: str, feature_set: str = "engineered") -> ColumnTransformer:
-    cols = _column_sets(feature_set)
-
+def build_preprocessor(name: str) -> Pipeline:
+    """Return an unfitted pipeline: engineering -> preprocessing branch ``name``."""
     if name == "native_cat":
-        return ColumnTransformer(
+        columns = ColumnTransformer(
             [
-                ("num", SimpleImputer(strategy="median", add_indicator=True), cols["num_all"]),
-                ("cat", RareCategoryGrouper(min_frequency=10), cols["cat_all"]),
+                ("num", SimpleImputer(strategy="median", add_indicator=True), MODEL_NUMERIC_COLUMNS),
+                ("cat", RareCategoryGrouper(min_frequency=10), MODEL_CATEGORICAL_COLUMNS),
             ],
             remainder="drop",
             verbose_feature_names_out=False,
         ).set_output(transform="pandas")
-
-    if name == "scaled_ohe":
-        return ColumnTransformer(
+    elif name == "scaled_ohe":
+        columns = ColumnTransformer(
             [
                 (
                     "num_skew",
@@ -279,7 +227,7 @@ def _build_columns(name: str, feature_set: str = "engineered") -> ColumnTransfor
                             ("scale", RobustScaler()),
                         ]
                     ),
-                    cols["num_skew"],
+                    SKEWED_NUMERIC_COLUMNS,
                 ),
                 (
                     "num_rest",
@@ -289,7 +237,7 @@ def _build_columns(name: str, feature_set: str = "engineered") -> ColumnTransfor
                             ("scale", StandardScaler()),
                         ]
                     ),
-                    cols["num_rest"],
+                    OTHER_NUMERIC_COLUMNS,
                 ),
                 (
                     "cat_ohe",
@@ -299,15 +247,14 @@ def _build_columns(name: str, feature_set: str = "engineered") -> ColumnTransfor
                             ("ohe", OneHotEncoder(handle_unknown="ignore", sparse_output=False)),
                         ]
                     ),
-                    cols["cat_all"],
+                    MODEL_CATEGORICAL_COLUMNS,
                 ),
             ],
             remainder="drop",
             sparse_threshold=0.0,
             verbose_feature_names_out=False,
         )
+    else:
+        raise ValueError(f"unknown preprocessing: {name}; expected one of {PREPROCESSINGS}")
 
-    raise ValueError(f"unknown preprocessing: {name}; expected 'native_cat' or 'scaled_ohe'")
-
-
-PREPROCESSINGS = ("native_cat", "scaled_ohe")
+    return Pipeline([("engineer", BookingFeatureEngineer()), ("columns", columns)])

@@ -1,15 +1,15 @@
-"""Run the full Task B pipeline in the background: tune -> patch -> matrix -> studies -> audit -> report.
+"""Run the full Task B pipeline in the background: tune -> matrix -> sweep -> serve -> audit -> report.
 
 Resumable: completed steps are recorded in taskb_pipeline_state.json and skipped on rerun.
     python -u classification/experiments/taskb_pipeline.py
+
+Tuned hyperparameters are read from ``TUNED_PARAMS`` in ``classification/models.py``.
+Use ``--stop-after sweep`` to stop before the single-use holdout audit.
 """
 from __future__ import annotations
 
 import argparse
-import ast
 import json
-import pprint
-import re
 import sys
 import time
 import traceback
@@ -19,14 +19,13 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from classification import report as report_module
 from classification import run as run_module
 from classification import serve as serve_module
-from classification import report as report_module
 
 RESULTS = ROOT / "classification" / "experiments" / "results" / "taskb"
 TUNING = RESULTS / "tuning"
 STATE_PATH = RESULTS / "taskb_pipeline_state.json"
-MODELS_PATH = ROOT / "classification" / "models.py"
 ARTIFACTS = ROOT / "classification" / "artifacts"
 TRAIN_PATH = ROOT / "data" / "processed" / "train.csv"
 FAMILIES = ("logreg", "rf", "lgbm", "xgboost")
@@ -80,68 +79,6 @@ def step_tune() -> None:
     mark("tune")
 
 
-def step_patch_models() -> None:
-    if is_done("patch"):
-        log("patch: already applied")
-        return
-    payloads = {}
-    for family in FAMILIES:
-        payload = tuning_payload(family)
-        if not payload:
-            raise RuntimeError(f"tuning payload missing for {family}")
-        payloads[family] = payload["best_params"]
-
-    logreg = payloads["logreg"]
-    lgbm = {key: value for key, value in payloads["lgbm"].items()}
-    xgb = {key: value for key, value in payloads["xgboost"].items()}
-    params = {
-        "logreg": {
-            "C": logreg["C"],
-            "penalty": logreg["penalty"],
-            "solver": "liblinear" if logreg["penalty"] == "l1" else "lbfgs",
-        },
-        "rf": {
-            "n_estimators": payloads["rf"]["n_estimators"],
-            "max_depth": payloads["rf"]["max_depth"],
-            "min_samples_leaf": payloads["rf"]["min_samples_leaf"],
-            "max_features": payloads["rf"]["max_features"],
-            "criterion": payloads["rf"]["criterion"],
-        },
-        "lgbm": {
-            "n_estimators": lgbm["n_estimators"],
-            "learning_rate": lgbm["learning_rate"],
-            "num_leaves": lgbm["num_leaves"],
-            "min_child_samples": lgbm["min_child_samples"],
-            "subsample": lgbm["subsample"],
-            "subsample_freq": 1,
-            "colsample_bytree": lgbm["colsample_bytree"],
-            "reg_alpha": lgbm["reg_alpha"],
-            "reg_lambda": lgbm["reg_lambda"],
-            "min_data_per_group": lgbm["min_data_per_group"],
-            "cat_smooth": lgbm["cat_smooth"],
-        },
-        "xgboost": {
-            "n_estimators": xgb["n_estimators"],
-            "learning_rate": xgb["learning_rate"],
-            "max_depth": xgb["max_depth"],
-            "min_child_weight": xgb["min_child_weight"],
-            "subsample": xgb["subsample"],
-            "colsample_bytree": xgb["colsample_bytree"],
-            "reg_lambda": xgb["reg_lambda"],
-            "reg_alpha": xgb["reg_alpha"],
-            "gamma": xgb["gamma"],
-        },
-    }
-    text = MODELS_PATH.read_text(encoding="utf-8")
-    replacement = "TUNED_PARAMS = " + pprint.pformat(params, sort_dicts=False, width=110)
-    updated, count = re.subn(r"TUNED_PARAMS = \{.*?\n\}", replacement, text, count=1, flags=re.S)
-    if count != 1 or updated == text:
-        raise RuntimeError("could not patch TUNED_PARAMS in models.py")
-    MODELS_PATH.write_text(updated, encoding="utf-8")
-    log(f"patch: TUNED_PARAMS updated from tuning JSONs -> {json.dumps(params)[:200]}")
-    mark("patch", {"params": params})
-
-
 def step_matrix() -> None:
     if is_done("matrix"):
         log("matrix: already complete")
@@ -154,34 +91,8 @@ def step_matrix() -> None:
     mark("matrix")
 
 
-def step_dimreduce() -> None:
-    if is_done("dimreduce"):
-        log("dimreduce: already complete")
-        return
-    log("dimreduce: PCA/LDA study")
-    run_module.main(["dimreduce", "--out", str(RESULTS / "dimreduce")])
-    mark("dimreduce")
-
-
-def step_dedup_ablation() -> None:
-    if is_done("dedup-ablation"):
-        log("dedup-ablation: already complete")
-        return
-    log("dedup-ablation: keep-all grouped vs dedup-train grouped vs keep-all random")
-    run_module.main(["dedup-ablation", "--out", str(RESULTS / "dedup_ablation")])
-    mark("dedup-ablation")
-
-
-def step_temporal_check() -> None:
-    if is_done("temporal-check"):
-        log("temporal-check: already complete")
-        return
-    log("temporal-check: forward-in-time sanity check")
-    run_module.main(["temporal-check", "--out", str(RESULTS / "temporal_check")])
-    mark("temporal-check")
-
-
 def champion() -> tuple[str, float]:
+    """Pick the variant with the best mean development ROC-AUC across all folds."""
     path = RESULTS / "trials.jsonl"
     scores: dict[str, list[float]] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -190,13 +101,11 @@ def champion() -> tuple[str, float]:
         record = json.loads(line)
         if record.get("status") != "ok" or not isinstance(record.get("metrics"), dict):
             continue
-        if record.get("representation", "raw") != "raw":
-            continue
         if record.get("variant") not in VARIANT_NAMES:
             continue
         scores.setdefault(record["variant"], []).append(float(record["metrics"]["roc_auc"]))
     if not scores:
-        raise RuntimeError("no successful raw trials to pick a champion from")
+        raise RuntimeError("no successful trials to pick a champion from")
     ranked = sorted(((sum(values) / len(values), name) for name, values in scores.items()), reverse=True)
     best_mean, best = ranked[0]
     log(f"champion: {best} mean dev ROC-AUC {best_mean:.4f} over {len(scores[best])} folds")
@@ -258,15 +167,11 @@ def step_report() -> None:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--stop-after", default=None, choices=["tune", "patch", "matrix", "dimreduce", "dedup-ablation", "temporal-check", "sweep", "serve", "audit", "report"])
+    parser.add_argument("--stop-after", default=None, choices=["tune", "matrix", "sweep", "serve", "audit", "report"])
     args = parser.parse_args(argv)
     steps = [
         ("tune", step_tune),
-        ("patch", step_patch_models),
         ("matrix", step_matrix),
-        ("dimreduce", step_dimreduce),
-        ("dedup-ablation", step_dedup_ablation),
-        ("temporal-check", step_temporal_check),
         ("sweep", step_sweep),
         ("serve", step_serve),
         ("audit", step_audit),

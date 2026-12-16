@@ -5,11 +5,13 @@ import pandas as pd
 
 from classification import data
 from classification.features import (
+    ENGINEERED_CATEGORICAL_COLUMNS,
+    ENGINEERED_NUMERIC_COLUMNS,
     BookingFeatureEngineer,
     RareCategoryGrouper,
     build_preprocessor,
 )
-from classification.models import VARIANTS, build_pipeline
+from classification.models import VARIANT_NAMES, build_pipeline
 from classification.schema import PREBOOKING_COLUMNS, TARGET
 
 
@@ -46,6 +48,21 @@ def test_engineer_accepts_boolean_iscompany(raw_h2):
     assert set(out["IsCompany"].unique()) <= {0.0, 1.0}
 
 
+def test_engineer_builds_the_eight_extra_features(raw_h2):
+    X, y = raw_prebooking(raw_h2)
+    out = BookingFeatureEngineer().fit_transform(X, y)
+    for column in ENGINEERED_NUMERIC_COLUMNS + ENGINEERED_CATEGORICAL_COLUMNS:
+        assert column in out.columns
+    assert not {"TotalGuests", "ArrivalWeekISO", "HasSpecialRequests"} & set(out.columns)
+
+    nights = X["StaysInWeekendNights"].fillna(0) + X["StaysInWeekNights"].fillna(0)
+    np.testing.assert_allclose(out["TotalNights"], nights, equal_nan=True)
+    np.testing.assert_allclose(out["TotalStayCost"], X["ADR"] * nights, equal_nan=True)
+    assert out["PriorCancelRate"].between(0.0, 1.0).all()
+    assert out["ArrivalMonthSin"].between(-1.0, 1.0).all()
+    assert out["ArrivalMonthCos"].between(-1.0, 1.0).all()
+
+
 def test_missing_vs_other_separation():
     train = pd.DataFrame({"X": ["Missing"] * 5 + ["Common"] * 20 + ["Rare"] * 2})
     grouper = RareCategoryGrouper(min_frequency=10).fit(train)
@@ -54,58 +71,21 @@ def test_missing_vs_other_separation():
 
 
 def test_preprocessors_handle_unseen_and_unique_names(raw_h2):
-    X, y = raw_prebooking(raw_h2)
+    X, _ = raw_prebooking(raw_h2)
     unseen = X.copy()
     unseen["Meal"] = "ZZZ_UNSEEN"
     unseen["Country"] = "ZZZ_UNSEEN"
     unseen["Agent"] = "ZZZ_UNSEEN"
     unseen["IsCompany"] = True
     for name in ("native_cat", "scaled_ohe"):
-        for feature_set in ("engineered", "raw"):
-            pre = build_preprocessor(name, feature_set=feature_set)
-            # Both branches are strictly unsupervised (fit without y)
-            Xt = pre.fit_transform(X)
-            Xv = pre.transform(unseen)
-            assert Xt.shape[0] == len(X)
-            assert Xv.shape[0] == len(unseen)
-            names = list(pre.get_feature_names_out())
-            assert len(names) == len(set(names)), f"duplicate feature names in {name}/{feature_set}"
-
-
-def test_is_no_adult_with_kids_and_zero_guest_adr_safety(raw_h2):
-    X, y = raw_prebooking(raw_h2)
-    sample = X.head(3).copy().reset_index(drop=True)
-    # Row 0: adjoining kids-only room
-    sample.loc[0, "Adults"] = 0
-    sample.loc[0, "Children"] = 2
-    sample.loc[0, "Babies"] = 0
-    # Row 1: live zero-guest edge case (must never divide by zero in ADRPerGuest)
-    sample.loc[1, "Adults"] = 0
-    sample.loc[1, "Children"] = 0
-    sample.loc[1, "Babies"] = 0
-    sample.loc[1, "ADR"] = 120.0
-    # Row 2: normal adult room
-    sample.loc[2, "Adults"] = 2
-    sample.loc[2, "Children"] = 1
-    sample.loc[2, "Babies"] = 0
-
-    out = BookingFeatureEngineer().fit_transform(sample, y[:3])
-    assert list(out["IsNoAdultWithKids"]) == [1.0, 0.0, 0.0]
-    assert np.isfinite(out["ADRPerGuest"]).all()
-    assert out.loc[1, "ADRPerGuest"] == 120.0
-
-
-def test_pca_preprocessing_is_strictly_unsupervised(raw_h2):
-    X, y = raw_prebooking(raw_h2)
-    y_flipped = 1 - y
-    pipe_a = build_pipeline("logreg_baseline", seed=42, representation="pca")
-    pipe_b = build_pipeline("logreg_baseline", seed=42, representation="pca")
-    pipe_a.fit(X, y)
-    pipe_b.fit(X, y_flipped)
-    # Preprocessing + PCA projection must be identical regardless of y!
-    proj_a = pipe_a[:-1].transform(X)
-    proj_b = pipe_b[:-1].transform(X)
-    np.testing.assert_allclose(proj_a, proj_b, atol=1e-10)
+        pre = build_preprocessor(name)
+        # Both branches are strictly unsupervised (fit without y).
+        Xt = pre.fit_transform(X)
+        Xv = pre.transform(unseen)
+        assert Xt.shape[0] == len(X)
+        assert Xv.shape[0] == len(unseen)
+        names = list(pre.get_feature_names_out())
+        assert len(names) == len(set(names)), f"duplicate feature names in {name}"
 
 
 def test_native_cat_outputs_pandas_categories(raw_h2):
@@ -117,13 +97,9 @@ def test_native_cat_outputs_pandas_categories(raw_h2):
 
 
 def test_four_family_smoke(raw_h2):
-    from classification.models import missing_dependencies
-
     X, y = raw_prebooking(raw_h2)
-    for variant in VARIANTS:
-        if missing_dependencies(variant):
-            continue
-        pipeline = build_pipeline(variant.name, seed=42)
+    for variant in VARIANT_NAMES:
+        pipeline = build_pipeline(variant, seed=42)
         pipeline.fit(X, y)
         proba = pipeline.predict_proba(X)[:, 1]
         assert len(proba) == len(y)
