@@ -49,40 +49,32 @@ def lgbm_device() -> str:
     return "gpu" if lgbm_gpu_supported() else "cpu"
 
 
-TUNED_PARAMS = {
-    "logreg": {"C": 0.1616630746632614, "penalty": "l1", "solver": "liblinear"},
-    "rf": {
-        "n_estimators": 380,
-        "max_depth": 24,
-        "min_samples_leaf": 5,
-        "max_features": "sqrt",
-        "criterion": "entropy",
-    },
-    "lgbm": {
-        "n_estimators": 1058,
-        "learning_rate": 0.018711617627308705,
-        "num_leaves": 102,
-        "min_child_samples": 30,
-        "subsample": 0.6460699285813561,
-        "subsample_freq": 1,
-        "colsample_bytree": 0.559974471428071,
-        "reg_alpha": 0.0027443969840681764,
-        "reg_lambda": 0.024148441619338542,
-        "min_data_per_group": 135,
-        "cat_smooth": 59.852299575263594,
-    },
-    "xgboost": {
-        "n_estimators": 1000,
-        "learning_rate": 0.03,
-        "max_depth": 6,
-        "min_child_weight": 5.0,
-        "subsample": 0.8,
-        "colsample_bytree": 0.8,
-        "reg_lambda": 1.0,
-        "reg_alpha": 0.01,
-        "gamma": 0.0,
-    },
-}
+TUNED_PARAMS = {'logreg': {'C': 0.054851021564690405, 'penalty': 'l2', 'solver': 'lbfgs'},
+ 'rf': {'n_estimators': 312,
+        'max_depth': 30,
+        'min_samples_leaf': 5,
+        'max_features': 0.3,
+        'criterion': 'gini'},
+ 'lgbm': {'n_estimators': 817,
+          'learning_rate': 0.012000311789986152,
+          'num_leaves': 116,
+          'min_child_samples': 23,
+          'subsample': 0.9141000229914049,
+          'subsample_freq': 1,
+          'colsample_bytree': 0.8480131594857981,
+          'reg_alpha': 0.006296924866701078,
+          'reg_lambda': 0.07314408543803014,
+          'min_data_per_group': 128,
+          'cat_smooth': 74.70492491112037},
+ 'xgboost': {'n_estimators': 1100,
+             'learning_rate': 0.020152131944622776,
+             'max_depth': 8,
+             'min_child_weight': 4.785672369211071,
+             'subsample': 0.9850682749170117,
+             'colsample_bytree': 0.5578307199990513,
+             'reg_lambda': 1.5040201715590906,
+             'reg_alpha': 0.006792828974614087,
+             'gamma': 0.23893405032994347}}
 
 
 @dataclass(frozen=True)
