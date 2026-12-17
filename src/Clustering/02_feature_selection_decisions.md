@@ -1,5 +1,18 @@
 # Stage 2 | Feature selection decisions
 
+## Alternative with four features
+
+Keep this option for grouping bookings by timing, stay length and party size. The original feature set remains the working version.
+
+| Input | What it describes |
+|---|---|
+| LeadTime | How far in advance the guest booked |
+| TotalNights | Planned weekday and weekend nights added together |
+| Adults | Number of adults |
+| Children | Recorded child count, excluding Babies |
+
+This version leaves room type, meal, market segment and special requests available to describe the groups afterward. A booking with only a baby and adults has zero recorded children. Keep Babies in the raw data for profiling. Recorded details may have changed after booking. See [cleaning](03_data_cleaning_decisions.md#four-feature-alternative) and [scaling](04_preprocessing_decisions.md#four-feature-alternative).
+
 [Project plan](decisions.md) · [Feature selection notebook](../../notebooks/02_clustering_feature_selection.ipynb) · [Data cleaning decisions](03_data_cleaning_decisions.md)
 
 **Input preview.** See **Which columns could go into the model?** in [notebook 02](../../notebooks/02_clustering_feature_selection.ipynb). The preview keeps 13 candidate features in 14 columns because month uses two coordinates. DaysInWaitingList and DepositType remain in the raw table only. ADR, IsCanceled, ReservationStatus and ReservationStatusDate are reserved for describing clusters. CustomerType remains a candidate and the LeadTime comparison stays in the plan. No rows were filtered.

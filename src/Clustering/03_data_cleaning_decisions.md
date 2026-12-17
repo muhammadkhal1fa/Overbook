@@ -1,5 +1,11 @@
 # Stage 3 | Data cleaning decisions
 
+## Four-feature alternative
+
+Keep repeated records, require at least one adult and one overnight stay, and use Children alone. Fill missing child counts with the median calculated from the training rows. This was zero in H2. The median is an estimate. We do not know the actual counts.
+
+For the exploratory comparison, we kept the original split and restored the four missing-count bookings to training after checking for matching cleaned patterns in the other splits. Undefined segment or channel values were treated as unknown. Neither field enters the four-feature model. This gives 55,115 training rows for this option. The original [cleaning function](cleaning.py) still excludes those rows and produces 55,111 training rows after splitting.
+
 [Project plan](decisions.md) · [Data cleaning notebook](../../notebooks/03_clustering_data_cleaning.ipynb) · [Feature selection decisions](02_feature_selection_decisions.md)
 
 ## Current status

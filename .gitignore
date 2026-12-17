@@ -1,5 +1,8 @@
 .brud/
 
+# Local fitted models
+/artifacts/clustering/
+
 # Local self-study lessons and Jupyter checkpoints
 /notebooks/self_study/
 /notebooks/05a_clustering_fundamentals.ipynb

@@ -41,6 +41,32 @@ def make_kmeans_pipeline(*, seed: int = 42, preprocessing=None, **settings) -> P
     ])
 
 
+def assignment_details(
+    pipeline: Pipeline, inputs: pd.DataFrame, *, gap_threshold: float | None = None
+) -> pd.DataFrame:
+    """Report the two closest centers using the one-based group IDs in the notebooks.
+
+    The relative distance gap is zero for ties. It is not a probability.
+    Choose the optional review threshold on training inputs for this fitted pipeline.
+    """
+    if gap_threshold is not None and not 0 <= gap_threshold <= 1:
+        raise ValueError("gap_threshold must be between 0 and 1")
+    distances = np.asarray(pipeline.transform(inputs))
+    if distances.shape[1] < 2:
+        raise ValueError("At least two centers are required to compare distances")
+    nearest = np.argsort(distances, axis=1, kind="stable")[:, :2]
+    first, second = np.take_along_axis(distances, nearest, axis=1).T
+    gap = np.divide(second - first, second, out=np.zeros_like(second), where=second > 0)
+    result = pd.DataFrame({
+        "Group": nearest[:, 0] + 1,
+        "SecondCenter": nearest[:, 1] + 1,
+        "RelativeGap": gap,
+    }, index=inputs.index)
+    if gap_threshold is not None:
+        result["CloseCall"] = gap <= gap_threshold
+    return result
+
+
 def compare_cluster_counts(
     train, validation, *, k_values=range(2, 13), seeds=(42, 43, 44), n_init=10
 ):

@@ -1,5 +1,18 @@
 # Stage 4 | Preprocessing decisions
 
+## Four-feature alternative
+
+Fit the following transformations on training rows and reuse them unchanged for validation, test and new bookings.
+
+| Input | Transformation | Reason |
+|---|---|---|
+| LeadTime | Square root, then RobustScaler | Reduce the influence of unusually long booking windows. |
+| TotalNights | log1p, then RobustScaler | Keep long stays while reducing the effect of extreme lengths. |
+| Adults | StandardScaler | The middle half of the training counts has no spread, so the usual robust scaling divisor is zero. |
+| Children | Fill with the training median, then log1p without scaling | Keep the count while limiting the influence of uncommon larger families. |
+
+RobustScaler uses the median and the width of the middle half of the data. The function log1p computes the natural logarithm of one plus the count, so zero stays zero. This is a candidate for comparison across all four algorithms. The shared [preprocessor](preprocessing.py) and saved K-Means model still use the original inputs.
+
 [Project plan](decisions.md) | [Preprocessing notebook](../../notebooks/04_clustering_preprocessing.ipynb) | [Cleaning decisions](03_data_cleaning_decisions.md)
 
 ## Shared preprocessing for four models
