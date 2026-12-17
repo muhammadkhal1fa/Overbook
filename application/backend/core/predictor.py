@@ -8,7 +8,7 @@ import json
 import math
 import sys
 import threading
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
 
 import joblib
@@ -55,7 +55,7 @@ def model_info(task, model_id):
     raise InputError(f"No saved {task} model called '{model_id}'. Saved models: {known}.")
 
 
-@lru_cache(maxsize=None)
+@cache
 def load_model(task, model_id):
     """Loaded once per process and then kept in memory (the Random Forest file takes about 2.5 s to load)."""
     info = model_info(task, model_id)
@@ -68,7 +68,7 @@ def load_model(task, model_id):
     return loaded
 
 
-@lru_cache(maxsize=None)
+@cache
 def schema(task):
     path = ARTIFACTS / task / "input_schema.json"
     if not path.exists():
@@ -76,8 +76,12 @@ def schema(task):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _is_blank(v):
-    return v is None or (isinstance(v, float) and math.isnan(v)) or str(v).strip().lower() in ("", "null", "nan", "none")
+_BLANK_MARKERS = frozenset({"", "null", "nan", "none"})
+_COMPANY_BLANK_MARKERS = _BLANK_MARKERS | {"n/a", "na", "?", "-"}
+
+
+def _is_blank(v, markers=_BLANK_MARKERS):
+    return v is None or (isinstance(v, float) and math.isnan(v)) or str(v).strip().lower() in markers
 
 
 def _agent(v, blank="none"):
@@ -108,8 +112,7 @@ def prepare(task, data):
     df = data.copy()
     df.columns = [str(c).strip() for c in df.columns]
     if "IsCompany" not in df.columns and "Company" in df.columns:
-        markers = {"", "NULL", "N/A", "NA", "NAN", "NONE", "?", "-"}
-        df["IsCompany"] = df["Company"].map(lambda v: 0 if _is_blank(v) or str(v).strip().upper() in markers else 1)
+        df["IsCompany"] = df["Company"].map(lambda v: 0 if _is_blank(v, _COMPANY_BLANK_MARKERS) else 1)
     missing = [c for c in features if c not in df.columns]
     if missing:
         raise InputError(f"Missing column{'s' if len(missing) > 1 else ''}: {', '.join(missing)}. "
@@ -156,7 +159,7 @@ def fingerprints(task, df, X=None):
     return pd.util.hash_pandas_object(key, index=False).to_numpy()
 
 
-@lru_cache(maxsize=None)
+@cache
 def _training_rows(task):
     path = ARTIFACTS / task / "training_rows.npy"
     return np.load(path) if path.exists() else None
@@ -211,10 +214,11 @@ def predict_prepared(task, model_id, X):
 
 def threshold(task, model_id):
     """The probability above which a classification model says 'canceled'."""
-    for model in models(task):
-        if model["id"] == model_id:
-            return float(model.get("threshold") or 0.5)
-    return 0.5
+    try:
+        info = model_info(task, model_id)
+    except InputError:
+        return 0.5
+    return float(info.get("threshold") or 0.5)
 
 
 def booking_defaults(task):
@@ -238,7 +242,7 @@ def scores(y, p):
     y, p = y[keep], p[keep]
     e = p - y
     ss = np.sum((y - y.mean()) ** 2)
-    return {"rows": int(len(y)), "MAE": float(np.mean(np.abs(e))), "RMSE": float(np.sqrt(np.mean(e ** 2))),
+    return {"rows": len(y), "MAE": float(np.mean(np.abs(e))), "RMSE": float(np.sqrt(np.mean(e ** 2))),
             "R2": float(1 - np.sum(e ** 2) / ss) if ss > 0 else float("nan"), "Bias": float(np.mean(e))}
 
 
@@ -266,7 +270,7 @@ def classification_scores(y, p, threshold_value=0.5):
     f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
     both = len(np.unique(y)) == 2
     return {
-        "rows": int(len(y)),
+        "rows": len(y),
         "threshold": float(threshold_value),
         "ROC_AUC": _auc(p, y),
         "PR_AUC": float(average_precision_score(y, p)) if both else None,

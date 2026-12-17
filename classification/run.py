@@ -42,7 +42,6 @@ from classification.models import (
     FAMILIES,
     FAMILY,
     PREPROCESSING,
-    TUNED_PARAMS,
     build_model,
     build_pipeline,
     select_variants,
@@ -188,7 +187,7 @@ def block_bootstrap_ci(y_true, proba, fine_keys, coarse_keys, n_boot: int = 2000
     p = np.asarray(proba, dtype=float)
     weights = 1.0 / fine_block_sizes(fine_keys)
     order, unique_blocks, lengths = _sorted_blocks(np.asarray(coarse_keys))
-    n_blocks = int(len(unique_blocks))
+    n_blocks = len(unique_blocks)
     rng = np.random.default_rng(seed)
     row_aucs: list[float] = []
     block_aucs: list[float] = []
@@ -207,12 +206,12 @@ def block_bootstrap_ci(y_true, proba, fine_keys, coarse_keys, n_boot: int = 2000
             "std": float(arr.std(ddof=1)) if len(arr) > 1 else None,
             "ci_low": float(np.percentile(arr, 2.5)) if len(arr) else None,
             "ci_high": float(np.percentile(arr, 97.5)) if len(arr) else None,
-            "n_boot": int(len(arr)),
+            "n_boot": len(arr),
         }
 
     return {
         "n_blocks": n_blocks,
-        "n_rows": int(len(y)),
+        "n_rows": len(y),
         "row_weighted_roc_auc": ci(row_aucs),
         "block_uniform_roc_auc": ci(block_aucs),
     }
@@ -264,8 +263,8 @@ def run_fold(
         "seed": seed,
         "fold": fold,
         "data_sha256": data_sha256,
-        "n_train": int(len(X_train)),
-        "n_val": int(len(X_val)),
+        "n_train": len(X_train),
+        "n_val": len(X_val),
         "status": "failed",
         "error": None,
         "metrics": None,
@@ -397,7 +396,7 @@ def cmd_matrix(args) -> int:
             "updated_at": datetime.now(timezone.utc).isoformat(),
             "data": str(data_path),
             "data_sha256": sha256_file(data_path),
-            "rows": int(len(frame)),
+            "rows": len(frame),
             "target": TARGET,
             "seeds": seeds,
             "folds": folds,
@@ -583,7 +582,7 @@ def cmd_tune(args) -> int:
                 "n_trials_requested": n_trials,
                 "n_trials_completed": len(completed),
                 "n_trials_pruned": int(pruned_count),
-                "rows": int(len(frame)),
+                "rows": len(frame),
                 "elapsed_s": round(time.perf_counter() - started, 2),
                 "best_value": float(ranked[0].value),
                 "best_params": ranked[0].params,
@@ -731,7 +730,7 @@ def cmd_dimreduce(args) -> int:
         "finished_at": datetime.now(timezone.utc).isoformat(),
         "data": str(data_path),
         "data_sha256": sha256_file(data_path),
-        "rows": int(len(frame)),
+        "rows": len(frame),
         "target": TARGET,
         "folds": args.folds,
         "seed": args.seed,
@@ -791,7 +790,7 @@ def cmd_sweep(args) -> int:
         y_true, proba = prediction["y_true"], prediction["proba"]
         entry = {
             "folds": prediction["folds"],
-            "rows": int(len(y_true)),
+            "rows": len(y_true),
             "brier": float(brier_score_loss(y_true, proba)),
             "log_loss": float(log_loss(y_true, np.clip(proba, 1e-12, 1 - 1e-12), labels=[0, 1])),
             "ece_10": expected_calibration_error(y_true, proba, bins=10),
@@ -864,7 +863,7 @@ def cmd_sweep(args) -> int:
         "variant": champion,
         "seed": args.seed,
         "folds": folds,
-        "rows": int(len(y_true)),
+        "rows": len(y_true),
         "bookings": args.bookings,
         "best_f1_threshold": round(float(exact_thr), 6),
         "best_f1_exact": round(float(exact_f1), 6),
@@ -1041,8 +1040,8 @@ def cmd_audit(args) -> int:
         "variant": variant,
         "seed": args.seed,
         "threshold": threshold,
-        "dev_rows": int(len(dev)),
-        "holdout_rows": int(len(holdout)),
+        "dev_rows": len(dev),
+        "holdout_rows": len(holdout),
         "dev_sha256": sha256_file(dev_path),
         "holdout_sha256": current_hash,
         "lock_verified": True,

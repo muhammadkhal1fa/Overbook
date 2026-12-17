@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sys
 from datetime import datetime, timezone
@@ -17,17 +16,6 @@ import joblib
 import numpy as np
 import pandas as pd
 import sklearn
-from sklearn.metrics import (
-    accuracy_score,
-    average_precision_score,
-    brier_score_loss,
-    confusion_matrix,
-    f1_score,
-    log_loss,
-    precision_score,
-    recall_score,
-    roc_auc_score,
-)
 from sklearn.model_selection import StratifiedGroupKFold
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,32 +29,6 @@ from classification.schema import PREBOOKING_COLUMNS, TARGET, assert_no_leakage,
 
 SEED = 42
 DEFAULT_ARTIFACT_DIR = Path(__file__).resolve().parent / "artifacts"
-
-
-def tune_threshold(y_true: np.ndarray, proba: np.ndarray) -> tuple[float, float]:
-    """Exact F1-optimal probability threshold from the precision-recall curve."""
-    return find_f1_threshold(y_true, proba)
-
-
-def classification_metrics(y_true: np.ndarray, proba: np.ndarray, threshold: float) -> dict[str, Any]:
-    y_true = np.asarray(y_true, dtype=int)
-    proba = np.asarray(proba, dtype=float)
-    pred = (proba >= threshold).astype(int)
-    tn, fp, fn, tp = confusion_matrix(y_true, pred, labels=[0, 1]).ravel()
-    return {
-        "threshold": float(threshold),
-        "n": int(len(y_true)),
-        "positive_rate": float(y_true.mean()),
-        "accuracy": float(accuracy_score(y_true, pred)),
-        "precision": float(precision_score(y_true, pred, zero_division=0)),
-        "recall": float(recall_score(y_true, pred, zero_division=0)),
-        "f1": float(f1_score(y_true, pred, zero_division=0)),
-        "brier": float(brier_score_loss(y_true, proba)),
-        "log_loss": float(log_loss(y_true, np.clip(proba, 1e-12, 1 - 1e-12), labels=[0, 1])),
-        "roc_auc": float(roc_auc_score(y_true, proba)),
-        "pr_auc": float(average_precision_score(y_true, proba)),
-        "confusion_matrix": {"tn": int(tn), "fp": int(fp), "fn": int(fn), "tp": int(tp)},
-    }
 
 
 def train_classification(
@@ -93,7 +55,7 @@ def train_classification(
         fold_pipeline = build_pipeline(variant, seed=seed)
         fold_pipeline.fit(X.iloc[train_idx], y[train_idx])
         oof[val_idx] = fold_pipeline.predict_proba(X.iloc[val_idx])[:, 1]
-    oof_threshold, oof_best_f1 = tune_threshold(y, oof)
+    oof_threshold, oof_best_f1 = find_f1_threshold(y, oof)
     chosen_threshold = float(oof_threshold if threshold is None else threshold)
     fine_keys = fine_group_key(frame)
     views = compute_all_views(y, oof, fine_keys, chosen_threshold)
@@ -111,7 +73,7 @@ def train_classification(
         "model": variant,
         "algorithm": type(pipeline.named_steps["model"]).__name__,
         "seed": seed,
-        "rows": int(len(frame)),
+        "rows": len(frame),
         "feature_columns": PREBOOKING_COLUMNS,
         "threshold": chosen_threshold,
         "oof_best_f1": float(oof_best_f1),
@@ -148,7 +110,7 @@ def save_artifact(result: dict[str, Any], out_dir=None) -> Path:
     }
     joblib.dump(payload, artifact_path, compress=3)
 
-    digest = hashlib.sha256(artifact_path.read_bytes()).hexdigest()
+    digest = sha256_file(artifact_path)
     manifest = {
         "task": "classification",
         "target": TARGET,

@@ -21,7 +21,6 @@ Run from the repository root:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import shutil
 import sys
@@ -35,6 +34,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT))
 sys.path.insert(0, str(PROJECT / "application"))
 
+from classification.data import sha256_file  # noqa: E402
 from classification.schema import (  # noqa: E402
     PREBOOKING_COLUMNS,
     RAW_CATEGORICAL_PREBOOKING,
@@ -52,14 +52,6 @@ DISPLAY = {
     "xgboost_baseline": ("XGBoost", "Baseline", "boosting"),
     "xgboost_tuned": ("XGBoost", "Tuned", "boosting"),
 }
-
-
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def input_schema(train: pd.DataFrame) -> dict:
@@ -150,7 +142,7 @@ def main() -> None:
         sys.exit(f"Artifact file is missing: {source}")
 
     expected = info.get("sha256")
-    if expected and sha256(source) != expected:
+    if expected and sha256_file(source) != expected:
         sys.exit("Artifact SHA-256 does not match the manifest; refusing to export a different model.")
 
     train = pd.read_csv(args.data)

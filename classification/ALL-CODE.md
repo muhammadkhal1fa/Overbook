@@ -97,6 +97,23 @@ def clean_agent_id(series: pd.Series) -> pd.Series:
     return cleaned.astype(object)
 
 
+def normalise_frame(frame: pd.DataFrame, numeric_columns) -> pd.DataFrame:
+    """Strip spaces, turn NA markers into missing values, parse numeric fields."""
+    df = pd.DataFrame(frame).copy()
+    for column in df.columns:
+        df[column] = df[column].astype("string").str.strip()
+    df = df.replace(list(NA_MARKERS), np.nan)
+    for column in numeric_columns:
+        if column in df.columns:
+            if column == "IsCompany":
+                values = df[column].astype("string").str.lower()
+                df[column] = values.replace({"true": "1", "false": "0", "yes": "1", "no": "0"})
+            df[column] = pd.to_numeric(df[column], errors="coerce")
+    if "Agent" in df.columns:
+        df["Agent"] = clean_agent_id(df["Agent"])
+    return df
+
+
 def _hash_strings(values: pd.Series) -> np.ndarray:
     return pd.util.hash_pandas_object(values, index=False).to_numpy(dtype=np.uint64)
 
@@ -190,15 +207,14 @@ from classification.features import (
 )
 from classification.schema import (
     BANNED,
-    NA_MARKERS,
     NUMERIC_SOURCE_COLUMNS,
     PREBOOKING_COLUMNS,
     SOURCE_COLUMNS,
     TARGET,
     assert_no_leakage,
-    clean_agent_id,
     coarse_group_key,
     fine_group_key,
+    normalise_frame,
 )
 
 PREDICTION_POINT = "the instant the guest clicks Book Now"
@@ -242,14 +258,8 @@ def load_raw(path):
 
 
 def normalise(raw):
-    df = raw.copy()
-    for column in df.columns:
-        df[column] = df[column].astype("string").str.strip()
-    df = df.replace(list(NA_MARKERS), np.nan)
+    df = normalise_frame(raw, NUMERIC_SOURCE_COLUMNS)
     df["IsCompany"] = df["Company"].notna().astype(int)
-    for column in NUMERIC_SOURCE_COLUMNS:
-        df[column] = pd.to_numeric(df[column], errors="coerce")
-    df["Agent"] = clean_agent_id(df["Agent"])
     df = df.loc[df[TARGET].notna()].reset_index(drop=True)
     df[TARGET] = df[TARGET].astype(int)
     return df
@@ -281,13 +291,13 @@ def drop_impossible_glitches(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, 
 
     cleaned = df.loc[~glitch_mask].reset_index(drop=True)
     report = {
-        "rows_before_glitch_filter": int(len(df)),
+        "rows_before_glitch_filter": len(df),
         "zero_guests_dropped": int(zero_guests.sum()),
         "anomalous_babies_dropped": int(anomalous_babies.sum()),
         "extreme_adr_dropped": int(extreme_adr.sum()),
         "negative_adr_dropped": int(negative_adr.sum()),
         "total_glitches_dropped": int(glitch_mask.sum()),
-        "rows_after_glitch_filter": int(len(cleaned)),
+        "rows_after_glitch_filter": len(cleaned),
     }
     return cleaned, report
 
@@ -301,7 +311,7 @@ def apply_leakage(df):
     report = {
         "prediction_point": PREDICTION_POINT,
         "target": TARGET,
-        "rows": int(len(df)),
+        "rows": len(df),
         "banned_columns": banned,
         "dropped": dropped,
         "kept_columns": kept,
@@ -358,8 +368,8 @@ def split_grouped(clean, train_output, holdout_output, output=None, lock_output=
         "target": TARGET,
         "seed": seed,
         "n_splits": n_splits,
-        "rows_train": int(len(train)),
-        "rows_holdout": int(len(holdout)),
+        "rows_train": len(train),
+        "rows_holdout": len(holdout),
         "positive_rate_train": round(float(train[TARGET].mean()), 6),
         "positive_rate_holdout": round(float(holdout[TARGET].mean()), 6),
         "fine_groups_train": int(pd.Series(fine_group_key(train)).nunique()),
@@ -388,7 +398,7 @@ def build_pipeline_spec(train_path, output=None):
         "fitted": False,
         "prediction_point": PREDICTION_POINT,
         "target": TARGET,
-        "rows": int(len(frame)),
+        "rows": len(frame),
         "positive_rate": round(float(frame[TARGET].mean()), 6),
         "source_columns": PREBOOKING_COLUMNS,
         "engineered": {
@@ -423,7 +433,7 @@ def describe_frame(df, target=None):
             }
         )
     result = {
-        "rows": int(len(df)),
+        "rows": len(df),
         "columns": int(df.shape[1]),
         "column_details": details,
         "target": target if target in df.columns else None,
@@ -445,13 +455,13 @@ def block_diagnostics(frame):
     holdout_coarse = set(coarse.iloc[fine_folds[0]].tolist())
     rest_coarse = set(coarse.iloc[np.concatenate(fine_folds[1:])].tolist())
     return {
-        "rows": int(len(frame)),
-        "fine_groups": int(len(sizes)),
+        "rows": len(frame),
+        "fine_groups": len(sizes),
         "fine_singletons": int((sizes == 1).sum()),
         "fine_max_block_size": int(sizes.max()),
         "rows_in_multi_row_blocks": int(len(frame) - (sizes == 1).sum()),
         "coarse_groups": int(coarse.nunique()),
-        "coarse_groups_spanning_fine_only_split": int(len(holdout_coarse & rest_coarse)),
+        "coarse_groups_spanning_fine_only_split": len(holdout_coarse & rest_coarse),
     }
 
 
@@ -465,11 +475,11 @@ def run_prepare(input_path, outdir, output=None, target=TARGET, seed=42, n_split
     statuses.append("inspect:ok")
 
     frame = normalise(raw)
-    rows_after_normalise = int(len(frame))
+    rows_after_normalise = len(frame)
     target_rate_raw = round(float(frame[TARGET].mean()), 6)
     frame, glitch_report = drop_impossible_glitches(frame)
     diagnostics = block_diagnostics(frame)
-    diagnostics["rows_raw"] = int(len(raw))
+    diagnostics["rows_raw"] = len(raw)
     diagnostics["rows_after_normalise"] = rows_after_normalise
     diagnostics["target_rate_raw"] = target_rate_raw
     diagnostics["target_rate_clean"] = round(float(frame[TARGET].mean()), 6)
@@ -505,8 +515,8 @@ def run_prepare(input_path, outdir, output=None, target=TARGET, seed=42, n_split
         "seed": seed,
         "n_splits": n_splits,
         "statuses": statuses,
-        "rows_raw": int(len(raw)),
-        "rows_clean": int(len(clean)),
+        "rows_raw": len(raw),
+        "rows_clean": len(clean),
         "rows_train": lock["rows_train"],
         "rows_holdout": lock["rows_holdout"],
         "outputs": [],
@@ -605,12 +615,11 @@ from sklearn.preprocessing import OneHotEncoder, RobustScaler, StandardScaler
 
 from classification.schema import (
     MONTHS,
-    NA_MARKERS,
     PREBOOKING_COLUMNS,
     RAW_CATEGORICAL_PREBOOKING,
     RAW_NUMERIC_PREBOOKING,
     assert_no_leakage,
-    clean_agent_id,
+    normalise_frame,
 )
 
 # Extra numeric columns we build from the raw fields.
@@ -648,20 +657,7 @@ PREPROCESSINGS = ("native_cat", "scaled_ohe")
 
 
 def _normalise_input(frame: pd.DataFrame) -> pd.DataFrame:
-    """Strip spaces, turn NA markers into missing values, parse numeric fields."""
-    df = pd.DataFrame(frame).copy()
-    for column in df.columns:
-        df[column] = df[column].astype("string").str.strip()
-    df = df.replace(list(NA_MARKERS), np.nan)
-    for column in RAW_NUMERIC_PREBOOKING:
-        if column in df.columns:
-            if column == "IsCompany":
-                values = df[column].astype("string").str.lower()
-                df[column] = values.replace({"true": "1", "false": "0", "yes": "1", "no": "0"})
-            df[column] = pd.to_numeric(df[column], errors="coerce")
-    if "Agent" in df.columns:
-        df["Agent"] = clean_agent_id(df["Agent"])
-    return df
+    return normalise_frame(frame, RAW_NUMERIC_PREBOOKING)
 
 
 class BookingFeatureEngineer(TransformerMixin, BaseEstimator):
@@ -1085,7 +1081,6 @@ from classification.models import (
     FAMILIES,
     FAMILY,
     PREPROCESSING,
-    TUNED_PARAMS,
     build_model,
     build_pipeline,
     select_variants,
@@ -1231,7 +1226,7 @@ def block_bootstrap_ci(y_true, proba, fine_keys, coarse_keys, n_boot: int = 2000
     p = np.asarray(proba, dtype=float)
     weights = 1.0 / fine_block_sizes(fine_keys)
     order, unique_blocks, lengths = _sorted_blocks(np.asarray(coarse_keys))
-    n_blocks = int(len(unique_blocks))
+    n_blocks = len(unique_blocks)
     rng = np.random.default_rng(seed)
     row_aucs: list[float] = []
     block_aucs: list[float] = []
@@ -1250,12 +1245,12 @@ def block_bootstrap_ci(y_true, proba, fine_keys, coarse_keys, n_boot: int = 2000
             "std": float(arr.std(ddof=1)) if len(arr) > 1 else None,
             "ci_low": float(np.percentile(arr, 2.5)) if len(arr) else None,
             "ci_high": float(np.percentile(arr, 97.5)) if len(arr) else None,
-            "n_boot": int(len(arr)),
+            "n_boot": len(arr),
         }
 
     return {
         "n_blocks": n_blocks,
-        "n_rows": int(len(y)),
+        "n_rows": len(y),
         "row_weighted_roc_auc": ci(row_aucs),
         "block_uniform_roc_auc": ci(block_aucs),
     }
@@ -1307,8 +1302,8 @@ def run_fold(
         "seed": seed,
         "fold": fold,
         "data_sha256": data_sha256,
-        "n_train": int(len(X_train)),
-        "n_val": int(len(X_val)),
+        "n_train": len(X_train),
+        "n_val": len(X_val),
         "status": "failed",
         "error": None,
         "metrics": None,
@@ -1440,7 +1435,7 @@ def cmd_matrix(args) -> int:
             "updated_at": datetime.now(timezone.utc).isoformat(),
             "data": str(data_path),
             "data_sha256": sha256_file(data_path),
-            "rows": int(len(frame)),
+            "rows": len(frame),
             "target": TARGET,
             "seeds": seeds,
             "folds": folds,
@@ -1626,7 +1621,7 @@ def cmd_tune(args) -> int:
                 "n_trials_requested": n_trials,
                 "n_trials_completed": len(completed),
                 "n_trials_pruned": int(pruned_count),
-                "rows": int(len(frame)),
+                "rows": len(frame),
                 "elapsed_s": round(time.perf_counter() - started, 2),
                 "best_value": float(ranked[0].value),
                 "best_params": ranked[0].params,
@@ -1774,7 +1769,7 @@ def cmd_dimreduce(args) -> int:
         "finished_at": datetime.now(timezone.utc).isoformat(),
         "data": str(data_path),
         "data_sha256": sha256_file(data_path),
-        "rows": int(len(frame)),
+        "rows": len(frame),
         "target": TARGET,
         "folds": args.folds,
         "seed": args.seed,
@@ -1834,7 +1829,7 @@ def cmd_sweep(args) -> int:
         y_true, proba = prediction["y_true"], prediction["proba"]
         entry = {
             "folds": prediction["folds"],
-            "rows": int(len(y_true)),
+            "rows": len(y_true),
             "brier": float(brier_score_loss(y_true, proba)),
             "log_loss": float(log_loss(y_true, np.clip(proba, 1e-12, 1 - 1e-12), labels=[0, 1])),
             "ece_10": expected_calibration_error(y_true, proba, bins=10),
@@ -1907,7 +1902,7 @@ def cmd_sweep(args) -> int:
         "variant": champion,
         "seed": args.seed,
         "folds": folds,
-        "rows": int(len(y_true)),
+        "rows": len(y_true),
         "bookings": args.bookings,
         "best_f1_threshold": round(float(exact_thr), 6),
         "best_f1_exact": round(float(exact_f1), 6),
@@ -2084,8 +2079,8 @@ def cmd_audit(args) -> int:
         "variant": variant,
         "seed": args.seed,
         "threshold": threshold,
-        "dev_rows": int(len(dev)),
-        "holdout_rows": int(len(holdout)),
+        "dev_rows": len(dev),
+        "holdout_rows": len(holdout),
         "dev_sha256": sha256_file(dev_path),
         "holdout_sha256": current_hash,
         "lock_verified": True,
@@ -2210,7 +2205,6 @@ CLI: train final artifact, predict bookings.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sys
 from datetime import datetime, timezone
@@ -2221,17 +2215,6 @@ import joblib
 import numpy as np
 import pandas as pd
 import sklearn
-from sklearn.metrics import (
-    accuracy_score,
-    average_precision_score,
-    brier_score_loss,
-    confusion_matrix,
-    f1_score,
-    log_loss,
-    precision_score,
-    recall_score,
-    roc_auc_score,
-)
 from sklearn.model_selection import StratifiedGroupKFold
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -2245,32 +2228,6 @@ from classification.schema import PREBOOKING_COLUMNS, TARGET, assert_no_leakage,
 
 SEED = 42
 DEFAULT_ARTIFACT_DIR = Path(__file__).resolve().parent / "artifacts"
-
-
-def tune_threshold(y_true: np.ndarray, proba: np.ndarray) -> tuple[float, float]:
-    """Exact F1-optimal probability threshold from the precision-recall curve."""
-    return find_f1_threshold(y_true, proba)
-
-
-def classification_metrics(y_true: np.ndarray, proba: np.ndarray, threshold: float) -> dict[str, Any]:
-    y_true = np.asarray(y_true, dtype=int)
-    proba = np.asarray(proba, dtype=float)
-    pred = (proba >= threshold).astype(int)
-    tn, fp, fn, tp = confusion_matrix(y_true, pred, labels=[0, 1]).ravel()
-    return {
-        "threshold": float(threshold),
-        "n": int(len(y_true)),
-        "positive_rate": float(y_true.mean()),
-        "accuracy": float(accuracy_score(y_true, pred)),
-        "precision": float(precision_score(y_true, pred, zero_division=0)),
-        "recall": float(recall_score(y_true, pred, zero_division=0)),
-        "f1": float(f1_score(y_true, pred, zero_division=0)),
-        "brier": float(brier_score_loss(y_true, proba)),
-        "log_loss": float(log_loss(y_true, np.clip(proba, 1e-12, 1 - 1e-12), labels=[0, 1])),
-        "roc_auc": float(roc_auc_score(y_true, proba)),
-        "pr_auc": float(average_precision_score(y_true, proba)),
-        "confusion_matrix": {"tn": int(tn), "fp": int(fp), "fn": int(fn), "tp": int(tp)},
-    }
 
 
 def train_classification(
@@ -2297,7 +2254,7 @@ def train_classification(
         fold_pipeline = build_pipeline(variant, seed=seed)
         fold_pipeline.fit(X.iloc[train_idx], y[train_idx])
         oof[val_idx] = fold_pipeline.predict_proba(X.iloc[val_idx])[:, 1]
-    oof_threshold, oof_best_f1 = tune_threshold(y, oof)
+    oof_threshold, oof_best_f1 = find_f1_threshold(y, oof)
     chosen_threshold = float(oof_threshold if threshold is None else threshold)
     fine_keys = fine_group_key(frame)
     views = compute_all_views(y, oof, fine_keys, chosen_threshold)
@@ -2315,7 +2272,7 @@ def train_classification(
         "model": variant,
         "algorithm": type(pipeline.named_steps["model"]).__name__,
         "seed": seed,
-        "rows": int(len(frame)),
+        "rows": len(frame),
         "feature_columns": PREBOOKING_COLUMNS,
         "threshold": chosen_threshold,
         "oof_best_f1": float(oof_best_f1),
@@ -2352,7 +2309,7 @@ def save_artifact(result: dict[str, Any], out_dir=None) -> Path:
     }
     joblib.dump(payload, artifact_path, compress=3)
 
-    digest = hashlib.sha256(artifact_path.read_bytes()).hexdigest()
+    digest = sha256_file(artifact_path)
     manifest = {
         "task": "classification",
         "target": TARGET,
@@ -2866,7 +2823,6 @@ Run from the repository root:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import shutil
 import sys
@@ -2880,6 +2836,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT))
 sys.path.insert(0, str(PROJECT / "application"))
 
+from classification.data import sha256_file  # noqa: E402
 from classification.schema import (  # noqa: E402
     PREBOOKING_COLUMNS,
     RAW_CATEGORICAL_PREBOOKING,
@@ -2897,14 +2854,6 @@ DISPLAY = {
     "xgboost_baseline": ("XGBoost", "Baseline", "boosting"),
     "xgboost_tuned": ("XGBoost", "Tuned", "boosting"),
 }
-
-
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def input_schema(train: pd.DataFrame) -> dict:
@@ -2995,7 +2944,7 @@ def main() -> None:
         sys.exit(f"Artifact file is missing: {source}")
 
     expected = info.get("sha256")
-    if expected and sha256(source) != expected:
+    if expected and sha256_file(source) != expected:
         sys.exit("Artifact SHA-256 does not match the manifest; refusing to export a different model.")
 
     train = pd.read_csv(args.data)

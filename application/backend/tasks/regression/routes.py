@@ -57,7 +57,7 @@ def comparison():
                            "band_rows": [int((band == b).sum()) for b in bands]})
     if not series:
         raise HTTPException(404, "No test prediction files found for the saved models.")
-    return {"task": task, "test_rows": int(len(y)), "rows": rows, "months": months, "bands": bands, "series": series}
+    return {"task": task, "test_rows": len(y), "rows": rows, "months": months, "bands": bands, "series": series}
 
 
 def _rf_setting(p):

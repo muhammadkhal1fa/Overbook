@@ -74,6 +74,23 @@ def clean_agent_id(series: pd.Series) -> pd.Series:
     return cleaned.astype(object)
 
 
+def normalise_frame(frame: pd.DataFrame, numeric_columns) -> pd.DataFrame:
+    """Strip spaces, turn NA markers into missing values, parse numeric fields."""
+    df = pd.DataFrame(frame).copy()
+    for column in df.columns:
+        df[column] = df[column].astype("string").str.strip()
+    df = df.replace(list(NA_MARKERS), np.nan)
+    for column in numeric_columns:
+        if column in df.columns:
+            if column == "IsCompany":
+                values = df[column].astype("string").str.lower()
+                df[column] = values.replace({"true": "1", "false": "0", "yes": "1", "no": "0"})
+            df[column] = pd.to_numeric(df[column], errors="coerce")
+    if "Agent" in df.columns:
+        df["Agent"] = clean_agent_id(df["Agent"])
+    return df
+
+
 def _hash_strings(values: pd.Series) -> np.ndarray:
     return pd.util.hash_pandas_object(values, index=False).to_numpy(dtype=np.uint64)
 

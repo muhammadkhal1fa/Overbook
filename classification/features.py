@@ -37,12 +37,11 @@ from sklearn.preprocessing import OneHotEncoder, RobustScaler, StandardScaler
 
 from classification.schema import (
     MONTHS,
-    NA_MARKERS,
     PREBOOKING_COLUMNS,
     RAW_CATEGORICAL_PREBOOKING,
     RAW_NUMERIC_PREBOOKING,
     assert_no_leakage,
-    clean_agent_id,
+    normalise_frame,
 )
 
 # Extra numeric columns we build from the raw fields.
@@ -80,20 +79,7 @@ PREPROCESSINGS = ("native_cat", "scaled_ohe")
 
 
 def _normalise_input(frame: pd.DataFrame) -> pd.DataFrame:
-    """Strip spaces, turn NA markers into missing values, parse numeric fields."""
-    df = pd.DataFrame(frame).copy()
-    for column in df.columns:
-        df[column] = df[column].astype("string").str.strip()
-    df = df.replace(list(NA_MARKERS), np.nan)
-    for column in RAW_NUMERIC_PREBOOKING:
-        if column in df.columns:
-            if column == "IsCompany":
-                values = df[column].astype("string").str.lower()
-                df[column] = values.replace({"true": "1", "false": "0", "yes": "1", "no": "0"})
-            df[column] = pd.to_numeric(df[column], errors="coerce")
-    if "Agent" in df.columns:
-        df["Agent"] = clean_agent_id(df["Agent"])
-    return df
+    return normalise_frame(frame, RAW_NUMERIC_PREBOOKING)
 
 
 class BookingFeatureEngineer(TransformerMixin, BaseEstimator):

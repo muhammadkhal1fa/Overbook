@@ -30,15 +30,14 @@ from classification.features import (
 )
 from classification.schema import (
     BANNED,
-    NA_MARKERS,
     NUMERIC_SOURCE_COLUMNS,
     PREBOOKING_COLUMNS,
     SOURCE_COLUMNS,
     TARGET,
     assert_no_leakage,
-    clean_agent_id,
     coarse_group_key,
     fine_group_key,
+    normalise_frame,
 )
 
 PREDICTION_POINT = "the instant the guest clicks Book Now"
@@ -82,14 +81,8 @@ def load_raw(path):
 
 
 def normalise(raw):
-    df = raw.copy()
-    for column in df.columns:
-        df[column] = df[column].astype("string").str.strip()
-    df = df.replace(list(NA_MARKERS), np.nan)
+    df = normalise_frame(raw, NUMERIC_SOURCE_COLUMNS)
     df["IsCompany"] = df["Company"].notna().astype(int)
-    for column in NUMERIC_SOURCE_COLUMNS:
-        df[column] = pd.to_numeric(df[column], errors="coerce")
-    df["Agent"] = clean_agent_id(df["Agent"])
     df = df.loc[df[TARGET].notna()].reset_index(drop=True)
     df[TARGET] = df[TARGET].astype(int)
     return df
@@ -121,13 +114,13 @@ def drop_impossible_glitches(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, 
 
     cleaned = df.loc[~glitch_mask].reset_index(drop=True)
     report = {
-        "rows_before_glitch_filter": int(len(df)),
+        "rows_before_glitch_filter": len(df),
         "zero_guests_dropped": int(zero_guests.sum()),
         "anomalous_babies_dropped": int(anomalous_babies.sum()),
         "extreme_adr_dropped": int(extreme_adr.sum()),
         "negative_adr_dropped": int(negative_adr.sum()),
         "total_glitches_dropped": int(glitch_mask.sum()),
-        "rows_after_glitch_filter": int(len(cleaned)),
+        "rows_after_glitch_filter": len(cleaned),
     }
     return cleaned, report
 
@@ -141,7 +134,7 @@ def apply_leakage(df):
     report = {
         "prediction_point": PREDICTION_POINT,
         "target": TARGET,
-        "rows": int(len(df)),
+        "rows": len(df),
         "banned_columns": banned,
         "dropped": dropped,
         "kept_columns": kept,
@@ -198,8 +191,8 @@ def split_grouped(clean, train_output, holdout_output, output=None, lock_output=
         "target": TARGET,
         "seed": seed,
         "n_splits": n_splits,
-        "rows_train": int(len(train)),
-        "rows_holdout": int(len(holdout)),
+        "rows_train": len(train),
+        "rows_holdout": len(holdout),
         "positive_rate_train": round(float(train[TARGET].mean()), 6),
         "positive_rate_holdout": round(float(holdout[TARGET].mean()), 6),
         "fine_groups_train": int(pd.Series(fine_group_key(train)).nunique()),
@@ -228,7 +221,7 @@ def build_pipeline_spec(train_path, output=None):
         "fitted": False,
         "prediction_point": PREDICTION_POINT,
         "target": TARGET,
-        "rows": int(len(frame)),
+        "rows": len(frame),
         "positive_rate": round(float(frame[TARGET].mean()), 6),
         "source_columns": PREBOOKING_COLUMNS,
         "engineered": {
@@ -263,7 +256,7 @@ def describe_frame(df, target=None):
             }
         )
     result = {
-        "rows": int(len(df)),
+        "rows": len(df),
         "columns": int(df.shape[1]),
         "column_details": details,
         "target": target if target in df.columns else None,
@@ -285,13 +278,13 @@ def block_diagnostics(frame):
     holdout_coarse = set(coarse.iloc[fine_folds[0]].tolist())
     rest_coarse = set(coarse.iloc[np.concatenate(fine_folds[1:])].tolist())
     return {
-        "rows": int(len(frame)),
-        "fine_groups": int(len(sizes)),
+        "rows": len(frame),
+        "fine_groups": len(sizes),
         "fine_singletons": int((sizes == 1).sum()),
         "fine_max_block_size": int(sizes.max()),
         "rows_in_multi_row_blocks": int(len(frame) - (sizes == 1).sum()),
         "coarse_groups": int(coarse.nunique()),
-        "coarse_groups_spanning_fine_only_split": int(len(holdout_coarse & rest_coarse)),
+        "coarse_groups_spanning_fine_only_split": len(holdout_coarse & rest_coarse),
     }
 
 
@@ -305,11 +298,11 @@ def run_prepare(input_path, outdir, output=None, target=TARGET, seed=42, n_split
     statuses.append("inspect:ok")
 
     frame = normalise(raw)
-    rows_after_normalise = int(len(frame))
+    rows_after_normalise = len(frame)
     target_rate_raw = round(float(frame[TARGET].mean()), 6)
     frame, glitch_report = drop_impossible_glitches(frame)
     diagnostics = block_diagnostics(frame)
-    diagnostics["rows_raw"] = int(len(raw))
+    diagnostics["rows_raw"] = len(raw)
     diagnostics["rows_after_normalise"] = rows_after_normalise
     diagnostics["target_rate_raw"] = target_rate_raw
     diagnostics["target_rate_clean"] = round(float(frame[TARGET].mean()), 6)
@@ -345,8 +338,8 @@ def run_prepare(input_path, outdir, output=None, target=TARGET, seed=42, n_split
         "seed": seed,
         "n_splits": n_splits,
         "statuses": statuses,
-        "rows_raw": int(len(raw)),
-        "rows_clean": int(len(clean)),
+        "rows_raw": len(raw),
+        "rows_clean": len(clean),
         "rows_train": lock["rows_train"],
         "rows_holdout": lock["rows_holdout"],
         "outputs": [],

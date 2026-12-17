@@ -7,7 +7,6 @@ kept in memory for prediction. Models come only from the saved models (models/re
 files) through src.inference.predictor. Nothing is trained when the app starts or runs.
 """
 import io
-import json
 import re
 import threading
 import time
@@ -28,11 +27,9 @@ from backend.core import predictor
 
 APP_DIR = Path(__file__).resolve().parent
 STATIC = APP_DIR.parent / "frontend"
-TASKS = ("regression", "classification", "clustering")
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
           "November", "December"]
 MONTH_INDEX = {m: i for i, m in enumerate(MONTHS)}
-TRAINING_END = pd.Timestamp("2017-05-01")  # the models learned from arrivals before this date
 MAX_UPLOAD_MB = 60
 KEEP_DATASETS = 3  # uploaded files kept in memory (the most recent ones)
 
@@ -93,7 +90,7 @@ def read_csv(body: bytes):
 
 
 def _num(v):
-    if isinstance(v, (np.integer,)):
+    if isinstance(v, np.integer):
         return int(v)
     if isinstance(v, (np.floating, float)):
         return None if np.isnan(v) else float(v)
@@ -109,8 +106,8 @@ def arrival_dates(df):
     if not {"ArrivalDateYear", "ArrivalDateMonth", "ArrivalDateDayOfMonth"} <= set(df.columns):
         return None
     month = df.ArrivalDateMonth.map(MONTH_INDEX)
-    return pd.to_datetime(dict(year=_col(df, "ArrivalDateYear"), month=month + 1,
-                               day=_col(df, "ArrivalDateDayOfMonth")), errors="coerce")
+    return pd.to_datetime({"year": _col(df, "ArrivalDateYear"), "month": month + 1,
+                           "day": _col(df, "ArrivalDateDayOfMonth")}, errors="coerce")
 
 
 def priced_mask(df, adr):
@@ -147,9 +144,8 @@ def analyse(df, name):
     valid = None
 
     arrival = arrival_dates(df)
-    if arrival is not None:
-        if arrival.notna().any():
-            summary.update(first_arrival=f"{arrival.min():%Y-%m-%d}", last_arrival=f"{arrival.max():%Y-%m-%d}")
+    if arrival is not None and arrival.notna().any():
+        summary.update(first_arrival=f"{arrival.min():%Y-%m-%d}", last_arrival=f"{arrival.max():%Y-%m-%d}")
     if canceled is not None:
         summary["cancel_rate"] = _num(canceled.mean())
     if "LeadTime" in cols:
@@ -166,8 +162,8 @@ def analyse(df, name):
                           "a": adr.where(valid) if valid is not None else np.nan}).groupby("m")
         by = g.agg(bookings=("m", "size"), canceled=("c", "sum"), adr=("a", "mean")).reindex(range(12))
         charts["by_month"] = {"labels": [m[:3] for m in MONTHS],
-                              "bookings": [int(v) if v == v else 0 for v in by.bookings],
-                              "canceled": [int(v) if v == v else 0 for v in by.canceled] if canceled is not None else None,
+                              "bookings": [int(v) if pd.notna(v) else 0 for v in by.bookings],
+                              "canceled": [int(v) if pd.notna(v) else 0 for v in by.canceled] if canceled is not None else None,
                               "adr": [_num(v) for v in by.adr] if valid is not None else None}
     if "MarketSegment" in cols:
         seg = df.MarketSegment.fillna("(missing)").value_counts()
@@ -175,26 +171,18 @@ def analyse(df, name):
                                "cancel_rate": _num(canceled[df.MarketSegment == s].mean()) if canceled is not None else None}
                               for s, c in seg.items()]
 
-    try:
-        predictor.prepare("regression", df)
-        regression = {"ready": True, "message": f"All {len(predictor.schema('regression')['features'])} columns the "
-                                                f"ADR models need are present."}
-    except predictor.InputError as e:
-        regression = {"ready": False, "message": str(e)}
-    except predictor.NotExportedError as e:
-        regression = {"ready": False, "message": str(e)}
+    readiness = {}
+    for task, label in (("regression", "ADR"), ("classification", "cancellation")):
+        try:
+            predictor.prepare(task, df)
+            readiness[task] = {
+                "ready": True,
+                "message": f"All {len(predictor.schema(task)['features'])} columns the {label} models need are present.",
+            }
+        except (predictor.InputError, predictor.NotExportedError) as e:
+            readiness[task] = {"ready": False, "message": str(e)}
 
-    try:
-        predictor.prepare("classification", df)
-        classification = {"ready": True,
-                          "message": f"All {len(predictor.schema('classification')['features'])} columns the "
-                                     f"cancellation models need are present."}
-    except predictor.InputError as e:
-        classification = {"ready": False, "message": str(e)}
-    except predictor.NotExportedError as e:
-        classification = {"ready": False, "message": str(e)}
-
-    return {"summary": summary, "charts": charts, "regression": regression, "classification": classification,
+    return {"summary": summary, "charts": charts, **readiness,
             "columns": [{"name": c, "type": "number" if pd.api.types.is_numeric_dtype(df[c]) else "text",
                          "unique": int(df[c].nunique()), "missing": int(missing[c]),
                          "example": str(df[c].dropna().iloc[0]) if df[c].notna().any() else ""} for c in df.columns]}
@@ -251,14 +239,14 @@ PREVIEW_COLUMNS = ["ReservedRoomType", "MarketSegment", "Adults", "LeadTime", "S
 
 
 def probability_histogram(values, step=0.05):
-    edges = [round(i * step, 2) for i in range(int(round(1 / step)) + 1)]
+    edges = [round(i * step, 2) for i in range(round(1 / step) + 1)]
     counts, _ = np.histogram(np.clip(values, 0, 1 - 1e-12), bins=edges)
     return {"labels": [f"{a:.2f}" for a in edges[:-1]], "values": [int(c) for c in counts]}
 
 
 def calibration_bins(values, actual, step=0.1, min_rows=10):
     """Does '60% chance' really mean 6 in 10 canceled? Predicted probability vs observed rate, per bin."""
-    edges = np.linspace(0, 1, int(round(1 / step)) + 1)
+    edges = np.linspace(0, 1, round(1 / step) + 1)
     bins = np.clip(np.digitize(values, edges[1:-1]), 0, len(edges) - 2)
     rows = []
     for i in range(len(edges) - 1):
@@ -269,9 +257,21 @@ def calibration_bins(values, actual, step=0.1, min_rows=10):
     return rows
 
 
-def _classification_predictions(out, pred, df, info, seen, dataset_id, task, model_id, arrival):
+def _preview(df, arrival, pred):
+    head = df.head(50)
+    cols = [c for c in PREVIEW_COLUMNS if c in df.columns]
+    rows = []
+    for i, (_, r) in enumerate(head.iterrows()):
+        row = {"Arrival": f"{arrival.iloc[i]:%Y-%m-%d}" if arrival is not None and pd.notna(arrival.iloc[i]) else ""}
+        row.update({c: _num(r[c]) if not isinstance(r[c], str) else r[c] for c in cols})
+        row["Predicted"] = float(pred[i])
+        rows.append(row)
+    return {"columns": (["Arrival"] if arrival is not None else []) + cols, "rows": rows}
+
+
+def _classification_predictions(out, pred, df, info, seen, arrival):
     """The classification half of /predict: probabilities, flagged bookings, and accuracy when IsCanceled is present."""
-    target = predictor.schema(task).get("target", "IsCanceled")
+    target = info.get("target", "IsCanceled")
     thr = float(info.get("threshold") or 0.5)
     out["threshold"] = thr
     out["hist"] = probability_histogram(pred)
@@ -294,19 +294,14 @@ def _classification_predictions(out, pred, df, info, seen, dataset_id, task, mod
         out["calibration"] = calibration_bins(pred[keep], (y[keep] > 0).astype(float))
     out["target"] = target
 
-    head = df.head(50)
-    cols = [c for c in PREVIEW_COLUMNS if c in df.columns]
-    rows = []
-    for i, (_, r) in enumerate(head.iterrows()):
-        row = {"Arrival": f"{arrival.iloc[i]:%Y-%m-%d}" if arrival is not None and pd.notna(arrival.iloc[i]) else ""}
-        row.update({c: _num(r[c]) if not isinstance(r[c], str) else r[c] for c in cols})
+    preview = _preview(df, arrival, pred)
+    for i, row in enumerate(preview["rows"]):
         row["Predicted"] = round(float(pred[i]), 4)
         row["PredictedLabel"] = "Canceled" if pred[i] >= thr else "Not canceled"
         if has_actual:
             row["Actual"] = int(actual.iloc[i] > 0) if pd.notna(actual.iloc[i]) else None
             row["Scored"] = bool(pd.notna(actual.iloc[i]))
-        rows.append(row)
-    out["preview"] = {"columns": (["Arrival"] if arrival is not None else []) + cols, "rows": rows}
+    out["preview"] = preview
     return out
 
 
@@ -327,18 +322,18 @@ def predict_dataset(dataset_id: str, task: str, model_id: str):
     pred, df = p["pred"], entry["df"]
     seen = pd.Series(p["seen"] if p["seen"] is not None else False, index=df.index)
     arrival = arrival_dates(df)
-    out = {"rows": int(len(pred)), "seconds": round(p["seconds"], 2), "unknown": p["unknown"],
+    out = {"rows": len(pred), "seconds": round(p["seconds"], 2), "unknown": p["unknown"],
            "model": {"id": info["id"], "name": info["name"], "variant": info["variant"], "test": info["test"]},
            "stats": {"mean": float(pred.mean()), "median": float(np.median(pred)), "min": float(pred.min()),
                      "max": float(pred.max())},
-           "hist": histogram(pred),
            "download": f"/api/datasets/{dataset_id}/predictions/{task}/{model_id}.csv"}
     if p["seen"] is not None:
         out["seen_in_training"] = float(seen.mean())
 
     if task == "classification":
-        return _classification_predictions(out, pred, df, info, seen, dataset_id, task, model_id, arrival)
+        return _classification_predictions(out, pred, df, info, seen, arrival)
 
+    out["hist"] = histogram(pred)
     if "ADR" in df.columns:
         adr = _col(df, "ADR")
         priced = priced_mask(df, adr)
@@ -353,18 +348,12 @@ def predict_dataset(dataset_id: str, task: str, model_id: str):
         out["scatter"] = {"actual": adr.to_numpy()[pick].round(2).tolist(), "predicted": pred[pick].round(2).tolist(),
                           "after": (~seen.to_numpy()[pick]).tolist()}
 
-    head = df.head(50)
-    cols = [c for c in PREVIEW_COLUMNS if c in df.columns]
-    rows = []
-    for i, (_, r) in enumerate(head.iterrows()):
-        row = {"Arrival": f"{arrival.iloc[i]:%Y-%m-%d}" if arrival is not None and pd.notna(arrival.iloc[i]) else ""}
-        row.update({c: _num(r[c]) if not isinstance(r[c], str) else r[c] for c in cols})
-        row["Predicted"] = float(pred[i])
-        if "ADR" in df.columns:
-            row["Actual"] = _num(pd.to_numeric(r["ADR"], errors="coerce"))
+    preview = _preview(df, arrival, pred)
+    if "ADR" in df.columns:
+        for i, row in enumerate(preview["rows"]):
+            row["Actual"] = _num(pd.to_numeric(df["ADR"].iloc[i], errors="coerce"))
             row["Scored"] = bool(priced.iloc[i])  # False: no real room price, so left out of the scores
-        rows.append(row)
-    out["preview"] = {"columns": (["Arrival"] if arrival is not None else []) + cols, "rows": rows}
+    out["preview"] = preview
     return out
 
 
@@ -398,7 +387,7 @@ def forget_dataset(dataset_id: str):
 
 @app.get("/api/models/{task}")
 def list_models(task: str):
-    if task not in TASKS:
+    if task not in tasks.TASKS:
         raise HTTPException(404, f"Unknown task '{task}'")
     try:
         return {"task": task, "models": predictor.models(task)}
