@@ -1,7 +1,3 @@
-"""Single source of truth for columns, the leakage firewall and grouping.
-
-Every other module imports its column constants from here.
-"""
 from __future__ import annotations
 
 import numpy as np
@@ -49,46 +45,17 @@ NUMERIC_SOURCE_COLUMNS = [
 
 NA_MARKERS = {"NULL", "N/A", "NA", "NAN", "NONE", "?", "-", ""}
 
-BANNED_REASONS = {
-    "ReservationStatus": (
-        "direct_outcome",
-        "Direct outcome recorded after the decision; label leakage.",
-    ),
-    "ReservationStatusDate": (
-        "direct_outcome",
-        "Direct outcome date recorded after the decision; label leakage.",
-    ),
-    "AssignedRoomType": (
-        "post_booking",
-        "Assigned at check-in, after the Book Now prediction point; temporal leakage.",
-    ),
-    "BookingChanges": (
-        "post_booking",
-        "Amendments made after the booking; temporal leakage.",
-    ),
-    "DaysInWaitingList": (
-        "post_booking",
-        "Waiting-list time before confirmation; temporal leakage.",
-    ),
-    "ArrivalDateWeekNumber": (
-        "inconsistent",
-        "53.8% disagrees with the actual arrival date; raw ArrivalDateMonth is used instead.",
-    ),
-    "Company": (
-        "mostly_missing",
-        "Raw 95.35%-NULL ID; replaced by the binary IsCompany feature.",
-    ),
-    "IsCanceled": (
-        "target",
-        "Label: kept as y only, never as a model feature.",
-    ),
-    "SourceRowNumber": (
-        "identifier",
-        "Row identifier; no signal and leaks ordering.",
-    ),
+BANNED = {
+    "ReservationStatus",
+    "ReservationStatusDate",
+    "AssignedRoomType",
+    "BookingChanges",
+    "DaysInWaitingList",
+    "ArrivalDateWeekNumber",
+    "Company",
+    "IsCanceled",
+    "SourceRowNumber",
 }
-
-BANNED = set(BANNED_REASONS)
 
 AGENCY_SEGMENTS = {"Groups", "Offline TA/TO", "Online TA", "Corporate"}
 

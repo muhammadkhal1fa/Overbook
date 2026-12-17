@@ -1,0 +1,355 @@
+/* A classification model page: report scores, predictions for the uploaded file (probabilities, flagged
+   bookings, accuracy against the file's IsCanceled), and a live single-booking form generated from the schema. */
+import { ICONS, api, barChart, dataset, dec, esc, explain, head, int, kpi, loading, modelIcon, pct, svg, uploadFirst, view } from "../core.js";
+import { getPredictions, isoWeek, MONTHS } from "./model.js";
+
+const DATE_FIELDS = ["ArrivalDateYear", "ArrivalDateMonth", "ArrivalDateWeekNumber", "ArrivalDateDayOfMonth"];
+const LABELS = {
+  ArrivalDateYear: "Arrival year", ArrivalDateMonth: "Arrival month", ArrivalDateWeekNumber: "Arrival week",
+  ArrivalDateDayOfMonth: "Arrival day", StaysInWeekendNights: "Weekend nights", StaysInWeekNights: "Week nights",
+  Adults: "Adults", Children: "Children", Babies: "Babies", Meal: "Meal plan", Country: "Country",
+  MarketSegment: "Market segment", DistributionChannel: "Channel", ReservedRoomType: "Room type",
+  DepositType: "Deposit type", Agent: "Agent ID", CustomerType: "Customer type", IsRepeatedGuest: "Repeated guest",
+  PreviousCancellations: "Earlier cancellations", PreviousBookingsNotCanceled: "Earlier stays kept",
+  ADR: "Average daily rate (€)", RequiredCarParkingSpaces: "Parking spaces", TotalOfSpecialRequests: "Special requests",
+  IsCompany: "Company booking", LeadTime: "Lead time (days)",
+};
+const GROUPS = [
+  ["Stay", ["date", "LeadTime", "StaysInWeekNights", "StaysInWeekendNights"]],
+  ["Guests", ["Adults", "Children", "Babies", "IsRepeatedGuest", "CustomerType", "Country", "IsCompany"]],
+  ["Booking", ["ReservedRoomType", "Meal", "MarketSegment", "DistributionChannel", "Agent", "DepositType", "RequiredCarParkingSpaces", "TotalOfSpecialRequests", "ADR"]],
+  ["History", ["PreviousCancellations", "PreviousBookingsNotCanceled"]],
+];
+const state = JSON.parse(sessionStorage.getItem("clf-booking") || "null") || {};
+let date = sessionStorage.getItem("clf-date") || "2017-07-14";
+const ui = { timer: null, seq: 0, shown: null };
+
+const label = (c) => LABELS[c] || c.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (s) => s.toUpperCase());
+
+function fromDate(value) {
+  const [y, m, d] = value.split("-").map(Number);
+  if (!y || !m || !d) return null;
+  return { ArrivalDateYear: y, ArrivalDateMonth: MONTHS[m - 1], ArrivalDateWeekNumber: isoWeek(y, m - 1, d), ArrivalDateDayOfMonth: d };
+}
+
+function formBooking(sch) {
+  const out = {};
+  for (const c of sch.features) {
+    if (DATE_FIELDS.includes(c)) out[c] = fromDate(date)[c];
+    else out[c] = state[c] ?? sch.columns[c].default;
+  }
+  return out;
+}
+
+function field(c, spec) {
+  const id = `f-${c}`, v = state[c] ?? spec.default;
+  if (spec.kind === "number") {
+    const step = c === "ADR" ? "0.01" : "1";
+    return `<div class="field"><label for="${id}">${esc(label(c))}</label>
+      <input id="${id}" name="${c}" type="number" min="0" step="${step}" value="${esc(v)}"></div>`;
+  }
+  if (spec.values.length <= 14 && c !== "Agent" && c !== "Country") {
+    return `<div class="field"><label for="${id}">${esc(label(c))}</label><select id="${id}" name="${c}">
+      ${spec.values.map((x) => `<option value="${esc(x)}"${String(v) === String(x) ? " selected" : ""}>${esc(x)}</option>`).join("")}
+    </select></div>`;
+  }
+  const listId = `dl-${c}`;
+  const shown = spec.values.slice(0, 400).map((x, i) => `<option value="${esc(x)}">${spec.counts ? int(spec.counts[i]) + " bookings" : ""}</option>`).join("");
+  return `<div class="field${spec.note ? " wide" : ""}"><label for="${id}">${esc(label(c))}${spec.note ? `<span class="hint">${esc(spec.note)}</span>` : ""}</label>
+    <input id="${id}" name="${c}" list="${listId}" value="${esc(v)}"><datalist id="${listId}">${shown}</datalist></div>`;
+}
+
+function formHtml(sch) {
+  const done = new Set(["date", ...DATE_FIELDS]);
+  const known = new Set([...GROUPS.flatMap(([, cs]) => cs), ...DATE_FIELDS]);
+  const groups = GROUPS.map(([title, cols]) => [title, cols.filter((c) => c === "date" || sch.features.includes(c))]);
+  const rest = sch.features.filter((c) => !known.has(c));
+  if (rest.length) groups.push(["Other", rest]);
+  return groups.map(([title, cols]) => `<div class="form-group"><div class="group-title">${title}</div><div class="fields">
+    ${cols.map((c) => {
+      if (c === "date") return `<div class="field"><label for="f-clf-date">Arrival date</label>
+        <input id="f-clf-date" type="date" value="${esc(date)}"><div class="derived" id="clf-derived"></div></div>`;
+      done.add(c);
+      return field(c, sch.columns[c]);
+    }).join("")}
+  </div></div>`).join("");
+}
+
+function calibrationChart(rows) {
+  const W = 560, H = 250, L = 46, R = 14, T = 12, B = 34, pw = W - L - R, ph = H - T - B;
+  const X = (v) => L + pw * v, Y = (v) => T + ph * (1 - v);
+  let grid = "";
+  for (let k = 0; k <= 4; k++) {
+    const v = k / 4, y = Y(v);
+    grid += `<line class="grid-line" x1="${L}" x2="${W - R}" y1="${y}" y2="${y}"/>
+      <text x="${L - 8}" y="${y + 4}" text-anchor="end">${Math.round(v * 100)}%</text>
+      <text x="${X(v)}" y="${H - 10}" text-anchor="middle">${Math.round(v * 100)}%</text>`;
+  }
+  const dots = rows.map((r) => `<g class="item"><title>${esc(r.bin)}: predicted ${pct(r.predicted, 0)}, actual ${pct(r.actual, 0)} (${int(r.rows)} bookings)</title>
+    <circle cx="${X(r.predicted).toFixed(1)}" cy="${Y(r.actual).toFixed(1)}" r="${Math.min(14, 4 + Math.sqrt(r.rows) / 12).toFixed(1)}" style="fill:var(--accent);opacity:.75"/></g>`).join("");
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Calibration: predicted probability against observed cancellation rate">
+    ${grid}<line x1="${L}" y1="${Y(1)}" x2="${W - R}" y2="${Y(0)}" stroke="currentColor" stroke-dasharray="4 4" opacity=".35"/>${dots}
+    <text x="${L + pw / 2}" y="${H - 1}" text-anchor="middle" style="font-size:11px">Mean predicted probability</text></svg>`;
+}
+
+export async function renderClfFile(task, m, box) {
+  const id = dataset.id(), name = sessionStorage.getItem("dataset-name");
+  if (!id) {
+    box.innerHTML = `<div class="placeholder">No file uploaded yet.<br><a class="btn primary" style="margin-top:14px" href="#/overview">${svg(ICONS.upload, 15)}Upload a CSV on the Data page</a></div>`;
+    return;
+  }
+  box.innerHTML = `<div class="placeholder"><div class="spinner"></div>Scoring every booking in <b>${esc(name)}</b> with ${esc(m.name)}…</div>`;
+  let p;
+  try {
+    p = await getPredictions(task, m);
+  } catch (e) {
+    if (e.status === 404) dataset.clear();
+    box.innerHTML = `<div class="warn">${svg(ICONS.alert, 16)}<div><b>Cannot predict this file.</b> ${esc(e.message)}
+      ${e.status === 404 ? ' <a href="#/overview">Upload again</a>' : ""}</div></div>`;
+    return;
+  }
+  const s = p.stats, thr = p.threshold, unknown = Object.entries(p.unknown || {});
+  const after = (p.scores || []).find((x) => x.key === "unseen");
+  const train = (p.scores || []).find((x) => x.key === "seen" && x.rows > 0);
+  const fmt = (v, d = 3) => (v == null || Number.isNaN(v) ? "–" : dec(v, d));
+
+  let scoreBlock = "";
+  if (p.scores) {
+    const overlap = train
+      ? `<div class="warn" style="margin-bottom:12px">${svg(ICONS.alert, 16)}<div>${pct(p.seen_in_training, 0)} of these bookings were in the training data, so their scores are optimistic.${after ? ` Fair test (never seen): <b>ROC-AUC ${fmt(after.ROC_AUC)}</b>, <b>F1 ${fmt(after.F1)}</b>.` : ""}</div></div>`
+      : p.seen_in_training === 0 ? `<div class="note" style="margin-bottom:12px">${svg(ICONS.check, 16)}<div>None of these bookings were used in training, so every score here is a fair test.</div></div>` : "";
+    scoreBlock = `<div class="card" style="margin-top:14px"><div class="card-head"><div><h2>Accuracy against the file's real IsCanceled</h2>
+        <div class="muted">Flagged at probability ≥ ${pct(thr, 1)}${p.excluded ? ` · ${int(p.excluded)} row(s) with no usable IsCanceled left out` : ""}</div></div></div>
+      ${overlap}
+      <div class="table-wrap"><table><thead><tr><th>Bookings</th><th class="num">Count</th><th class="num">ROC-AUC</th><th class="num">PR-AUC</th><th class="num">F1</th><th class="num">Precision</th><th class="num">Recall</th><th class="num">Brier</th></tr></thead>
+      <tbody>${p.scores.map((x) => `<tr class="${x.key === "unseen" ? "highlight" : ""}"><td>${esc(x.group)}${x.key === "unseen" ? ' <span class="pill accent">fair test</span>' : ""}</td>
+        <td class="num">${int(x.rows)}</td><td class="num"><b>${fmt(x.ROC_AUC)}</b></td><td class="num">${fmt(x.PR_AUC)}</td><td class="num"><b>${fmt(x.F1)}</b></td>
+        <td class="num">${fmt(x.Precision)}</td><td class="num">${fmt(x.Recall)}</td><td class="num">${fmt(x.Brier)}</td></tr>`).join("")}</tbody></table></div>
+      <div class="muted" style="margin-top:10px">${p.scores.map((x) => `${esc(x.group)}: flagged ${int(x.Flagged)} of ${int(x.rows)} (${int(x.TP)} true positives, ${int(x.FP)} false alarms, ${int(x.FN)} missed cancellations, ${int(x.TN)} correct stays)`).join(" · ")}</div>
+      ${explain(`<b>ROC-AUC</b> = chance the model gives a canceled booking a higher risk than a kept one (0.5 = coin flip, 1 = perfect). <b>F1</b> balances precision (of the bookings flagged, how many really canceled) and recall (of the real cancellations, how many were flagged). <b>Brier</b> = average squared error of the probability (lower is better). <b>Fair test</b> = bookings never seen in training.`)}</div>`;
+  }
+
+  const h = p.hist, hl = h.labels.map((l) => `${Math.round(Number(l) * 100)}–${Math.round(Number(l) * 100 + 5)}%`);
+  const charts = [`<div class="card"><div class="card-head"><div><h2>Predicted cancellation risk</h2><div class="muted">Bookings per 5-point probability band</div></div></div>
+    ${barChart({ labels: hl, series: [{ values: h.values, cls: "bar-warm" }], labelEvery: 2, tip: (i) => `Risk ${hl[i]}: ${int(h.values[i])} bookings` })}
+    ${explain(`Bars to the right of the dashed threshold (${pct(thr, 1)}) are bookings the model flags as likely to cancel.`)}</div>`];
+  if (p.calibration && p.calibration.length) {
+    charts.push(`<div class="card"><div class="card-head"><div><h2>Calibration</h2><div class="muted">When the model says X%, how often did the booking really cancel?</div></div></div>
+      ${calibrationChart(p.calibration)}
+      ${explain(`Dots near the dashed diagonal mean the probabilities can be taken at face value. Dot size = number of bookings in that band.`)}</div>`);
+  }
+
+  const cols = p.preview.columns, hasActual = p.preview.rows.length && "Actual" in p.preview.rows[0];
+  const preview = `<div class="card" style="margin-top:14px"><div class="card-head"><div><h2>First ${p.preview.rows.length} bookings</h2>
+      <div class="muted">The download has every booking, with the original columns plus the probability and the flag</div></div></div>
+    <div class="table-wrap"><table class="nowrap"><thead><tr>${cols.map((c) => `<th>${esc(c === "ReservedRoomType" ? "Room" : c === "MarketSegment" ? "Segment" : c === "LeadTime" ? "Lead time" : c === "StaysInWeekNights" ? "Week nights" : c === "StaysInWeekendNights" ? "Weekend nights" : c)}</th>`).join("")}
+      <th class="num">Risk</th><th>Predicted</th>${hasActual ? "<th>Actual</th>" : ""}</tr></thead>
+    <tbody>${p.preview.rows.map((r) => `<tr>${cols.map((c) => `<td>${esc(r[c])}</td>`).join("")}
+      <td class="num"><b>${pct(r.Predicted, 1)}</b></td><td>${r.Predicted >= thr ? '<span class="pill warm">Canceled</span>' : '<span class="pill">Not canceled</span>'}</td>
+      ${hasActual ? `<td>${r.Actual == null ? '<span class="pill">not scored</span>' : r.Actual ? "Canceled" : "Not canceled"}</td>` : ""}</tr>`).join("")}</tbody></table></div></div>`;
+
+  box.innerHTML = `<div class="result-head"><div><b>${esc(name)}</b> <span class="muted">· ${int(p.rows)} bookings scored in ${p.seconds} s</span></div>
+      <a class="btn primary" href="${esc(p.download)}" download>${svg(ICONS.download, 15)}Download predictions (CSV)</a></div>
+    <div class="grid kpis" style="margin-bottom:0">
+      ${kpi("Flagged as likely to cancel", pct(p.flagged.share, 1), `${int(p.flagged.rows)} bookings at ≥ ${pct(thr, 1)}`, "accent")}
+      ${kpi("Mean risk", pct(s.mean, 1), `median ${pct(s.median, 1)}`)}
+      ${kpi("Lowest risk", pct(s.min, 1))}
+      ${kpi("Highest risk", pct(s.max, 1))}
+      ${p.cancel_rate != null ? kpi("Real cancellation rate", pct(p.cancel_rate, 1), "in this file") : ""}
+    </div>
+    ${unknown.length ? `<div class="muted" style="margin-top:10px">Values never seen in training: ${unknown.map(([c, v]) => `${esc(c)} ${v.map(esc).slice(0, 5).join(", ")}`).join(" · ")}</div>` : ""}
+    ${scoreBlock}
+    <div class="grid two" style="margin-top:14px;margin-bottom:0">${charts.join("")}</div>
+    ${preview}`;
+}
+
+async function renderClfSingle(m, box) {
+  const sch = await api("/api/schema/classification");
+  for (const c of sch.features) if (state[c] === undefined && !DATE_FIELDS.includes(c)) state[c] = sch.columns[c].default;
+  box.innerHTML = `<div class="live">
+    <form class="card" id="clf-form" autocomplete="off" style="margin:0" onsubmit="return false">${formHtml(sch)}</form>
+    <div class="card result" style="margin:0">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <div class="muted">Cancellation risk · ${esc(m.name)}</div><div class="live-dot" id="clf-dot"><i></i><span>Live</span></div></div>
+      <div class="price" id="clf-prob">–</div>
+      <div id="clf-label" style="margin:8px 0 4px"></div>
+      <div class="muted" id="clf-sub">Change any field; the risk updates as you type.</div>
+      <div style="margin:14px 0 4px;position:relative;height:10px;border-radius:999px;background:var(--line-2);overflow:hidden" aria-hidden="true">
+        <div id="clf-gauge" style="height:100%;width:0;background:var(--accent);transition:width .2s"></div>
+        <div id="clf-cut" title="Decision threshold" style="position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--text-2)"></div></div>
+      <div class="muted" id="clf-threshold"></div>
+      <div id="clf-unknown" class="muted" style="margin-top:8px"></div>
+      ${explain(`The bar shows the model's probability that this booking ends canceled or as a no-show. Bookings to the right of the cut-off line are flagged as likely to cancel.`)}
+    </div>
+  </div>`;
+
+  const form = document.getElementById("clf-form");
+  const paintDerived = () => {
+    const d = fromDate(date);
+    const el = document.getElementById("clf-derived");
+    if (el) el.innerHTML = d ? `Week ${d.ArrivalDateWeekNumber} · ${d.ArrivalDateMonth} ${d.ArrivalDateYear}` +
+      (d.ArrivalDateYear >= 2015 && d.ArrivalDateYear <= 2017 ? "" : ' <span class="pill warm" title="The training data covers 2015–2017 only">outside 2015–2017</span>') : "";
+  };
+  const read = () => {
+    for (const c of sch.features) {
+      if (DATE_FIELDS.includes(c)) continue;
+      const el = document.getElementById(`f-${c}`);
+      if (!el) continue;
+      const raw = el.value;
+      if (sch.columns[c].kind === "number") {
+        const num = Number(raw);
+        if (Number.isFinite(num)) state[c] = c === "ADR" ? num : Math.round(num);
+      } else state[c] = String(raw).trim();
+    }
+    sessionStorage.setItem("clf-booking", JSON.stringify(state));
+    paintDerived();
+    schedule(m);
+  };
+  form.addEventListener("input", (e) => {
+    if (e.target.id === "f-clf-date") { date = e.target.value; sessionStorage.setItem("clf-date", date); paintDerived(); schedule(m); return; }
+    read();
+  });
+  paintDerived();
+  schedule(m, 0);
+}
+
+function paintResult(m, r) {
+  document.getElementById("clf-prob").textContent = pct(r.probability, 1);
+  const flagged = r.label === 1;
+  document.getElementById("clf-label").innerHTML = flagged
+    ? '<span class="pill warm">Likely to cancel</span>'
+    : '<span class="pill good">Likely to keep the booking</span>';
+  document.getElementById("clf-sub").innerHTML = `${esc(m.name)} gives this booking a <b>${pct(r.probability, 1)}</b> chance of being canceled.`;
+  document.getElementById("clf-gauge").style.width = `${Math.max(0, Math.min(100, r.probability * 100))}%`;
+  document.getElementById("clf-cut").style.left = `calc(${r.threshold * 100}% - 1px)`;
+  document.getElementById("clf-threshold").innerHTML = `Decision threshold: <b>${pct(r.threshold, 1)}</b> · flagged when the probability is at or above it · ${r.ms} ms`;
+  const unk = Object.entries(r.unknown || {});
+  document.getElementById("clf-unknown").innerHTML = unk.length
+    ? `Values never seen in training: ${unk.map(([c, v]) => `${esc(c)} ${v.map(esc).slice(0, 5).join(", ")}`).join(" · ")}` : "";
+}
+
+function schedule(m, wait = 70) {
+  clearTimeout(ui.timer);
+  ui.timer = setTimeout(async () => {
+    const box = document.getElementById("clf-prob");
+    if (!box) return;
+    const seq = ++ui.seq, dot = document.getElementById("clf-dot");
+    dot?.classList.add("busy");
+    try {
+      const sch = await api("/api/schema/classification");
+      const r = await api(`/api/predict/classification/${encodeURIComponent(m.id)}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ booking: formBooking(sch) }),
+      });
+      if (seq === ui.seq) paintResult(m, r);
+    } catch (e) {
+      if (seq === ui.seq) {
+        document.getElementById("clf-label").innerHTML = `<div class="warn">${svg(ICONS.alert, 16)}<div>${esc(e.message)}</div></div>`;
+      }
+    } finally {
+      if (seq === ui.seq) dot?.classList.remove("busy");
+    }
+  }, wait);
+}
+
+function howItWorks(m) {
+  return `<div class="card" style="margin-bottom:14px"><div class="card-head"><div><h2>How this model works</h2></div></div>
+    <ol class="how-steps">
+      <li><b>Features.</b> The 24 raw pre-booking fields are engineered into 8 extra columns: total nights, total stay cost, prior cancellation rate, month as a sine/cosine pair (seasonality), and three segment crosses (Agent, Country, Deposit type with Market segment).</li>
+      <li><b>Boosting.</b> ${esc(m.algorithm || "Gradient-boosted trees")} builds many small trees one after another; each tree corrects the mistakes of the ones before it. LightGBM grows trees leaf-first, which suits these dense, mostly categorical booking tables.</li>
+      <li><b>Probability.</b> The trees' sum is turned into a chance of cancellation between 0% and 100%. The cut-off (${pct(m.threshold, 1)}) was chosen on out-of-fold training predictions to maximise F1; the test set was not used.</li>
+      <li><b>Inputs used.</b> Only information known when the guest books: no post-booking fields (assigned room, booking changes, reservation status) are ever shown to the model.</li>
+    </ol>
+    ${explain(`Boosting starts from a simple guess and adds small trees that fix the remaining errors. It predicts a probability, not the final outcome; the cut-off decides which bookings get flagged.`)}</div>`;
+}
+
+async function paintKpis(task, m) {
+  const box = document.getElementById("file-kpis");
+  if (!box || !dataset.id()) return;
+  let p;
+  try {
+    p = await getPredictions(task, m);
+  } catch (e) {
+    box.outerHTML = `<div class="warn" style="margin-bottom:14px">${svg(ICONS.alert, 16)}<div>${esc(e.message)}</div></div>`;
+    return;
+  }
+  const fair = (p.scores || []).find((x) => x.key === "unseen" && x.rows > 0);
+  const seen = p.seen_in_training;
+  box.innerHTML = [
+    kpi("Bookings in your file", int(p.rows), esc(sessionStorage.getItem("dataset-name") || "")),
+    kpi("Flagged as likely to cancel", pct(p.flagged.share, 1), `${int(p.flagged.rows)} bookings at ≥ ${pct(p.threshold, 1)}`, "accent"),
+    fair ? kpi("ROC-AUC · fair test", dec(fair.ROC_AUC), `${int(fair.rows)} bookings never seen in training`, "accent")
+         : kpi("Mean risk", pct(p.stats.mean, 1), p.scores ? "no never-seen bookings to score" : "the file has no IsCanceled column, so no score", "accent"),
+    fair ? kpi("F1 · fair test", dec(fair.F1), `precision ${dec(fair.Precision)} · recall ${dec(fair.Recall)}`) : "",
+    kpi("Seen in training", seen == null ? "–" : pct(seen, 0), seen === 0 ? "a fully fair test" : "scored separately below"),
+  ].join("");
+}
+
+export async function pageClassification(id) {
+  loading(5);
+  const task = "classification";
+  const m = await api(`/api/models/${task}/${encodeURIComponent(id)}`);
+  const t = m.test || {};
+  if (!dataset.id()) {
+    view.innerHTML = `<div class="page">
+      <div class="page-head"><div style="display:flex;gap:16px;align-items:center">
+        <div class="model-icon" style="margin:0">${modelIcon(m)}</div>
+        <div><div class="eyebrow"><a href="#/${task}">Classification</a> / ${esc(m.name)}</div>
+          <div style="display:flex;gap:10px;align-items:center"><h1>${esc(m.name)}</h1><span class="pill">${esc(m.variant)}</span></div>
+          <p class="sub">${esc(m.summary || "")}</p></div></div></div>
+      ${uploadFirst("Upload a CSV of bookings on the Data page. This model's scores, live prediction and accuracy on your file then appear here.")}</div>`;
+    return;
+  }
+  view.innerHTML = `<div class="page">
+    <div class="page-head"><div style="display:flex;gap:16px;align-items:center">
+      <div class="model-icon" style="margin:0">${modelIcon(m)}</div>
+      <div><div class="eyebrow"><a href="#/${task}">Classification</a> / ${esc(m.name)}</div>
+        <div style="display:flex;gap:10px;align-items:center"><h1>${esc(m.name)}</h1><span class="pill">${esc(m.variant)}</span></div>
+        <p class="sub">${esc(m.summary || "")}</p></div></div></div>
+    <div class="grid kpis" id="file-kpis">${'<div class="skeleton"></div>'.repeat(4)}</div>
+    ${howItWorks(m)}
+    <div class="card" style="margin-bottom:14px">
+      <div class="tabs" role="tablist"><button class="tab active" data-tab="upload">Uploaded file</button><button class="tab" data-tab="single">Single booking</button></div>
+      <div id="tab-body"></div>
+    </div>
+    <div class="card" style="margin-bottom:14px"><div class="card-head"><div><h2>From the report</h2>
+      <div class="muted">Development split, out-of-fold over 3 seeds × 5 folds · fixed, does not change with your file</div></div></div>
+    <div class="grid kpis" style="margin:0;box-shadow:none">
+      ${kpi("Cross-val ROC-AUC", dec(t.roc_auc), "ranking quality: 0.5 coin flip, 1 perfect")}
+      ${kpi("Cross-val F1", dec(t.f1), `at the ${pct(m.threshold, 1)} cut-off`)}
+      ${kpi("Cross-val Brier", dec(t.brier), "average squared probability error (lower is better)")}
+      ${kpi("Cross-val log-loss", dec(t.log_loss), "punishes confident wrong probabilities")}
+      ${kpi("Training bookings", int(m.training_rows), "fitted without the holdout")}
+      ${kpi("Flag threshold", pct(m.threshold, 1), "chosen on out-of-fold training predictions")}
+    </div>
+    ${explain(`<b>ROC-AUC</b> is the chance a random canceled booking gets a higher predicted risk than a random kept one. <b>F1</b> balances precision and recall at the flag cut-off. <b>Brier</b> and <b>log-loss</b> judge the probabilities themselves. These fixed numbers are from the report; your file's own scores are above.`, "What these numbers mean")}</div>
+    <div class="grid two">
+      <div class="card"><h2>Model</h2>
+        <table><tbody>
+          <tr><td>Algorithm</td><td class="num code">${esc(m.algorithm || "–")}</td></tr>
+          <tr><td>Inputs</td><td class="num">${int(m.features)} pre-booking columns</td></tr>
+          <tr><td>Training bookings</td><td class="num">${int(m.training_rows)}</td></tr>
+          <tr><td>Flag threshold</td><td class="num">${pct(m.threshold, 1)}</td></tr>
+          <tr><td>Saved file</td><td class="num code">${esc(m.file)}</td></tr>
+          <tr><td>Exported</td><td class="num">${esc(m.exported_at)}</td></tr>
+        </tbody></table>
+        <div class="note" style="margin-top:12px">${svg(ICONS.check, 16)}<div>${esc(m.threshold_note || "Threshold chosen without the test set.")}</div></div>
+        <div class="note" style="margin-top:10px">${svg(ICONS.check, 16)}<div>The saved model reproduces the classification script's probabilities exactly (verified on 300 holdout bookings).</div></div>
+      </div>
+      <div class="card"><h2>What the model is used for</h2>
+        <p class="sub">Score a booking the moment it is made and flag the risky ones for a deposit, an earlier confirmation call or overbooking planning. The model ranks bookings by cancellation risk; it does not decide policy — the cut-off (${pct(m.threshold, 1)}) balances catching cancellations against false alarms.</p>
+        <p class="sub" style="margin-top:10px">Upload a file on the <a href="#/overview">Data page</a> to score your own bookings, see accuracy against real outcomes, or type one booking under "Single booking".</p>
+      </div>
+    </div>
+  </div>`;
+  const tabs = view.querySelectorAll(".tab");
+  const show = (name) => {
+    tabs.forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+    const box = document.getElementById("tab-body");
+    if (name === "upload") return renderClfFile(task, m, box);
+    return renderClfSingle(m, box).catch((e) => (box.innerHTML = `<div class="error">${esc(e.message)}</div>`));
+  };
+  tabs.forEach((b) => b.addEventListener("click", () => show(b.dataset.tab)));
+  show("upload");
+  paintKpis(task, m);
+}

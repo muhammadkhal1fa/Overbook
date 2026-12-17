@@ -170,16 +170,14 @@ def render_report(results: Path, data_dir: Path, artifacts: Path) -> str:
         "",
     ]
 
+    banned = leakage.get("banned_columns") or [entry["column"] for entry in leakage.get("banned_decisions", [])]
     lines += [
         "## 3. Leakage audit",
         "",
-        "Columns that are only known after the booking (or would give away the answer) are removed:",
-        "",
-        "| column | category | reason |",
-        "| --- | --- | --- |",
+        "Banned columns (recorded after the booking, or giving away the answer): "
+        + ", ".join(f"`{column}`" for column in banned)
+        + ".",
     ]
-    for entry in leakage.get("banned_decisions", []):
-        lines.append(f"| `{entry['column']}` | {entry['category']} | {entry['reason']} |")
     lines += [
         "",
         f"Kept features ({len(leakage.get('feature_columns', []))}): "

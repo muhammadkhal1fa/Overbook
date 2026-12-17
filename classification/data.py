@@ -30,7 +30,6 @@ from classification.features import (
 )
 from classification.schema import (
     BANNED,
-    BANNED_REASONS,
     NA_MARKERS,
     NUMERIC_SOURCE_COLUMNS,
     PREBOOKING_COLUMNS,
@@ -135,22 +134,15 @@ def drop_impossible_glitches(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, 
 
 def apply_leakage(df):
     """Record the post-booking / leakage columns and remove them from the frame."""
-    decisions = []
-    dropped = []
-    for column in df.columns:
-        if column not in BANNED_REASONS:
-            continue
-        category, reason = BANNED_REASONS[column]
-        decisions.append({"column": column, "category": category, "reason": reason})
-        if column != TARGET:
-            dropped.append(column)
+    banned = [column for column in df.columns if column in BANNED]
+    dropped = [column for column in banned if column != TARGET]
     kept = [column for column in df.columns if column not in dropped]
     assert_no_leakage([column for column in kept if column != TARGET])
     report = {
         "prediction_point": PREDICTION_POINT,
         "target": TARGET,
         "rows": int(len(df)),
-        "banned_decisions": decisions,
+        "banned_columns": banned,
         "dropped": dropped,
         "kept_columns": kept,
         "feature_columns": [column for column in kept if column != TARGET],

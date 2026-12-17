@@ -1,1 +1,30 @@
-[]
+[
+  {
+    "id": "lgbm_tuned",
+    "name": "LightGBM (tuned)",
+    "variant": "Tuned",
+    "family": "boosting",
+    "summary": "Predicts whether a booking will be canceled (Canceled or No-Show).",
+    "algorithm": "LGBMClassifier",
+    "file": "lgbm_tuned.joblib",
+    "default": true,
+    "threshold": 0.38416,
+    "threshold_note": "chosen on out-of-fold training predictions to maximise F1; the test set was not used",
+    "target": "IsCanceled",
+    "test": {
+      "roc_auc": 0.9364937066986497,
+      "f1": 0.8255717523911321,
+      "brier": 0.09989064268286478,
+      "log_loss": 0.30485864586438177
+    },
+    "validation": {
+      "roc_auc": 0.9364937066986497,
+      "f1": 0.8255717523911321
+    },
+    "training_rows": 63026,
+    "features": 24,
+    "sklearn_version": "1.7.2",
+    "data_sha256": "a41082a015f4c4d18c313ca19d9938127bf6e63a734d48a7f1f530e68a043c45",
+    "exported_at": "2026-12-17T04:38:27+00:00"
+  }
+]

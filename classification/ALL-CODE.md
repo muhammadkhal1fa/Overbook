@@ -1,29 +1,26 @@
-# Classification — full code (merged)
+# Classification - full code (merged)
 
-Single-file dump of the 8 project Python files in `classification/` (branch `Merged-Classification`, 2026-12-16). Tests are excluded.
+Single-file dump of the 9 project Python files in `classification/`. Tests are excluded.
 
 ## Contents
 
-1. `classification/schema.py` — Column constants, leakage firewall (BANNED), fine/coarse grouping keys.
-2. `classification/data.py` — Clean raw data, profile, leak audit, 80/20 split, holdout lock, pipeline spec.
-3. `classification/features.py` — BookingFeatureEngineer (8 engineered features), RareCategoryGrouper, SignedLog1p, build_preprocessor.
-4. `classification/models.py` — 8 variants (4 families x baseline/tuned), TUNED_PARAMS, build_model/build_pipeline.
-5. `classification/run.py` — CLI: prepare, tune, dimreduce, matrix, sweep, audit.
-6. `classification/serve.py` — CLI: train final artifact, predict bookings.
-7. `classification/report.py` — CLI: write-report — builds CLASSIFICATION-REPORT.md from results.
-8. `classification/experiments/taskb_pipeline.py` — Automation: tune -> matrix -> sweep -> serve -> audit -> report.
+1. `classification/schema.py` - Column constants, banned-column firewall (BANNED), fine/coarse grouping keys.
+2. `classification/data.py` - Clean raw data, profile, leak audit, split, holdout lock, pipeline spec.
+3. `classification/features.py` - BookingFeatureEngineer (8 engineered features), RareCategoryGrouper, SignedLog1p, build_preprocessor.
+4. `classification/models.py` - 8 variants (4 families x baseline/tuned), TUNED_PARAMS, build_model/build_pipeline.
+5. `classification/run.py` - CLI: matrix, tune, dimreduce, sweep, audit.
+6. `classification/serve.py` - CLI: train final artifact, predict bookings.
+7. `classification/report.py` - CLI: write-report (builds CLASSIFICATION-REPORT.md from results).
+8. `classification/export.py` - Export the trained champion into application/models/classification/ for the web app.
+9. `classification/experiments/taskb_pipeline.py` - Automation: tune -> matrix -> sweep -> serve -> report.
 
 ---
 
 ## `classification/schema.py`
 
-Column constants, leakage firewall (BANNED), fine/coarse grouping keys.
+Column constants, banned-column firewall (BANNED), fine/coarse grouping keys.
 
 ````python
-"""Single source of truth for columns, the leakage firewall and grouping.
-
-Every other module imports its column constants from here.
-"""
 from __future__ import annotations
 
 import numpy as np
@@ -71,46 +68,17 @@ NUMERIC_SOURCE_COLUMNS = [
 
 NA_MARKERS = {"NULL", "N/A", "NA", "NAN", "NONE", "?", "-", ""}
 
-BANNED_REASONS = {
-    "ReservationStatus": (
-        "direct_outcome",
-        "Direct outcome recorded after the decision; label leakage.",
-    ),
-    "ReservationStatusDate": (
-        "direct_outcome",
-        "Direct outcome date recorded after the decision; label leakage.",
-    ),
-    "AssignedRoomType": (
-        "post_booking",
-        "Assigned at check-in, after the Book Now prediction point; temporal leakage.",
-    ),
-    "BookingChanges": (
-        "post_booking",
-        "Amendments made after the booking; temporal leakage.",
-    ),
-    "DaysInWaitingList": (
-        "post_booking",
-        "Waiting-list time before confirmation; temporal leakage.",
-    ),
-    "ArrivalDateWeekNumber": (
-        "inconsistent",
-        "53.8% disagrees with the actual arrival date; raw ArrivalDateMonth is used instead.",
-    ),
-    "Company": (
-        "mostly_missing",
-        "Raw 95.35%-NULL ID; replaced by the binary IsCompany feature.",
-    ),
-    "IsCanceled": (
-        "target",
-        "Label: kept as y only, never as a model feature.",
-    ),
-    "SourceRowNumber": (
-        "identifier",
-        "Row identifier; no signal and leaks ordering.",
-    ),
+BANNED = {
+    "ReservationStatus",
+    "ReservationStatusDate",
+    "AssignedRoomType",
+    "BookingChanges",
+    "DaysInWaitingList",
+    "ArrivalDateWeekNumber",
+    "Company",
+    "IsCanceled",
+    "SourceRowNumber",
 }
-
-BANNED = set(BANNED_REASONS)
 
 AGENCY_SEGMENTS = {"Groups", "Offline TA/TO", "Online TA", "Corporate"}
 
@@ -185,11 +153,9 @@ def coarse_group_key(df: pd.DataFrame) -> np.ndarray:
     return np.where(is_group.to_numpy(), coarse_hash, fine)
 ````
 
----
-
 ## `classification/data.py`
 
-Clean raw data, profile, leak audit, 80/20 split, holdout lock, pipeline spec.
+Clean raw data, profile, leak audit, split, holdout lock, pipeline spec.
 
 ````python
 """Build the modelling tables: clean H2, drop impossible glitches, block leakage, split, spec.
@@ -224,7 +190,6 @@ from classification.features import (
 )
 from classification.schema import (
     BANNED,
-    BANNED_REASONS,
     NA_MARKERS,
     NUMERIC_SOURCE_COLUMNS,
     PREBOOKING_COLUMNS,
@@ -329,22 +294,15 @@ def drop_impossible_glitches(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, 
 
 def apply_leakage(df):
     """Record the post-booking / leakage columns and remove them from the frame."""
-    decisions = []
-    dropped = []
-    for column in df.columns:
-        if column not in BANNED_REASONS:
-            continue
-        category, reason = BANNED_REASONS[column]
-        decisions.append({"column": column, "category": category, "reason": reason})
-        if column != TARGET:
-            dropped.append(column)
+    banned = [column for column in df.columns if column in BANNED]
+    dropped = [column for column in banned if column != TARGET]
     kept = [column for column in df.columns if column not in dropped]
     assert_no_leakage([column for column in kept if column != TARGET])
     report = {
         "prediction_point": PREDICTION_POINT,
         "target": TARGET,
         "rows": int(len(df)),
-        "banned_decisions": decisions,
+        "banned_columns": banned,
         "dropped": dropped,
         "kept_columns": kept,
         "feature_columns": [column for column in kept if column != TARGET],
@@ -602,8 +560,6 @@ def main(argv=None):
 if __name__ == "__main__":
     sys.exit(main())
 ````
-
----
 
 ## `classification/features.py`
 
@@ -872,8 +828,6 @@ def build_preprocessor(name: str) -> Pipeline:
     return Pipeline([("engineer", BookingFeatureEngineer()), ("columns", columns)])
 ````
 
----
-
 ## `classification/models.py`
 
 8 variants (4 families x baseline/tuned), TUNED_PARAMS, build_model/build_pipeline.
@@ -1082,11 +1036,9 @@ def select_variants(families: tuple[str, ...] = (), names: tuple[str, ...] = ())
     return selected
 ````
 
----
-
 ## `classification/run.py`
 
-CLI: prepare, tune, dimreduce, matrix, sweep, audit.
+CLI: matrix, tune, dimreduce, sweep, audit.
 
 ````python
 """Experiment runner: cross-validation matrix, Optuna tuning, threshold sweep, holdout audit.
@@ -2245,8 +2197,6 @@ if __name__ == "__main__":
     sys.exit(main())
 ````
 
----
-
 ## `classification/serve.py`
 
 CLI: train final artifact, predict bookings.
@@ -2513,11 +2463,9 @@ if __name__ == "__main__":
     sys.exit(main())
 ````
 
----
-
 ## `classification/report.py`
 
-CLI: write-report — builds CLASSIFICATION-REPORT.md from results.
+CLI: write-report (builds CLASSIFICATION-REPORT.md from results).
 
 ````python
 """Write CLASSIFICATION-REPORT.md from the files on disk.
@@ -2692,16 +2640,14 @@ def render_report(results: Path, data_dir: Path, artifacts: Path) -> str:
         "",
     ]
 
+    banned = leakage.get("banned_columns") or [entry["column"] for entry in leakage.get("banned_decisions", [])]
     lines += [
         "## 3. Leakage audit",
         "",
-        "Columns that are only known after the booking (or would give away the answer) are removed:",
-        "",
-        "| column | category | reason |",
-        "| --- | --- | --- |",
+        "Banned columns (recorded after the booking, or giving away the answer): "
+        + ", ".join(f"`{column}`" for column in banned)
+        + ".",
     ]
-    for entry in leakage.get("banned_decisions", []):
-        lines.append(f"| `{entry['column']}` | {entry['category']} | {entry['reason']} |")
     lines += [
         "",
         f"Kept features ({len(leakage.get('feature_columns', []))}): "
@@ -2892,11 +2838,208 @@ if __name__ == "__main__":
     sys.exit(main())
 ````
 
----
+## `classification/export.py`
+
+Export the trained champion into application/models/classification/ for the web app.
+
+````python
+"""Export the frozen Task B champion into the web app's model folder.
+
+The app never trains: it reads ``application/models/classification/registry.json`` and
+loads the joblib pipeline it points to. This script puts everything there:
+
+  lgbm_tuned.joblib      copy of the trained pipeline (feature engineering + preprocessing + model)
+  input_schema.json      the 24 pre-booking columns, their types, allowed values and defaults
+  registry.json          the model list the app reads (metrics, threshold, file name)
+  training_rows.npy      one fingerprint per training booking, so the app can say
+                         whether an uploaded booking was seen during training
+
+It uses only files that already exist: the artifact manifest written by
+``classification/serve.py train`` and the development split ``data/processed/train.csv``.
+Nothing is tuned, refitted or decided here.
+
+Run from the repository root:
+
+  python classification/export.py
+  python classification/export.py --variant lgbm_tuned --threshold 0.38416
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import shutil
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+PROJECT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT))
+sys.path.insert(0, str(PROJECT / "application"))
+
+from classification.schema import (  # noqa: E402
+    PREBOOKING_COLUMNS,
+    RAW_CATEGORICAL_PREBOOKING,
+    RAW_NUMERIC_PREBOOKING,
+    TARGET,
+)
+
+DISPLAY = {
+    "logreg_baseline": ("Logistic Regression", "Baseline", "linear"),
+    "logreg_tuned": ("Logistic Regression", "Tuned", "linear"),
+    "rf_baseline": ("Random Forest", "Baseline", "forest"),
+    "rf_tuned": ("Random Forest", "Tuned", "forest"),
+    "lgbm_baseline": ("LightGBM", "Baseline", "boosting"),
+    "lgbm_tuned": ("LightGBM", "Tuned", "boosting"),
+    "xgboost_baseline": ("XGBoost", "Baseline", "boosting"),
+    "xgboost_tuned": ("XGBoost", "Tuned", "boosting"),
+}
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def input_schema(train: pd.DataFrame) -> dict:
+    """The app's input description, learned from the development training rows only."""
+    columns = {}
+    for column in RAW_NUMERIC_PREBOOKING:
+        values = pd.to_numeric(train[column], errors="coerce")
+        columns[column] = {
+            "kind": "number",
+            "min": float(values.min()),
+            "max": float(values.max()),
+            "default": float(values.median()),
+            "missing": int(values.isna().sum()),
+        }
+    for column in RAW_CATEGORICAL_PREBOOKING:
+        values = train[column].astype("string").fillna("Missing").astype(str)
+        counts = values.value_counts()
+        columns[column] = {
+            "kind": "category",
+            "values": [str(v) for v in counts.index],
+            "counts": [int(c) for c in counts],
+            "default": str(counts.index[0]),
+        }
+    columns["Agent"]["note"] = "'Missing' = booked without a travel agent (NULL in H2.csv)"
+    return {
+        "task": "classification",
+        "target": TARGET,
+        "positive": "canceled",
+        "features": list(PREBOOKING_COLUMNS),
+        "source": f"development split only: {len(train):,} bookings",
+        "columns": columns,
+    }
+
+
+def registry_entry(variant: str, info: dict, threshold: float, pr_auc: float | None) -> dict:
+    name, label, family = DISPLAY.get(variant, (variant, "Tuned", "boosting"))
+    test = {
+        "roc_auc": info.get("cv_roc_auc"),
+        "f1": info.get("cv_f1"),
+        "brier": info.get("cv_brier"),
+        "log_loss": info.get("cv_log_loss"),
+    }
+    if pr_auc is not None:
+        test["pr_auc"] = pr_auc
+    return {
+        "id": variant,
+        "name": f"{name} ({label.lower()})",
+        "variant": label,
+        "family": family,
+        "summary": "Predicts whether a booking will be canceled (Canceled or No-Show).",
+        "algorithm": info.get("algorithm"),
+        "file": f"{variant}.joblib",
+        "default": True,
+        "threshold": threshold,
+        "threshold_note": "chosen on out-of-fold training predictions to maximise F1; the test set was not used",
+        "target": TARGET,
+        "test": test,
+        "validation": {"roc_auc": info.get("cv_roc_auc"), "f1": info.get("cv_f1")},
+        "training_rows": int(info.get("rows") or 0),
+        "features": int(info.get("features") or len(PREBOOKING_COLUMNS)),
+        "sklearn_version": info.get("sklearn_version"),
+        "data_sha256": info.get("data_sha256"),
+        "exported_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Export the trained Task B champion into the app's model folder.")
+    parser.add_argument("--artifact-dir", default=str(PROJECT / "classification" / "artifacts"))
+    parser.add_argument("--data", default=str(PROJECT / "data" / "processed" / "train.csv"))
+    parser.add_argument("--out", default=str(PROJECT / "application" / "models" / "classification"))
+    parser.add_argument("--variant", default=None, help="model id from the artifact manifest (default: first)")
+    parser.add_argument("--threshold", type=float, default=None)
+    parser.add_argument("--pr-auc", type=float, default=None, help="optional PR-AUC for the model card")
+    args = parser.parse_args()
+
+    artifact_dir, out_dir = Path(args.artifact_dir), Path(args.out)
+    manifest = json.loads((artifact_dir / "manifest.json").read_text(encoding="utf-8"))
+    models = manifest.get("models") or {}
+    if not models:
+        sys.exit("No trained models in the artifact manifest. Run: python classification/serve.py train ...")
+    variant = args.variant or next(iter(models))
+    if variant not in models:
+        sys.exit(f"'{variant}' is not in the manifest. Trained models: {', '.join(models)}")
+    info = models[variant]
+    source = artifact_dir / info["artifact"]
+    if not source.exists():
+        sys.exit(f"Artifact file is missing: {source}")
+
+    expected = info.get("sha256")
+    if expected and sha256(source) != expected:
+        sys.exit("Artifact SHA-256 does not match the manifest; refusing to export a different model.")
+
+    train = pd.read_csv(args.data)
+    missing = [c for c in PREBOOKING_COLUMNS if c not in train.columns]
+    if missing:
+        sys.exit(f"Training split is missing columns: {missing}")
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    target = out_dir / f"{variant}.joblib"
+    shutil.copy2(source, target)
+
+    schema = input_schema(train)
+    (out_dir / "input_schema.json").write_text(json.dumps(schema, indent=2), encoding="utf-8")
+
+    threshold = args.threshold
+    if threshold is None:
+        threshold = float(info.get("threshold") or 0.5)
+
+    entry = registry_entry(variant, info, threshold, args.pr_auc)
+    registry_path = out_dir / "registry.json"
+    registry = json.loads(registry_path.read_text(encoding="utf-8")) if registry_path.exists() else []
+    registry = [m for m in registry if m.get("id") != variant] + [entry]
+    for model in registry:
+        model["default"] = model["id"] == variant
+    registry_path.write_text(json.dumps(registry, indent=2), encoding="utf-8")
+
+    from backend.core import predictor  # the app's own fingerprint function
+
+    fingerprints = predictor.fingerprints("classification", train[list(PREBOOKING_COLUMNS)])
+    np.save(out_dir / "training_rows.npy", fingerprints)
+
+    print(f"exported {variant}: {target.name} ({target.stat().st_size / 1e6:.1f} MB)")
+    print(f"  schema     {len(schema['features'])} features -> {out_dir / 'input_schema.json'}")
+    print(f"  registry   threshold {threshold:.5f} -> {registry_path}")
+    print(f"  training   {len(fingerprints):,} fingerprints -> {out_dir / 'training_rows.npy'}")
+
+
+if __name__ == "__main__":
+    main()
+````
 
 ## `classification/experiments/taskb_pipeline.py`
 
-Automation: tune -> matrix -> sweep -> serve -> audit -> report.
+Automation: tune -> matrix -> sweep -> serve -> report.
 
 ````python
 """Run the full Task B pipeline in the background: tune -> matrix -> sweep -> serve -> audit -> report.
@@ -3096,4 +3239,3 @@ def main(argv=None) -> int:
 if __name__ == "__main__":
     sys.exit(main())
 ````
-
