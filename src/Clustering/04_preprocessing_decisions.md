@@ -69,6 +69,8 @@ Use [clean_booking_inputs](cleaning.py) on the raw H2 table. Then create a fresh
 
 ## Stage 5 comparisons
 
+**K-Means follow-up.** [Notebook 05](../../notebooks/05_kmeans.ipynb) under **How much weight does each feature have?** measures the effect of the shared scales. Doubling the binary columns' squared contributions improved separation by meal and customer type at the expense of adult count and stay length. [The weighting check](05_kmeans_decisions.md#feature-weighting) gives the validation results. Keep the four-model baseline unchanged.
+
 - **TotalNights.** Compare `make_preprocessor()` with `make_preprocessor(nights_transform="sqrt")` for each model. Keep weekend share in both. Compare stable, meaningful profiles for common short stays and longer stays. Use the same evaluation bookings and a common reference scale for distance-based scores.
 - **Weekend share.** Separately compare the baseline with `make_preprocessor(include_weekend=False)`. Use log nights in both. For GMM, use multiple starts and check the weekend mix and assignment probabilities within stays of the same length. Do not compare raw likelihoods across different input dimensions.
 - Keep the earlier [LeadTime and guest-count comparisons](decisions.md#stage-5-comparison-plan) separate. Report the effect on each of the four models before revising the shared choices.

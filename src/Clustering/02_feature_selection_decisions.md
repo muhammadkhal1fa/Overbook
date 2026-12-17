@@ -16,6 +16,8 @@ For example, moving a planned arrival from June to July can change both the reco
 
 ## Decisions we have made
 
+**Follow-up on HasKids.** The shared input remains the flag. [Notebook 05](../../notebooks/05_kmeans.ipynb) tests the raw count as a replacement under **Replace HasKids with TotalKids in a controlled trial**. See the [K-Means checks](05_kmeans_decisions.md#feature-checks) before revisiting it. The count was tested separately from the flag to avoid including the same information twice.
+
 Use **Ctrl+F** in [notebook 02](../../notebooks/02_clustering_feature_selection.ipynb) to find the heading in the last column. [Notebook 01](../../notebooks/01_clustering_raw_data.ipynb) holds the original inspection.
 
 | Decision | Why | Where to see the evidence in notebook 02 |
