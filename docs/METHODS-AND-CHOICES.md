@@ -31,8 +31,8 @@ Nine columns are banned from features, `clean.csv`, `train.csv`, `holdout.csv`,
 | `IsCanceled` | target, kept as y only |
 | `SourceRowNumber` | identifier, leaks ordering |
 
-The rule is implemented once in `classification/schema.py` (`BANNED`,
-`BANNED_REASONS`, `assert_no_leakage`) and every module imports it, so the
+The rule is implemented once in `classification/schema.py` (the `BANNED`
+set, enforced by `assert_no_leakage`) and every module imports it, so the
 audit JSON, the saved CSVs and the served pipeline cannot disagree.
 
 ## 3. Data cleaning choices

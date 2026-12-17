@@ -69,7 +69,7 @@ The **prediction point** is the exact timestamp in a booking's lifecycle when th
 5. **Preprocessing / target-encoding leakage:** Fitting scalers, imputers, PCA, category vocabularies, or non-group-aware `TargetEncoder` across validation rows or duplicate twins.
 
 ### 2.2 How Each Branch Enforces the Firewall
-- **Adham:** Centralizes all 9 banned columns + reasons in `classification/schema.py:52-99` (`BANNED`, `BANNED_REASONS`, `assert_no_leakage`), imported by `data.py`, `features.py`, `run.py`, and `serve.py`.
+- **Adham:** Centralizes all 9 banned columns in `classification/schema.py` (the `BANNED` set, enforced by `assert_no_leakage`), imported by `data.py`, `features.py`, `run.py`, and `serve.py`.
 - **Ali:** Declares `drop_columns` (4 columns) and `metadata_columns` in every YAML config, enforces `validate_config()` in `src/preprocessing/build.py:24-47`, and verifies zero violations via `python -m src.data.audit --check`.
 - **Recommended:** Keep Adham's single-source-of-truth schema module *and* Ali's CLI audit gate (`--check`).
 

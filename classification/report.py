@@ -170,7 +170,7 @@ def render_report(results: Path, data_dir: Path, artifacts: Path) -> str:
         "",
     ]
 
-    banned = leakage.get("banned_columns") or [entry["column"] for entry in leakage.get("banned_decisions", [])]
+    banned = leakage.get("banned_columns", [])
     lines += [
         "## 3. Leakage audit",
         "",
