@@ -8,7 +8,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
 
 
-from Overbook.src.clustering.cleaning import load_clean
+from src.clustering.cleaning import load_clean
 
 ARTIFACT_PATH = Path("artifacts/preprocessor.joblib")
 
