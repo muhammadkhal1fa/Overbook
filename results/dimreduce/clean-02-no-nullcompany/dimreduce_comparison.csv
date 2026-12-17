@@ -1,0 +1,10 @@
+representation,model,n_features,roc_auc_mean,roc_auc_std,pr_auc_mean,pr_auc_std
+raw,histgb_plain,117,0.82756,0.025862,0.5063,0.0433
+raw,rf_250_balanced,117,0.835607,0.030568,0.51069,0.036987
+raw,logreg_l2_balanced,117,0.810889,0.019738,0.460289,0.014196
+pca,histgb_plain,30,0.806352,0.022541,0.440992,0.049239
+pca,rf_250_balanced,30,0.817023,0.021873,0.452356,0.039576
+pca,logreg_l2_balanced,30,0.795781,0.014812,0.410055,0.009847
+lda,histgb_plain,1,0.807668,0.013569,0.450664,0.024094
+lda,rf_250_balanced,1,0.80224,0.003935,0.454931,0.006618
+lda,logreg_l2_balanced,1,0.835865,0.01465,0.505662,0.017482

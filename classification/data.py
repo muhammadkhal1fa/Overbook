@@ -1,0 +1,409 @@
+"""Build the modelling tables: clean H2, drop impossible glitches, block leakage, split, spec.
+
+``prepare`` is the only data command:
+    python classification/data.py prepare --input F:/.../H2.csv --outdir data/processed --target IsCanceled
+
+It keeps every valid room booking and splits train/holdout
+by coarse group so the same booker never appears on both sides.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import stat
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from sklearn.model_selection import StratifiedGroupKFold
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from classification.features import (
+    ENGINEERED_CATEGORICAL_COLUMNS,
+    ENGINEERED_NUMERIC_COLUMNS,
+)
+from classification.schema import (
+    BANNED,
+    BANNED_REASONS,
+    NA_MARKERS,
+    NUMERIC_SOURCE_COLUMNS,
+    PREBOOKING_COLUMNS,
+    SOURCE_COLUMNS,
+    TARGET,
+    assert_no_leakage,
+    clean_agent_id,
+    coarse_group_key,
+    fine_group_key,
+)
+
+PREDICTION_POINT = "the instant the guest clicks Book Now"
+
+
+def ensure_dir(path):
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def save_json(obj, path):
+    target = ensure_dir(path)
+    target.write_text(json.dumps(obj, indent=2, default=str), encoding="utf-8")
+    return str(target)
+
+
+def save_csv(df, path):
+    target = ensure_dir(path)
+    df.to_csv(target, index=False)
+    return str(target)
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def load_raw(path):
+    df = pd.read_csv(path, dtype=str, keep_default_na=False)
+    missing = set(SOURCE_COLUMNS) - set(df.columns)
+    extra = set(df.columns) - set(SOURCE_COLUMNS)
+    if missing:
+        raise ValueError(f"missing source columns: {sorted(missing)}")
+    if extra:
+        raise ValueError(f"unexpected extra columns: {sorted(extra)}")
+    return df[SOURCE_COLUMNS]
+
+
+def normalise(raw):
+    df = raw.copy()
+    for column in df.columns:
+        df[column] = df[column].astype("string").str.strip()
+    df = df.replace(list(NA_MARKERS), np.nan)
+    df["IsCompany"] = df["Company"].notna().astype(int)
+    for column in NUMERIC_SOURCE_COLUMNS:
+        df[column] = pd.to_numeric(df[column], errors="coerce")
+    df["Agent"] = clean_agent_id(df["Agent"])
+    df = df.loc[df[TARGET].notna()].reset_index(drop=True)
+    df[TARGET] = df[TARGET].astype(int)
+    return df
+
+
+def drop_impossible_glitches(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, int]]:
+    """Drop only impossible PMS glitch rows while keeping valid edge cases.
+
+    Drops:
+    - zero guests (Adults + Children + Babies == 0: nobody in the room)
+    - Babies > 4 (typos such as 9 or 10)
+    - ADR > 1000 or ADR < 0 (typos such as 5400)
+
+    Keeps:
+    - ADR == 0 (real complimentary / package bookings)
+    - Adults == 0 with Children + Babies > 0 (family rooms)
+    - all valid room bookings (one row = one room booking)
+    """
+    adults = df["Adults"].fillna(0.0)
+    children = df["Children"].fillna(0.0)
+    babies = df["Babies"].fillna(0.0)
+    adr = df["ADR"]
+
+    zero_guests = (adults + children + babies) <= 0
+    anomalous_babies = babies > 4
+    extreme_adr = adr > 1000
+    negative_adr = adr < 0
+    glitch_mask = zero_guests | anomalous_babies | extreme_adr | negative_adr
+
+    cleaned = df.loc[~glitch_mask].reset_index(drop=True)
+    report = {
+        "rows_before_glitch_filter": int(len(df)),
+        "zero_guests_dropped": int(zero_guests.sum()),
+        "anomalous_babies_dropped": int(anomalous_babies.sum()),
+        "extreme_adr_dropped": int(extreme_adr.sum()),
+        "negative_adr_dropped": int(negative_adr.sum()),
+        "total_glitches_dropped": int(glitch_mask.sum()),
+        "rows_after_glitch_filter": int(len(cleaned)),
+    }
+    return cleaned, report
+
+
+def apply_leakage(df):
+    """Record the post-booking / leakage columns and remove them from the frame."""
+    decisions = []
+    dropped = []
+    for column in df.columns:
+        if column not in BANNED_REASONS:
+            continue
+        category, reason = BANNED_REASONS[column]
+        decisions.append({"column": column, "category": category, "reason": reason})
+        if column != TARGET:
+            dropped.append(column)
+    kept = [column for column in df.columns if column not in dropped]
+    assert_no_leakage([column for column in kept if column != TARGET])
+    report = {
+        "prediction_point": PREDICTION_POINT,
+        "target": TARGET,
+        "rows": int(len(df)),
+        "banned_decisions": decisions,
+        "dropped": dropped,
+        "kept_columns": kept,
+        "feature_columns": [column for column in kept if column != TARGET],
+    }
+    return df[kept].reset_index(drop=True), report
+
+
+def release_lock(path):
+    try:
+        if os.path.exists(path):
+            os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+    except OSError:
+        pass
+
+
+def apply_lock(path):
+    try:
+        os.chmod(path, stat.S_IREAD)
+    except OSError:
+        pass
+
+
+def split_grouped(clean, train_output, holdout_output, output=None, lock_output=None, seed=42, n_splits=5):
+    """Grouped stratified split: one coarse group is held out, the rest becomes train."""
+    y = clean[TARGET].to_numpy(dtype=int)
+    coarse = coarse_group_key(clean)
+    X = np.zeros((len(clean), 1))
+    splitter = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
+    folds = [test for _, test in splitter.split(X, y, coarse)]
+    holdout_index = np.sort(folds[0])
+    train_index = np.sort(np.concatenate(folds[1:]))
+    train = clean.iloc[train_index].reset_index(drop=True)
+    holdout = clean.iloc[holdout_index].reset_index(drop=True)
+
+    coarse_overlap = set(coarse_group_key(train).tolist()) & set(coarse_group_key(holdout).tolist())
+    if coarse_overlap:
+        raise AssertionError(f"coarse_group_key overlap between train and holdout: {len(coarse_overlap)} groups")
+    fine_overlap = set(fine_group_key(train).tolist()) & set(fine_group_key(holdout).tolist())
+    if fine_overlap:
+        raise AssertionError(f"fine_group_key overlap between train and holdout: {len(fine_overlap)} groups")
+
+    release_lock(holdout_output)
+    save_csv(train, train_output)
+    save_csv(holdout, holdout_output)
+    apply_lock(holdout_output)
+
+    def singletons(frame):
+        sizes = pd.Series(fine_group_key(frame)).value_counts()
+        return int((sizes == 1).sum())
+
+    lock = {
+        "status": "LOCKED",
+        "target": TARGET,
+        "seed": seed,
+        "n_splits": n_splits,
+        "rows_train": int(len(train)),
+        "rows_holdout": int(len(holdout)),
+        "positive_rate_train": round(float(train[TARGET].mean()), 6),
+        "positive_rate_holdout": round(float(holdout[TARGET].mean()), 6),
+        "fine_groups_train": int(pd.Series(fine_group_key(train)).nunique()),
+        "fine_groups_holdout": int(pd.Series(fine_group_key(holdout)).nunique()),
+        "coarse_groups_train": int(pd.Series(coarse_group_key(train)).nunique()),
+        "coarse_groups_holdout": int(pd.Series(coarse_group_key(holdout)).nunique()),
+        "singletons_train": singletons(train),
+        "singletons_holdout": singletons(holdout),
+        "holdout_sha256": sha256_file(holdout_output),
+        "instruction": "Do not read these rows until the single final holdout audit.",
+    }
+    if lock_output:
+        save_json(lock, lock_output)
+    if output:
+        save_json(lock, output)
+    return lock
+
+
+def build_pipeline_spec(train_path, output=None):
+    frame = pd.read_csv(train_path)
+    missing = [column for column in PREBOOKING_COLUMNS + [TARGET] if column not in frame.columns]
+    if missing:
+        raise ValueError(f"pipeline spec source missing columns: {missing}")
+    assert_no_leakage([column for column in frame.columns if column != TARGET])
+    spec = {
+        "fitted": False,
+        "prediction_point": PREDICTION_POINT,
+        "target": TARGET,
+        "rows": int(len(frame)),
+        "positive_rate": round(float(frame[TARGET].mean()), 6),
+        "source_columns": PREBOOKING_COLUMNS,
+        "engineered": {
+            "numeric": ENGINEERED_NUMERIC_COLUMNS,
+            "categorical": ENGINEERED_CATEGORICAL_COLUMNS,
+        },
+        "preprocessors": {
+            "native_cat": "median impute + missing indicator numerics; per-fold RareCategoryGrouper ('Missing' separate from '__OTHER__') to pandas category dtype (LightGBM & XGBoost)",
+            "scaled_ohe": "purely unsupervised (zero target encoding): median impute + missing indicator; signed log1p + robust scaling for skewed numerics; standard scaling elsewhere; per-fold RareCategoryGrouper + one-hot (LogisticRegression, RandomForest)",
+        },
+        "banned_absent": sorted(BANNED - {TARGET}),
+        "estimator": "per-variant (see classification/models.py)",
+    }
+    if output:
+        save_json(spec, output)
+    return spec
+
+
+def describe_frame(df, target=None):
+    """Basic column-by-column profile (saved as profile.json)."""
+    details = []
+    for column in df.columns:
+        series = df[column]
+        details.append(
+            {
+                "column": str(column),
+                "dtype": str(series.dtype),
+                "nulls": int(series.isna().sum()),
+                "null_pct": round(float(series.isna().mean() * 100), 2),
+                "cardinality": int(series.nunique(dropna=True)),
+                "sample_values": [str(value)[:60] for value in series.dropna().unique()[:5]],
+            }
+        )
+    result = {
+        "rows": int(len(df)),
+        "columns": int(df.shape[1]),
+        "column_details": details,
+        "target": target if target in df.columns else None,
+    }
+    if target in df.columns:
+        counts = df[target].value_counts(dropna=False)
+        result["target_distribution"] = {str(key): int(value) for key, value in counts.items()}
+    return result
+
+
+def block_diagnostics(frame):
+    """Describe booking group structure: fine/coarse block counts."""
+    fine = pd.Series(fine_group_key(frame))
+    coarse = pd.Series(coarse_group_key(frame))
+    sizes = fine.value_counts()
+    y = frame[TARGET].to_numpy(dtype=int)
+    splitter = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42)
+    fine_folds = [test for _, test in splitter.split(np.zeros((len(frame), 1)), y, fine.to_numpy())]
+    holdout_coarse = set(coarse.iloc[fine_folds[0]].tolist())
+    rest_coarse = set(coarse.iloc[np.concatenate(fine_folds[1:])].tolist())
+    return {
+        "rows": int(len(frame)),
+        "fine_groups": int(len(sizes)),
+        "fine_singletons": int((sizes == 1).sum()),
+        "fine_max_block_size": int(sizes.max()),
+        "rows_in_multi_row_blocks": int(len(frame) - (sizes == 1).sum()),
+        "coarse_groups": int(coarse.nunique()),
+        "coarse_groups_spanning_fine_only_split": int(len(holdout_coarse & rest_coarse)),
+    }
+
+
+def run_prepare(input_path, outdir, output=None, target=TARGET, seed=42, n_splits=5):
+    out = Path(outdir)
+    out.mkdir(parents=True, exist_ok=True)
+    statuses = []
+
+    raw = load_raw(input_path)
+    save_json(describe_frame(raw, target), out / "profile.json")
+    statuses.append("inspect:ok")
+
+    frame = normalise(raw)
+    rows_after_normalise = int(len(frame))
+    target_rate_raw = round(float(frame[TARGET].mean()), 6)
+    frame, glitch_report = drop_impossible_glitches(frame)
+    diagnostics = block_diagnostics(frame)
+    diagnostics["rows_raw"] = int(len(raw))
+    diagnostics["rows_after_normalise"] = rows_after_normalise
+    diagnostics["target_rate_raw"] = target_rate_raw
+    diagnostics["target_rate_clean"] = round(float(frame[TARGET].mean()), 6)
+    diagnostics["glitch_filter"] = glitch_report
+    save_csv(frame, out / "clean_raw.csv")
+
+    clean, leakage_report = apply_leakage(frame)
+    clean = clean[PREBOOKING_COLUMNS + [TARGET]]
+    save_csv(clean, out / "clean.csv")
+    save_json(leakage_report, out / "leakage_audit.json")
+    save_json(diagnostics, out / "clean_report.json")
+    statuses.append("leakage:ok")
+
+    lock = split_grouped(
+        clean,
+        out / "train.csv",
+        out / "holdout.csv",
+        out / "split_manifest.json",
+        out / "holdout.lock.json",
+        seed=seed,
+        n_splits=n_splits,
+    )
+    statuses.append("split:ok")
+
+    build_pipeline_spec(out / "train.csv", out / "pipeline_spec.json")
+    statuses.append("pipeline-spec:ok")
+
+    manifest_path = output or str(out / "run_manifest.json")
+    manifest = {
+        "input": str(input_path),
+        "target": target,
+        "prediction_point": PREDICTION_POINT,
+        "seed": seed,
+        "n_splits": n_splits,
+        "statuses": statuses,
+        "rows_raw": int(len(raw)),
+        "rows_clean": int(len(clean)),
+        "rows_train": lock["rows_train"],
+        "rows_holdout": lock["rows_holdout"],
+        "outputs": [],
+    }
+    for path in sorted(out.iterdir()):
+        if path.is_file() and str(path) != str(manifest_path):
+            manifest["outputs"].append(
+                {"file": path.name, "bytes": path.stat().st_size, "sha256": sha256_file(path)}
+            )
+    save_json(manifest, manifest_path)
+
+    print(f"prepare: raw={len(raw)} clean={len(clean)} train={lock['rows_train']} holdout={lock['rows_holdout']}")
+    print(
+        f"  fine_groups={diagnostics['fine_groups']} singletons={diagnostics['fine_singletons']} "
+        f"coarse_groups={diagnostics['coarse_groups']} "
+        f"coarse_groups_spanning_fine_only_split={diagnostics['coarse_groups_spanning_fine_only_split']}"
+    )
+    print(
+        f"  target_rate={diagnostics['target_rate_raw']:.4f} "
+        f"holdout_sha256={lock['holdout_sha256'][:12]}... overlaps=0"
+    )
+    print(f"  manifest -> {manifest_path}")
+    return manifest
+
+
+def cmd_prepare(args):
+    run_prepare(args.input, args.outdir, args.output, args.target, args.seed, args.splits)
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="data.py", description="Clean, audit, split and featurize the H2 booking data.")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser(
+        "prepare",
+        help="Full chain: inspect -> normalise -> drop glitches -> leakage -> coarse-group split -> spec.",
+    )
+    p.add_argument("--input", required=True)
+    p.add_argument("--outdir", default="data/processed")
+    p.add_argument("--output", default=None)
+    p.add_argument("--target", default=TARGET)
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--splits", type=int, default=5)
+    p.set_defaults(func=cmd_prepare)
+
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

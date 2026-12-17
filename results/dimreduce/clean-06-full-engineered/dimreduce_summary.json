@@ -1,0 +1,177 @@
+{
+  "status": "complete",
+  "finished_at": "2026-12-01T17:13:42.910591+00:00",
+  "data": "data\\clean\\clean-06-full-engineered.csv",
+  "data_sha256": "03b5559843a1571400f984c98108477ca6c1339b39cf65eacd98e5681ccf73aa",
+  "rows": 52580,
+  "target": "IsCanceled",
+  "folds": 3,
+  "seed": 42,
+  "cumulative_target": 0.95,
+  "retained_n_components": 20,
+  "pca_rows": [
+    {
+      "n_components": 2,
+      "explained_variance_ratio": 0.272356,
+      "cumulative_variance": 0.272356
+    },
+    {
+      "n_components": 5,
+      "explained_variance_ratio": 0.531514,
+      "cumulative_variance": 0.531514
+    },
+    {
+      "n_components": 10,
+      "explained_variance_ratio": 0.844234,
+      "cumulative_variance": 0.844234
+    },
+    {
+      "n_components": 20,
+      "explained_variance_ratio": 0.994119,
+      "cumulative_variance": 0.994119
+    },
+    {
+      "n_components": 30,
+      "explained_variance_ratio": 1.0,
+      "cumulative_variance": 1.0
+    },
+    {
+      "n_components": 34,
+      "explained_variance_ratio": 1.0,
+      "cumulative_variance": 1.0
+    }
+  ],
+  "lda_n_components": 1,
+  "lda_separation": 3.40458,
+  "lda_top_features": [
+    [
+      "DistributionChannel_Undefined",
+      5.093482
+    ],
+    [
+      "DepositType_Non Refund",
+      1.902121
+    ],
+    [
+      "DepositType_No Deposit",
+      1.87626
+    ],
+    [
+      "MarketSegment_Undefined",
+      1.267175
+    ],
+    [
+      "MarketSegment_Offline TA/TO",
+      0.911135
+    ],
+    [
+      "MarketSegment_Complementary",
+      0.84735
+    ],
+    [
+      "lead_time_bucket_zero",
+      0.845742
+    ],
+    [
+      "MarketSegment_Groups",
+      0.714263
+    ],
+    [
+      "MarketSegment_Online TA",
+      0.654794
+    ],
+    [
+      "TotalOfSpecialRequests",
+      0.629254
+    ]
+  ],
+  "comparison": [
+    {
+      "representation": "raw",
+      "model": "histgb_plain",
+      "n_features": 34,
+      "roc_auc_mean": 0.827029,
+      "roc_auc_std": 0.00428,
+      "pr_auc_mean": 0.705626,
+      "pr_auc_std": 0.003938
+    },
+    {
+      "representation": "raw",
+      "model": "rf_250_balanced",
+      "n_features": 34,
+      "roc_auc_mean": 0.82542,
+      "roc_auc_std": 0.004348,
+      "pr_auc_mean": 0.698557,
+      "pr_auc_std": 0.006199
+    },
+    {
+      "representation": "raw",
+      "model": "logreg_l2_balanced",
+      "n_features": 34,
+      "roc_auc_mean": 0.779352,
+      "roc_auc_std": 0.003528,
+      "pr_auc_mean": 0.627174,
+      "pr_auc_std": 0.004028
+    },
+    {
+      "representation": "pca",
+      "model": "histgb_plain",
+      "n_features": 20,
+      "roc_auc_mean": 0.809142,
+      "roc_auc_std": 0.003931,
+      "pr_auc_mean": 0.682022,
+      "pr_auc_std": 0.001573
+    },
+    {
+      "representation": "pca",
+      "model": "rf_250_balanced",
+      "n_features": 20,
+      "roc_auc_mean": 0.803017,
+      "roc_auc_std": 0.003394,
+      "pr_auc_mean": 0.658375,
+      "pr_auc_std": 0.006789
+    },
+    {
+      "representation": "pca",
+      "model": "logreg_l2_balanced",
+      "n_features": 20,
+      "roc_auc_mean": 0.766738,
+      "roc_auc_std": 0.003073,
+      "pr_auc_mean": 0.59252,
+      "pr_auc_std": 0.003067
+    },
+    {
+      "representation": "lda",
+      "model": "histgb_plain",
+      "n_features": 1,
+      "roc_auc_mean": 0.770055,
+      "roc_auc_std": 0.004504,
+      "pr_auc_mean": 0.617081,
+      "pr_auc_std": 0.004265
+    },
+    {
+      "representation": "lda",
+      "model": "rf_250_balanced",
+      "n_features": 1,
+      "roc_auc_mean": 0.726114,
+      "roc_auc_std": 0.003919,
+      "pr_auc_mean": 0.561904,
+      "pr_auc_std": 0.004802
+    },
+    {
+      "representation": "lda",
+      "model": "logreg_l2_balanced",
+      "n_features": 1,
+      "roc_auc_mean": 0.772491,
+      "roc_auc_std": 0.00396,
+      "pr_auc_mean": 0.624548,
+      "pr_auc_std": 0.005424
+    }
+  ],
+  "versions": {
+    "python": "3.10.11",
+    "sklearn": "1.7.2",
+    "numpy": "2.2.6",
+    "pandas": "2.3.3"
+  }
+}
