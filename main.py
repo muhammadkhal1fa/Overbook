@@ -1,7 +1,7 @@
 import argparse
 
 from src.clustering.models import run_clustering
-from src.clustering.preprocessing.pipeline import run_preprocessing
+from src.clustering.pipeline import run_preprocessing
 
 
 
