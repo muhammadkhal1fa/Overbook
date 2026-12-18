@@ -24,6 +24,7 @@ from backend.tasks.regression import explain  # noqa: E402
 
 TASK = "regression"
 REPORT_TEST_MAE = {"random_forest": 20.30, "linear_regression": 18.20}  # report, test set (15,081 bookings)
+RANDOM_SPLIT = ("decision_tree", "xgboost")  # teammates' models, scored on their own random 80/20 split
 REPORT_RULES_MAE = {"Dummy (training mean)": 33.85, "Room type average": 30.11,
                     "Room type x month x segment average": 26.77}
 
@@ -31,12 +32,14 @@ REPORT_RULES_MAE = {"Dummy (training mean)": 33.85, "Room type average": 30.11,
 class SavedModels(unittest.TestCase):
     """The saved files reproduce the test scripts' predictions."""
 
-    def test_registry_lists_both_models(self):
+    def test_registry_lists_the_models(self):
         ids = [m["id"] for m in predictor.models(TASK)]
-        self.assertEqual(ids, ["random_forest", "linear_regression"])
+        self.assertEqual(ids, ["random_forest", "linear_regression", *RANDOM_SPLIT])
 
     def test_models_reproduce_report_predictions(self):
         for m in predictor.models(TASK):
+            if m["id"] in RANDOM_SPLIT:
+                continue
             csv = pd.read_csv(PROJECT / m["verified"]["against"])
             self.assertEqual(len(csv), 15081)
             mae = np.mean(np.abs(csv["Tuned prediction"] - csv["Actual ADR"]))
@@ -131,7 +134,52 @@ class WebApp(unittest.TestCase):
     def test_what_if(self):
         w = self.client.post(f"/api/whatif/{TASK}", json={"booking": {}, "feature": "ArrivalDateMonth"}).json()
         self.assertEqual(len(w["x"]), 12)
-        self.assertEqual(len(w["curves"]), 2)
+        self.assertEqual(len(w["curves"]), 2 + len(RANDOM_SPLIT))
+
+
+class RandomSplitModels(unittest.TestCase):
+    """The Decision Tree and XGBoost: labelled, kept out of the ranking, and fed exactly as in their notebooks."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.client = TestClient(app)
+
+    def test_labelled_and_not_ranked(self):
+        for mid in RANDOM_SPLIT:
+            m = predictor.model_info(TASK, mid)
+            self.assertEqual(m["evaluation"]["split"], "random")
+            self.assertIn("not comparable", m["evaluation"]["label"])
+        c = self.client.get(f"/api/comparison/{TASK}").json()
+        self.assertEqual(sorted(o["id"] for o in c["other"]), sorted(RANDOM_SPLIT))
+        self.assertFalse({r.get("id") for r in c["rows"]} & set(RANDOM_SPLIT))
+
+    def test_app_reproduces_their_test_scores(self):
+        sys.path.insert(0, str(PROJECT / "regression"))
+        import export_dt_xgb as ex  # their split and the H2.csv rows it uses
+        X_tr, X_te, y_tr, y_te = ex.ap.prepare_adr_dataset(ex.H2)
+        _, te = ex.raw_positions(X_tr, X_te, y_tr, y_te)
+        app_df = ex.read_csv(ex.H2.read_bytes())
+        for mid in RANDOM_SPLIT:
+            pred, _ = predictor.predict(TASK, mid, app_df.loc[te])
+            mae = float(np.mean(np.abs(pred - y_te.to_numpy())))
+            self.assertAlmostEqual(mae, predictor.model_info(TASK, mid)["test"]["MAE"], places=6)
+
+    def test_own_inputs_and_live_prediction(self):
+        s = self.client.get(f"/api/schema/{TASK}?model=xgboost").json()
+        self.assertEqual(s["format"], "dt_xgb")
+        self.assertIn("Country", s["features"])
+        for mid in RANDOM_SPLIT:
+            r = self.client.post(f"/api/predict/{TASK}/{mid}", json={"booking": {"LeadTime": 30, "Country": "PRT"}})
+            self.assertEqual(r.status_code, 200)
+            self.assertGreater(r.json()["prediction"], 0)
+        with self.assertRaisesRegex(predictor.InputError, "XGBoost model needs"):
+            predictor.prepare(TASK, pd.DataFrame([predictor.booking_defaults(TASK)]), "xgboost")  # no Country etc.
+
+    def test_upload_marks_their_training_rows(self):
+        body = (PROJECT / "data" / "H2.csv").read_bytes()
+        d = self.client.post("/api/datasets", content=body, headers={"X-Filename": "H2.csv"}).json()
+        p = self.client.post(f"/api/datasets/{d['id']}/predict/{TASK}/xgboost").json()
+        self.assertGreater(p["seen_in_training"], 0.8)  # their random 80% of all years
 
 
 if __name__ == "__main__":

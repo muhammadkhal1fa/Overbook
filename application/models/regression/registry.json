@@ -96,5 +96,120 @@
     },
     "single_prediction_ms": 2.8,
     "exported_at": "2026-12-14 20:38"
+  },
+  {
+    "id": "decision_tree",
+    "task": "regression",
+    "target": "ADR",
+    "unit": "EUR",
+    "file": "decision_tree.joblib",
+    "file_mb": 0.12,
+    "name": "Decision Tree",
+    "variant": "Tuned",
+    "family": "tree",
+    "visual": "none",
+    "summary": "One pruned decision tree; the prediction is the average price in the booking's leaf",
+    "inputs": "input_schema_dt_xgb.json",
+    "training_rows_file": "training_rows_dt_xgb.npy",
+    "evaluation": {
+      "split": "random",
+      "label": "Random 80/20 split \u00b7 not comparable",
+      "note": "Tested on a random 20% of all bookings; the other 80%, used for training, includes arrivals of May\u2013Aug 2017. Not comparable with the time-based test (May\u2013Aug 2017) of the Random Forest and Linear Regression.",
+      "test_rows": 10686
+    },
+    "params": {
+      "max_depth": null,
+      "min_samples_split": 25,
+      "min_samples_leaf": 5,
+      "ccp_alpha": 0.005656,
+      "random_state": 42
+    },
+    "selection": "Grid search (135 settings x 10-fold CV) over depth, split and leaf sizes, then cost-complexity pruning (ccp_alpha); on a random 80% of the bookings (notebook decision_tree_adr_regression.ipynb)",
+    "validation": {
+      "MAE": 11.4458,
+      "RMSE": 20.0177,
+      "R2": 0.7751,
+      "folds": 10
+    },
+    "test": {
+      "MAE": 11.24099508808999,
+      "RMSE": 19.76943994280559,
+      "R2": 0.782126449622877,
+      "Bias": -0.0279796802797635
+    },
+    "untuned_test": {
+      "MAE": 10.8317,
+      "RMSE": 22.1487,
+      "R2": 0.7265
+    },
+    "verified": {
+      "against": "original winning file (scikit-learn 1.10), their test split",
+      "max_abs_difference": 66.38437499999999,
+      "same_share": 0.9961632041924012
+    },
+    "training_rows": 42741,
+    "training_time_s": 0.41,
+    "single_prediction_ms": 15.2,
+    "exported_at": "2026-12-18 04:31"
+  },
+  {
+    "id": "xgboost",
+    "task": "regression",
+    "target": "ADR",
+    "unit": "EUR",
+    "file": "xgboost.joblib",
+    "file_mb": 6.75,
+    "name": "XGBoost",
+    "variant": "Tuned",
+    "family": "boosting",
+    "visual": "none",
+    "summary": "1,000 small trees built one after another, each correcting the errors of those before it",
+    "inputs": "input_schema_dt_xgb.json",
+    "training_rows_file": "training_rows_dt_xgb.npy",
+    "evaluation": {
+      "split": "random",
+      "label": "Random 80/20 split \u00b7 not comparable",
+      "note": "Tested on a random 20% of all bookings; the other 80%, used for training, includes arrivals of May\u2013Aug 2017. Not comparable with the time-based test (May\u2013Aug 2017) of the Random Forest and Linear Regression.",
+      "test_rows": 10686
+    },
+    "params": {
+      "n_estimators": 1000,
+      "learning_rate": 0.05,
+      "max_depth": 10,
+      "min_child_weight": 5,
+      "gamma": 0.1,
+      "subsample": 1.0,
+      "colsample_bytree": 0.75,
+      "reg_lambda": 5.0,
+      "reg_alpha": 0.1,
+      "random_state": 42
+    },
+    "selection": "Random search (50 settings x 10-fold CV) on a random 80% of the bookings (notebook xgboost_adr_regression.ipynb)",
+    "validation": {
+      "MAE": 8.3857,
+      "RMSE": 15.0378,
+      "R2": 0.873,
+      "folds": 10
+    },
+    "test": {
+      "MAE": 8.16442088228696,
+      "RMSE": 14.582073720069308,
+      "R2": 0.8814628838580806,
+      "Bias": 0.028672806040406434
+    },
+    "untuned_test": {
+      "MAE": 9.823,
+      "RMSE": 15.905,
+      "R2": 0.859
+    },
+    "verified": {
+      "against": "original winning file (scikit-learn 1.10), their test split",
+      "max_abs_difference": 1.337890626018634e-05,
+      "same_share": 1.0
+    },
+    "training_rows": 42741,
+    "training_time_s": 7.78,
+    "single_prediction_ms": 29.6,
+    "exported_at": "2026-12-18 04:31"
   }
 ]

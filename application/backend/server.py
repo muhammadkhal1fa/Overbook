@@ -232,8 +232,8 @@ def _predictions(entry, task, model_id):
         except predictor.NotExportedError as e:
             raise HTTPException(404, str(e))
         store[key] = {"pred": pred, "seconds": time.perf_counter() - start,
-                      "unknown": predictor.unknown_values(task, X),
-                      "seen": predictor.seen_in_training(task, entry["df"], X)}
+                      "unknown": predictor.unknown_values(task, X, model_id),
+                      "seen": predictor.seen_in_training(task, entry["df"], X, model_id)}
     return store[key]
 
 
@@ -336,11 +336,12 @@ def get_model(task: str, model_id: str):
 
 
 @app.get("/api/schema/{task}")
-def get_schema(task: str):
-    """The model inputs, with allowed values, how often each occurred in training, and a typical value (for the form)."""
+def get_schema(task: str, model: str | None = None):
+    """The model inputs, with allowed values, how often each occurred in training, and a typical value (for the form).
+    ?model=<id> gives that model's own inputs when it has them."""
     try:
-        return predictor.schema(task)
-    except predictor.NotExportedError as e:
+        return predictor.schema(task, model)
+    except (predictor.InputError, predictor.NotExportedError) as e:
         raise HTTPException(404, str(e))
 
 
@@ -353,7 +354,7 @@ def predict_booking(task: str, model_id: str, body: dict = Body(...)):
     booking, tree = body.get("booking") or {}, int(body.get("tree") or 0)
     start = time.perf_counter()
     try:
-        X = predictor.prepare(task, pd.DataFrame([{**predictor.booking_defaults(task), **booking}]))
+        X = predictor.prepare(task, pd.DataFrame([{**predictor.booking_defaults(task, model_id), **booking}]), model_id)
         value = float(predictor._predict(predictor.load_model(task, model_id), X)[0])
         module = tasks.load(task)
         why = module.explain_booking(task, model_id, X, tree) if hasattr(module, "explain_booking") else None
@@ -362,4 +363,4 @@ def predict_booking(task: str, model_id: str, body: dict = Body(...)):
     except predictor.NotExportedError as e:
         raise HTTPException(404, str(e))
     return {"prediction": value, "ms": round((time.perf_counter() - start) * 1000, 1),
-            "unknown": predictor.unknown_values(task, X), "explain": why}
+            "unknown": predictor.unknown_values(task, X, model_id), "explain": why}

@@ -31,6 +31,10 @@ def comparison():
     except predictor.NotExportedError as e:
         raise HTTPException(404, str(e))
     rows, months, bands = [], None, None
+    # Models scored on a different (random) split are listed apart and never ranked against the time-based test.
+    other = [{"id": m["id"], "name": m["name"], "variant": m["variant"], "label": m["evaluation"]["label"],
+              "test_rows": m["evaluation"].get("test_rows"), **{k: m["test"][k] for k in ("MAE", "RMSE", "R2", "Bias")}}
+             for m in models if m.get("evaluation", {}).get("split") == "random"]
     base = predictor.ARTIFACTS / task / "baselines.json"
     if base.exists():
         rows += [{"kind": "rule", "name": r["name"], "variant": "Rule", **{k: r[k] for k in ("MAE", "RMSE", "R2", "Bias")}}
@@ -57,7 +61,8 @@ def comparison():
                            "band_rows": [int((band == b).sum()) for b in bands]})
     if not series:
         raise HTTPException(404, "No test prediction files found for the saved models.")
-    return {"task": task, "test_rows": int(len(y)), "rows": rows, "months": months, "bands": bands, "series": series}
+    return {"task": task, "test_rows": int(len(y)), "rows": rows, "months": months, "bands": bands, "series": series,
+            "other": other}
 
 
 def _rf_setting(p):
@@ -117,21 +122,25 @@ def what_if(body: dict = Body(...)):
     feature = body.get("feature", "LeadTime")
     if feature not in WHATIF:
         raise HTTPException(400, f"What-if is available for: {', '.join(WHATIF)}")
-    booking = {**predictor.booking_defaults(task), **(body.get("booking") or {})}
-    rows = []
-    for v in WHATIF[feature]["values"]:
-        row = dict(booking)
-        if feature == "ArrivalDateMonth":
-            year = int(float(row.get("ArrivalDateYear", 2017)))
-            mid = pd.Timestamp(year=year, month=v, day=15)
-            row["ArrivalDateMonth"], row["ArrivalDateWeekNumber"] = mid.strftime("%B"), int(mid.isocalendar()[1])
-        else:
-            row[feature] = v
-        rows.append(row)
+    def sweep(model_id):
+        """The booking (fields left out take this model's typical value) with only `feature` changing."""
+        booking = {**predictor.booking_defaults(task, model_id), **(body.get("booking") or {})}
+        rows = []
+        for v in WHATIF[feature]["values"]:
+            row = dict(booking)
+            if feature == "ArrivalDateMonth":
+                year = int(float(row.get("ArrivalDateYear", 2017)))
+                mid = pd.Timestamp(year=year, month=v, day=15)
+                row["ArrivalDateMonth"], row["ArrivalDateWeekNumber"] = mid.strftime("%B"), int(mid.isocalendar()[1])
+                row["ArrivalDateDayOfMonth"] = 15
+            else:
+                row[feature] = v
+            rows.append(row)
+        return predictor.prepare(task, pd.DataFrame(rows), model_id)
+
     try:
-        X = predictor.prepare(task, pd.DataFrame(rows))
         curves = [{"id": m["id"], "name": m["name"],
-                   "y": np.round(predictor._predict(predictor.load_model(task, m["id"]), X), 2).tolist()}
+                   "y": np.round(predictor._predict(predictor.load_model(task, m["id"]), sweep(m["id"])), 2).tolist()}
                   for m in predictor.models(task)]
     except predictor.InputError as e:
         raise HTTPException(400, str(e))

@@ -70,7 +70,7 @@ def cmd_predict(args):
         out.to_csv(output, index=False)
         print(f"Predicted {len(pred):,} bookings with {args.model}: mean €{pred.mean():.2f}, "
               f"min €{pred.min():.2f}, max €{pred.max():.2f}")
-        unknown = predictor.unknown_values(args.task, X)
+        unknown = predictor.unknown_values(args.task, X, args.model)
         for col, values in unknown.items():
             print(f"Note: {col} has value(s) never seen in training: {', '.join(values[:5])}")
         if "ADR" in data.columns:

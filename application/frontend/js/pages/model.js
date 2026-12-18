@@ -23,6 +23,10 @@ export const PARAM_HELP = {
   alpha_used: (v) => `The actual penalty strength: 0.01 per booking × 41,089 training bookings ≈ ${Number(v).toFixed(0)}.`,
 };
 
+/* Models scored on a random split (registry "evaluation.split"): their scores are labelled, never compared. */
+export const isRandomSplit = (m) => (m.evaluation || {}).split === "random";
+const fairWord = (m) => (isRandomSplit(m) ? "never seen" : "fair test");
+
 export const predCache = {};
 const predPending = {};
 /* Predictions for the uploaded file, fetched once and shared by the top cards and the "Uploaded file" tab. */
@@ -62,7 +66,7 @@ export async function renderUploadTab(task, m, box) {
   let scoreBlock = "";
   if (p.scores) {
     const overlap = train
-      ? `<div class="warn" style="margin-bottom:12px">${svg(ICONS.alert, 16)}<div>${pct(p.seen_in_training, 0)} of these bookings were in the training data, so their scores are optimistic.${after ? ` Fair test (never seen): <b>MAE ${eur(after.MAE)}</b>.` : ""}</div></div>`
+      ? `<div class="warn" style="margin-bottom:12px">${svg(ICONS.alert, 16)}<div>${pct(p.seen_in_training, 0)} of these bookings were in the training data, so their scores are optimistic.${after ? ` ${isRandomSplit(m) ? "Never seen" : "Fair test (never seen)"}: <b>MAE ${eur(after.MAE)}</b>.` : ""}</div></div>`
       : p.seen_in_training === 0 ? `<div class="note" style="margin-bottom:12px">${svg(ICONS.check, 16)}<div>None of these bookings were used in training, so every score here is a fair test.</div></div>` : "";
     const match = after && Math.abs(after.MAE - m.test.MAE) < 0.005 && after.rows === 15081
       ? `<div class="note" style="margin-top:12px">${svg(ICONS.check, 16)}<div>Matches the report's test MAE (${int(after.rows)} test bookings).</div></div>` : "";
@@ -70,7 +74,7 @@ export async function renderUploadTab(task, m, box) {
         <div class="muted">Bookings with a real room price only (the report's cleaning rules), ${int(p.excluded)} left out</div></div></div>
       ${overlap}
       <div class="table-wrap"><table><thead><tr><th>Bookings</th><th class="num">Count</th><th class="num">MAE</th><th class="num">RMSE</th><th class="num">R²</th><th class="num">Bias</th></tr></thead>
-      <tbody>${p.scores.map((x) => `<tr class="${x.key === "unseen" ? "highlight" : ""}"><td>${esc(x.group)}${x.key === "unseen" ? ' <span class="pill accent">fair test</span>' : ""}</td>
+      <tbody>${p.scores.map((x) => `<tr class="${x.key === "unseen" ? "highlight" : ""}"><td>${esc(x.group)}${x.key === "unseen" && !isRandomSplit(m) ? ' <span class="pill accent">fair test</span>' : ""}</td>
         <td class="num">${int(x.rows)}</td><td class="num"><b>${eur(x.MAE)}</b></td><td class="num">${eur(x.RMSE)}</td><td class="num">${dec(x.R2)}</td>
         <td class="num">${x.Bias >= 0 ? "+" : "−"}${eur(Math.abs(x.Bias))}</td></tr>`).join("")}</tbody></table></div>
       ${match}
@@ -80,7 +84,7 @@ export async function renderUploadTab(task, m, box) {
   const charts = [];
   if (p.scatter) {
     charts.push(`<div class="card"><div class="card-head"><div><h2>Predicted against actual</h2><div class="muted">${int(p.scatter.actual.length)} bookings sampled · dashed line = perfect prediction</div>
-      ${p.scatter.after ? '<div class="legend" style="margin-top:8px"><span><i style="background:var(--bar);opacity:.5"></i>Seen in training</span><span><i style="background:var(--warm)"></i>Never seen (fair test)</span></div>' : ""}</div></div>
+      ${p.scatter.after ? `<div class="legend" style="margin-top:8px"><span><i style="background:var(--bar);opacity:.5"></i>Seen in training</span><span><i style="background:var(--warm)"></i>Never seen${isRandomSplit(m) ? "" : " (fair test)"}</span></div>` : ""}</div></div>
       ${scatterChart(p.scatter)}
       ${explain(`Each dot is a booking. On the dashed line = exact; above = predicted too high, below = too low.`)}</div>`);
   }
@@ -123,6 +127,10 @@ export const single = JSON.parse(sessionStorage.getItem("booking") || "null") ||
   date: "2017-07-14", StaysInWeekNights: 2, StaysInWeekendNights: 1, LeadTime: 60, Adults: 2, Children: 0,
   ReservedRoomType: "A", Meal: "BB", MarketSegment: "Online TA", DistributionChannel: "TA/TO", Agent: "9", PreviousBookingsNotCanceled: 0,
 };
+// inputs used only by the random-split models (Decision Tree, XGBoost); older saved bookings lack them
+Object.entries({ Country: "PRT", DepositType: "No Deposit", CustomerType: "Transient", IsRepeatedGuest: 0 })
+  .forEach(([k, v]) => { if (!(k in single)) single[k] = v; });
+const CATEGORY_FIELDS = ["ReservedRoomType", "Meal", "MarketSegment", "DistributionChannel", "Agent", "Country", "DepositType", "CustomerType"];
 export const view_ = { tree: 0, seq: 0, timer: null, shown: null, whatif: "LeadTime" };
 
 export function isoWeek(y, m, d) {
@@ -133,7 +141,7 @@ export function isoWeek(y, m, d) {
 export function bookingForModel() {
   const [y, m, d] = single.date.split("-").map(Number);
   const { date, ...rest } = single;
-  return { ...rest, ArrivalDateYear: y, ArrivalDateMonth: MONTHS[m - 1], ArrivalDateWeekNumber: isoWeek(y, m - 1, d) };
+  return { ...rest, ArrivalDateYear: y, ArrivalDateMonth: MONTHS[m - 1], ArrivalDateWeekNumber: isoWeek(y, m - 1, d), ArrivalDateDayOfMonth: d };
 }
 
 export const stepper = (name, label, min, max, hint = "") => `<div class="field"><label for="f-${name}">${label}${hint ? `<span class="hint">${hint}</span>` : ""}</label>
@@ -150,7 +158,7 @@ export function choice(name, label, spec, total) {
 }
 
 export async function renderSingleTab(task, m, box) {
-  const [sch, list] = await Promise.all([api(`/api/schema/${task}`), api(`/api/models/${task}`)]);
+  const [sch, list] = await Promise.all([api(`/api/schema/${task}?model=${encodeURIComponent(m.id)}`), api(`/api/models/${task}`)]);
   const c = sch.columns, total = c.ReservedRoomType.counts.reduce((a, b) => a + b, 0);
   const other = list.models.find((x) => x.id !== m.id);
   const agents = c.Agent.values.map((v, i) => `<option value="${esc(v)}">${v === "none" ? "no travel agent" : `${int(c.Agent.counts[i])} bookings`}</option>`).join("");
@@ -167,7 +175,9 @@ export async function renderSingleTab(task, m, box) {
       </div></div>
       <div class="form-group"><div class="group-title">Guests</div><div class="fields">
         ${stepper("Adults", "Adults", 0, 10)}${stepper("Children", "Children", 0, 10)}
-        ${stepper("PreviousBookingsNotCanceled", "Earlier stays kept", 0, 80, "loyalty")}
+        ${c.PreviousBookingsNotCanceled ? stepper("PreviousBookingsNotCanceled", "Earlier stays kept", 0, 80, "loyalty") : ""}
+        ${c.IsRepeatedGuest ? stepper("IsRepeatedGuest", "Repeated guest", 0, 1, "0 no · 1 yes") : ""}
+        ${c.Country ? choice("Country", "Country", c.Country, total) : ""}
       </div></div>
       <div class="form-group" style="margin-bottom:0"><div class="group-title">Booking</div><div class="fields">
         ${choice("ReservedRoomType", "Room type", c.ReservedRoomType, total)}
@@ -176,6 +186,8 @@ export async function renderSingleTab(task, m, box) {
         ${choice("DistributionChannel", "Channel", c.DistributionChannel, total)}
         <div class="field"><label for="f-Agent">Agent ID<span class="hint">or “none”</span></label>
           <input id="f-Agent" name="Agent" list="agent-list" value="${esc(single.Agent)}"><datalist id="agent-list">${agents}</datalist></div>
+        ${c.DepositType ? choice("DepositType", "Deposit", c.DepositType, total) : ""}
+        ${c.CustomerType ? choice("CustomerType", "Customer type", c.CustomerType, total) : ""}
       </div></div>
       ${explain(`Meal: <b>BB</b> breakfast · <b>HB</b> + dinner · <b>FB</b> all meals · <b>SC</b> none. <b>TA/TO</b> travel agent / tour operator · <b>GDS</b> agents' booking systems. Room letters are anonymised in the data.`, "Field codes")}
     </form>
@@ -205,7 +217,7 @@ export async function renderSingleTab(task, m, box) {
     const fd = new FormData(form);
     for (const [k, v] of fd.entries()) {
       if (k === "date") { if (/^\d{4}-\d{2}-\d{2}$/.test(v)) single.date = v; }
-      else if (["ReservedRoomType", "Meal", "MarketSegment", "DistributionChannel", "Agent"].includes(k)) single[k] = String(v).trim() || "none";
+      else if (CATEGORY_FIELDS.includes(k)) single[k] = String(v).trim() || "none";
       else if (v !== "" && Number.isFinite(Number(v))) single[k] = Math.max(0, Math.round(Number(v)));
     }
     sessionStorage.setItem("booking", JSON.stringify(single));
@@ -287,7 +299,7 @@ export function paintResult(m, other, r, o) {
   document.getElementById("result-rows").innerHTML = `
     <div><span>Whole stay · ${nights} night${nights === 1 ? "" : "s"}</span><b>${nights ? eur(r.prediction * nights) : "–"}</b></div>
     ${o ? `<div><span>${esc(other.name)} says</span><b>${eur(o.prediction)} <span class="muted" style="font-weight:400">(${o.prediction >= r.prediction ? "+" : "−"}${eur(Math.abs(o.prediction - r.prediction))})</span></b></div>` : ""}
-    <div><span>Typical error of this model</span><b>± ${eur(m.test.MAE)} <span class="muted" style="font-weight:400">test MAE</span></b></div>`;
+    <div><span>Typical error of this model</span><b>± ${eur(m.test.MAE)} <span class="muted" style="font-weight:400">${isRandomSplit(m) ? "random-split MAE" : "test MAE"}</span></b></div>`;
   const unknown = Object.entries(r.unknown || {});
   document.getElementById("result-note").innerHTML = (nights === 0 ? `<div class="warn" style="margin-top:12px">${svg(ICONS.alert, 16)}<div>A stay of 0 nights has no room price; the training data left such bookings out.</div></div>` : "") +
     (unknown.length ? `<div class="warn" style="margin-top:12px">${svg(ICONS.alert, 16)}<div>Never seen in training: ${unknown.map(([k, v]) => `${esc(k)} ${v.map(esc).join(", ")}`).join("; ")}. The model treats it as “none of the known values”.</div></div>` : "");
@@ -541,6 +553,7 @@ export async function pageModel(task, id) {
   const m = await api(`/api/models/${task}/${encodeURIComponent(id)}`);
   const t = m.test, u = m.untuned_test || {}, v = m.validation || {};
   const delta = u.MAE != null ? t.MAE - u.MAE : null; // > 0: the tuned model is worse than the untuned one on test
+  const rs = isRandomSplit(m);
   const taskName = task[0].toUpperCase() + task.slice(1);
   if (!dataset.id()) {  // nothing about the model's results until the user has given it data
     view.innerHTML = `<div class="page">
@@ -556,7 +569,7 @@ export async function pageModel(task, id) {
     <div class="page-head"><div style="display:flex;gap:16px;align-items:center">
       <div class="model-icon" style="margin:0">${modelIcon(m)}</div>
       <div><div class="eyebrow"><a href="#/${task}">${taskName}</a> / ${esc(m.name)}</div>
-        <div style="display:flex;gap:10px;align-items:center"><h1>${esc(m.name)}</h1><span class="pill">${esc(m.variant)}</span></div>
+        <div style="display:flex;gap:10px;align-items:center"><h1>${esc(m.name)}</h1><span class="pill">${esc(m.variant)}</span>${rs ? `<span class="pill warm">${esc(m.evaluation.label)}</span>` : ""}</div>
         <p class="sub">${esc(m.summary || "")}</p></div></div></div>
     <div class="grid kpis" id="file-kpis">${'<div class="skeleton"></div>'.repeat(4)}</div>
     ${howItWorks(m)}
@@ -564,7 +577,7 @@ export async function pageModel(task, id) {
       <div class="tabs" role="tablist"><button class="tab active" data-tab="upload">Uploaded file</button><button class="tab" data-tab="single">Single booking</button></div>
       <div id="tab-body"></div>
     </div>
-    <div class="card" style="margin-bottom:14px"><div class="card-head"><div><h2>From the report</h2>
+    ${rs ? randomSplitCard(m, delta) : `<div class="card" style="margin-bottom:14px"><div class="card-head"><div><h2>From the report</h2>
       <div class="muted">City Hotel (H2) test set, 15,081 bookings from May–Aug 2017 · fixed, does not change with your file</div></div></div>
     <div class="grid kpis" style="margin:0;box-shadow:none">
       ${kpi("Test MAE", eur(t.MAE), "average error per night")}
@@ -576,15 +589,17 @@ export async function pageModel(task, id) {
             delta == null ? "" : delta > 0 ? "bad" : "good")}
       ${kpi("Training bookings", int(m.training_rows), `fitted in ${m.training_time_s} s`)}
     </div>
-    ${explain(`<b>MAE</b> average miss per night on unseen test bookings (May–Aug 2017) · <b>RMSE</b> big misses count more · <b>R²</b> share of price differences explained · <b>Validation MAE</b> score used to choose the settings.${delta > 0 ? ` Tuning won on validation but is ${eur(delta)} worse on test.` : ""}`, "What these numbers mean")}</div>
+    ${explain(`<b>MAE</b> average miss per night on unseen test bookings (May–Aug 2017) · <b>RMSE</b> big misses count more · <b>R²</b> share of price differences explained · <b>Validation MAE</b> score used to choose the settings.${delta > 0 ? ` Tuning won on validation but is ${eur(delta)} worse on test.` : ""}`, "What these numbers mean")}</div>`}
     <div class="grid two">
       <div class="card"><h2>Settings</h2><div class="muted" style="margin-bottom:8px">Hover a name for its meaning</div>
         <table><tbody>${Object.entries(m.params || {}).map(([k, val]) =>
           `<tr><td><span class="has-tip" title="${PARAM_HELP[k] ? esc(PARAM_HELP[k](val)) : ""}">${esc(PARAM_LABELS[k] || k)}</span></td><td class="num code">${paramValue(val)}</td></tr>`).join("")}</tbody></table>
       </div>
       <div class="card"><h2>How it was chosen</h2><p class="sub" style="margin-bottom:14px">${esc(m.selection || "")}</p>
-        <div class="note">${svg(ICONS.check, 16)}<div>The saved model reproduces the test-set predictions in the report exactly
-          (largest difference ${esc(Number(m.verified.max_abs_difference).toExponential(1))} €, over every test booking).</div></div>
+        ${rs ? `<div class="note">${svg(ICONS.info, 16)}<div>Re-saved for this app's scikit-learn version. Same prediction as the original file for
+          ${pct(m.verified.same_share, 1)} of their test bookings (largest difference ${eur(m.verified.max_abs_difference)}).</div></div>`
+        : `<div class="note">${svg(ICONS.check, 16)}<div>The saved model reproduces the test-set predictions in the report exactly
+          (largest difference ${esc(Number(m.verified.max_abs_difference).toExponential(1))} €, over every test booking).</div></div>`}
         <table style="margin-top:12px"><tbody>
           <tr><td>Saved file</td><td class="num code">${esc(m.file)} · ${m.file_mb >= 0.1 ? `${m.file_mb} MB` : "under 0.1 MB"}</td></tr>
           <tr><td>One prediction takes</td><td class="num">${m.single_prediction_ms} ms</td></tr>
@@ -594,9 +609,9 @@ export async function pageModel(task, id) {
         
       </div>
     </div>
-    <div class="card" id="tuning"><h2>Tuning results</h2><div class="muted">Loading…</div></div>
+    ${rs ? "" : `<div class="card" id="tuning"><h2>Tuning results</h2><div class="muted">Loading…</div></div>`}
   </div>`;
-  api(`/api/tuning/${task}/${encodeURIComponent(id)}`).then((t) => paintTuning(t)).catch((e) =>
+  if (!rs) api(`/api/tuning/${task}/${encodeURIComponent(id)}`).then((t) => paintTuning(t)).catch((e) =>
     (document.getElementById("tuning").innerHTML = `<h2>Tuning results</h2><p class="muted">${esc(e.message)}</p>`));
   const tabs = view.querySelectorAll(".tab");
   const show = (name) => {
@@ -624,10 +639,10 @@ async function paintFileKpis(task, m) {
   const seen = p.seen_in_training;
   box.innerHTML = [
     kpi("Bookings in your file", int(p.rows), esc(sessionStorage.getItem("dataset-name") || "")),
-    fair ? kpi("MAE · fair test", eur(fair.MAE), `${int(fair.rows)} bookings never seen in training`, "accent")
+    fair ? kpi(`MAE · ${fairWord(m)}`, eur(fair.MAE), `${int(fair.rows)} bookings never seen in training`, "accent")
          : kpi("Mean predicted ADR", eur(p.stats.mean), p.scores ? "no never-seen bookings to score" : "the file has no ADR column, so no score", "accent"),
-    fair ? kpi("RMSE · fair test", eur(fair.RMSE), "big misses count more") : "",
-    fair ? kpi("R² · fair test", dec(fair.R2), "share of price differences explained") : "",
+    fair ? kpi(`RMSE · ${fairWord(m)}`, eur(fair.RMSE), "big misses count more") : "",
+    fair ? kpi(`R² · ${fairWord(m)}`, dec(fair.R2), "share of price differences explained") : "",
     kpi("Seen in training", seen == null ? "–" : pct(seen, 0), seen === 0 ? "a fully fair test" : "scored separately below"),
     fair ? kpi("Mean predicted ADR", eur(p.stats.mean), "per night") : "",
   ].join("");
@@ -734,4 +749,22 @@ export function paintTuning(t) {
       <tbody>${top.map((r) => `<tr class="${r.chosen ? "highlight" : ""}"><td class="num">${r.rank}</td><td>${esc(r.setting)}${r.chosen ? ' <span class="pill accent">chosen</span>' : ""}</td>
         <td class="muted">${esc(r.search)}</td><td class="num">${eur(r.MAE)}</td></tr>`).join("")}</tbody></table></div>
     ${explain(`Each dot is one setting; higher = lower validation error. Orange = the setting in use.`)}`;
+}
+
+/* ---------- the scores card of a random-split model (instead of "From the report") ---------- */
+function randomSplitCard(m, delta) {
+  const t = m.test, v = m.validation || {}, u = m.untuned_test || {};
+  return `<div class="card" style="margin-bottom:14px"><div class="card-head"><div><h2>From the notebook</h2>
+      <div class="muted">Random 20% test split, ${int(m.evaluation.test_rows)} bookings from all years · fixed, does not change with your file</div></div></div>
+    <div class="warn" style="margin-bottom:12px">${svg(ICONS.alert, 16)}<div>${esc(m.evaluation.note)}</div></div>
+    <div class="grid kpis" style="margin:0;box-shadow:none">
+      ${kpi("Random-split MAE", eur(t.MAE), "average error per night")}
+      ${kpi("Random-split RMSE", eur(t.RMSE), "punishes large errors")}
+      ${kpi("Random-split R²", dec(t.R2), "share of price variation explained")}
+      ${kpi(`${v.folds}-fold CV MAE`, eur(v.MAE), "score used to choose the settings")}
+      ${kpi("Tuned vs untuned, MAE", delta == null ? "–" : (delta > 0 ? "+" : "−") + eur(Math.abs(delta)),
+            delta == null ? "" : `${delta > 0 ? "tuned is worse" : "tuned is better"} · untuned ${eur(u.MAE)}`, delta == null ? "" : delta > 0 ? "bad" : "good")}
+      ${kpi("Training bookings", int(m.training_rows), "random 80% of all years")}
+    </div>
+    ${explain(`A random split mixes all years, so the model trains on bookings from the same weeks it is tested on. A time-based test (as in the report) asks for prices of months the model has never seen, which is harder.`, "Why not comparable")}</div>`;
 }

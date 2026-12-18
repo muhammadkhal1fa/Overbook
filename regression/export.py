@@ -227,10 +227,11 @@ def main():
     for m in (rf, lr):  # keep which model the app opens with
         if previous.get(m["id"], {}).get("default"):
             m["default"] = True
-    registry = [rf, lr]
+    # keep models registered by other export scripts (regression/export_dt_xgb.py), after these two
+    registry = [rf, lr] + [m for k, m in previous.items() if k not in (rf["id"], lr["id"])]
     REGISTRY.write_text(json.dumps(registry, indent=2), encoding="utf-8")
     print(f"\nRegistered {len(registry)} regression models in {REGISTRY.relative_to(PROJECT)}")
-    for m in registry:
+    for m in (rf, lr):
         t = m["test"]
         print(f"  {m['name']:18s} {m['variant']}  test MAE €{t['MAE']:.2f}  RMSE €{t['RMSE']:.2f}  R² {t['R2']:.3f}  "
               f"| file {m['file_mb']} MB | one booking {m['single_prediction_ms']} ms")

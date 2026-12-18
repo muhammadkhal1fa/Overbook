@@ -1,5 +1,5 @@
 /* Comparison page: rules, untuned and tuned models on the same test bookings. */
-import { api, dataset, dec, esc, eur, explain, head, int, kpi, loading, niceScale, pct, svg, uploadFirst, view } from "../core.js";
+import { ICONS, api, dataset, dec, esc, eur, explain, head, int, kpi, loading, niceScale, pct, svg, uploadFirst, view } from "../core.js";
 
 /* ---------- comparison page ---------- */
 export function multiLine({ labels, series, height = 230 }) {
@@ -66,5 +66,13 @@ export async function pageComparison() {
         <td class="num"><b>${eur(r.MAE)}</b></td><td class="num">${eur(r.RMSE)}</td><td class="num">${dec(r.R2)}</td><td class="num">${r.Bias >= 0 ? "+" : "−"}${eur(Math.abs(r.Bias))}</td>
         <td class="num">${bestRule == null ? "–" : r.MAE === bestRule ? '<span class="muted">reference</span>' : `<span class="${r.MAE < bestRule ? "up-t" : r.MAE > bestRule ? "down-t" : ""}">${r.MAE <= bestRule ? "−" : "+"}${pct(Math.abs(r.MAE - bestRule) / bestRule, 0)}</span>`}</td></tr>`).join("")}</tbody></table></div>
       ${explain(`<b>Bias</b> = average of predicted − real (negative = too low). <b>vs best rule</b> = % change in MAE.`)}</div>
+    ${(c.other || []).length ? `<div class="card" style="margin-top:12px"><div class="card-head"><div><h2>Random-split models · not ranked</h2>
+        <div class="muted">Scored on their own random 20% split (${int(c.other[0].test_rows)} bookings), not on the test bookings above</div></div></div>
+      <div class="warn" style="margin-bottom:12px">${svg(ICONS.alert, 16)}<div>Their training data includes arrivals of May–Aug 2017, so these scores cannot be compared with the table above.</div></div>
+      <div class="table-wrap"><table>
+      <thead><tr><th>Model</th><th>Kind</th><th class="num">MAE</th><th class="num">RMSE</th><th class="num">R²</th><th class="num">Bias</th></tr></thead>
+      <tbody>${c.other.map((r) => `<tr><td>${esc(r.name)}</td><td class="muted">${r.variant.toLowerCase()} · random split</td>
+        <td class="num"><b>${eur(r.MAE)}</b></td><td class="num">${eur(r.RMSE)}</td><td class="num">${dec(r.R2)}</td><td class="num">${r.Bias >= 0 ? "+" : "−"}${eur(Math.abs(r.Bias))}</td></tr>`).join("")}</tbody></table></div>
+      ${explain(`A random split mixes all years, so the model is tested on weeks it also trained on. To compare fairly, open the model and upload H2.csv: its "never seen" score is shown separately from the bookings it learned.`, "Why not ranked")}</div>` : ""}
   </div>`;
 }

@@ -3,6 +3,11 @@
 Nothing here trains or refits: every prediction goes through a saved pipeline (preprocessing + model), so new
 bookings are encoded exactly as the training bookings were. Models are listed in models/<task>/registry.json; a model a
 teammate exports and registers there becomes available without changing this file.
+
+A model may use its own inputs: its registry entry can name its own input list ("inputs", an input_schema*.json file)
+and its own training-booking list ("training_rows_file"). Without them the task's input_schema.json and
+training_rows.npy are used. An input list with "format": "dt_xgb" is converted the way the Decision Tree and XGBoost
+notebooks prepared their data (regression/decision trees & xgboosting/preprocessing/adr_preprocessing.py).
 """
 import json
 import math
@@ -62,11 +67,20 @@ def load_model(task, model_id):
     return joblib.load(path)
 
 
+def _schema_file(task, model_id):
+    """A model may name its own input list ("inputs" in the registry); otherwise the task's input_schema.json."""
+    return model_info(task, model_id).get("inputs", "input_schema.json") if model_id else "input_schema.json"
+
+
+def schema(task, model_id=None):
+    return _read_schema(task, _schema_file(task, model_id))
+
+
 @lru_cache(maxsize=None)
-def schema(task):
-    path = ARTIFACTS / task / "input_schema.json"
+def _read_schema(task, name):
+    path = ARTIFACTS / task / name
     if not path.exists():
-        raise NotExportedError(f"No input schema for {task}. Run:  python main.py export --task {task}")
+        raise NotExportedError(f"No input schema {name} for {task}. Run:  python main.py export --task {task}")
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -74,10 +88,11 @@ def _is_blank(v):
     return v is None or (isinstance(v, float) and math.isnan(v)) or str(v).strip().lower() in ("", "null", "nan", "none")
 
 
-def _agent(v):
-    """Same rule as preprocessing.prepare_features: NULL means 'no travel agent', IDs become text ('9', not 9.0)."""
+def _agent(v, blank="none"):
+    """Same rule as preprocessing.prepare_features: NULL means 'no travel agent', IDs become text ('9', not 9.0).
+    The Decision Tree / XGBoost notebooks kept H2.csv's own word for it, so they pass blank="NULL"."""
     if _is_blank(v):
-        return "none"
+        return blank
     try:
         return str(int(float(v)))
     except (TypeError, ValueError):
@@ -92,28 +107,33 @@ def _month_lookup(months):
     return lookup
 
 
-def prepare(task, data):
+def prepare(task, data, model_id=None):
     """Check and convert raw booking rows (an H2.csv-style table or a typed booking) into the model's input columns.
 
     Accepts the raw H2.csv format as it is: space-padded text, NULL agents, extra columns (ignored, including the
     target and leakage columns such as ReservationStatus, which the models never see)."""
-    sch = schema(task)
+    sch = schema(task, model_id)
     features, cols = sch["features"], sch["columns"]
     df = data.copy()
     df.columns = [str(c).strip() for c in df.columns]
     missing = [c for c in features if c not in df.columns]
     if missing:
+        who = f"The {model_info(task, model_id)['name']} model needs" if model_id and "inputs" in model_info(task, model_id) \
+            else f"The {task} models need"
         raise InputError(f"Missing column{'s' if len(missing) > 1 else ''}: {', '.join(missing)}. "
-                         f"The {task} models need these {len(features)} columns: {', '.join(features)}.")
+                         f"{who} these {len(features)} columns: {', '.join(features)}.")
     if df.empty:
         raise InputError("The file has no rows.")
     X = df[features].copy()
     problems = []
     months = _month_lookup(cols["ArrivalDateMonth"]["values"])
+    notebook = sch.get("format") == "dt_xgb"
     for c in features:
         raw = X[c]
         if c == "Agent":
-            X[c] = raw.map(_agent)
+            # H2.csv pads a missing agent ("       NULL"), so the notebooks read it as the text "NULL"; a missing
+            # country is written unpadded and was read as empty (the generic rule below), like here.
+            X[c] = raw.map(lambda v: _agent(v, "NULL" if notebook else "none"))
         elif c == "ArrivalDateMonth":
             mapped = raw.map(lambda v: months.get(str(v).strip().lower()))
             bad = mapped.isna()
@@ -133,13 +153,22 @@ def prepare(task, data):
             X[c] = raw.map(lambda v: np.nan if _is_blank(v) else str(v).strip())
     if problems:
         raise InputError("Some values cannot be used: " + "; ".join(problems) + ".")
+    if notebook:  # the notebooks' engineer_features: month as a number, total nights; their column order
+        X["ArrivalDateMonth_Num"] = X.pop("ArrivalDateMonth").map(lambda m: months_index(m)).astype("int64")
+        X["TotalNights"] = X["StaysInWeekendNights"] + X["StaysInWeekNights"]
+        X = X[sch["model_columns"]]
     return X
 
 
-def fingerprints(task, df, X=None):
+def months_index(month):
+    return ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+            "November", "December"].index(month) + 1
+
+
+def fingerprints(task, df, X=None, model_id=None):
     """One number per booking, made from its model inputs, arrival day and price: two bookings with the same number
     are the same booking as far as the model can tell. Used to find which uploaded bookings the model learned from."""
-    X = prepare(task, df) if X is None else X
+    X = prepare(task, df, model_id) if X is None else X
     key = X.reset_index(drop=True).copy()
     for c in ("ArrivalDateDayOfMonth", "ADR"):
         key[c] = pd.to_numeric(df[c], errors="coerce").round(2).to_numpy() if c in df.columns else np.nan
@@ -147,27 +176,26 @@ def fingerprints(task, df, X=None):
 
 
 @lru_cache(maxsize=None)
-def _training_rows(task):
-    path = ARTIFACTS / task / "training_rows.npy"
+def _training_rows(task, name):
+    path = ARTIFACTS / task / name
     return np.load(path) if path.exists() else None
 
 
-def seen_in_training(task, df, X=None):
+def seen_in_training(task, df, X=None, model_id=None):
     """True for each uploaded booking that is one of the model's training bookings (None if not recorded)."""
-    known = _training_rows(task)
-    return None if known is None else np.isin(fingerprints(task, df, X), known)
+    name = model_info(task, model_id).get("training_rows_file", "training_rows.npy") if model_id else "training_rows.npy"
+    known = _training_rows(task, name)
+    return None if known is None else np.isin(fingerprints(task, df, X, model_id), known)
 
 
-def unknown_values(task, X):
+def unknown_values(task, X, model_id=None):
     """Category values never seen in training (the model treats them as 'none of the known values')."""
-    cols = schema(task)["columns"]
+    cols = schema(task, model_id)["columns"]
     out = {}
     for c, spec in cols.items():
-        if spec["kind"] == "category" and c not in ("ArrivalDateMonth",):
-            known = set(spec["values"]) | ({"none"} if c == "Agent" else set())
-            seen = set(X[c].dropna().astype(str))
-            new = sorted(seen - known)
-            if new and c != "Agent":
+        if spec["kind"] == "category" and c not in ("ArrivalDateMonth", "Agent") and c in X.columns:
+            new = sorted(set(X[c].dropna().astype(str)) - set(spec["values"]))
+            if new:
                 out[c] = new
     return out
 
@@ -183,18 +211,18 @@ def _predict(model, X):
 
 def predict(task, model_id, data):
     """Predictions for a table of bookings, plus the converted inputs (for display)."""
-    X = prepare(task, data)
+    X = prepare(task, data, model_id)
     return np.asarray(_predict(load_model(task, model_id), X), dtype=float), X
 
 
-def booking_defaults(task):
+def booking_defaults(task, model_id=None):
     """A typical booking (median numbers, most common categories), used to fill fields the user leaves out."""
-    return {c: spec["default"] for c, spec in schema(task)["columns"].items()}
+    return {c: spec["default"] for c, spec in schema(task, model_id)["columns"].items()}
 
 
 def predict_one(task, model_id, booking):
     """One booking given as a dict; fields that are left out take the typical value. Returns (prediction, filled)."""
-    defaults = booking_defaults(task)
+    defaults = booking_defaults(task, model_id)
     filled = [c for c in defaults if c not in booking]
     row = {**defaults, **booking}
     pred, _ = predict(task, model_id, pd.DataFrame([row]))
