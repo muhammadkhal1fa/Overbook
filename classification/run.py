@@ -935,7 +935,7 @@ def save_curves(y_true: np.ndarray, proba: np.ndarray, out: Path, threshold: flo
     path = out / "holdout_confusion.png"
     fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
-    artifacts.append(path)
+    artifacts.append(str(path))
     return artifacts
 
 
@@ -1071,7 +1071,7 @@ def cmd_audit(args) -> int:
             "pandas": pd.__version__,
         },
     }
-    audit_path.write_text(json.dumps(audit, indent=2), encoding="utf-8")
+    audit_path.write_text(json.dumps(audit, indent=2, default=str), encoding="utf-8")
     summary = {
         key: audit[key]
         for key in (

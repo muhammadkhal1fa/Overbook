@@ -22,6 +22,9 @@ def test_banned_columns_exact():
         "ReservationStatus", "ReservationStatusDate", "AssignedRoomType",
         "BookingChanges", "DaysInWaitingList", "ArrivalDateWeekNumber",
         "Company", "IsCanceled", "SourceRowNumber",
+        "RequiredCarParkingSpaces", "DepositType", "TotalOfSpecialRequests",
+        "Country", "PreviousCancellations", "IsRepeatedGuest",
+        "PreviousBookingsNotCanceled",
     }
 
 
@@ -93,10 +96,14 @@ def test_train_holdout_columns_and_no_leakage(prepared):
         assert list(frame.columns) == PREBOOKING_COLUMNS + [TARGET]
         assert not (set(frame.columns) & (BANNED - {TARGET}))
 
+    train = pd.read_csv(prepared / "train.csv")
+    assert "ArrivalDateYear" in train.columns
+    assert not (set(PREBOOKING_COLUMNS) & BANNED)
+
     spec = json.loads((prepared / "pipeline_spec.json").read_text(encoding="utf-8"))
     assert set(spec["banned_absent"]) == BANNED - {TARGET}
     assert set(spec["source_columns"]) == set(PREBOOKING_COLUMNS)
-    assert len(spec["source_columns"]) == 24
+    assert len(spec["source_columns"]) == 17
 
 
 def test_grouped_split_has_no_group_overlap(prepared):

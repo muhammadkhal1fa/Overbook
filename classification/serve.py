@@ -208,8 +208,8 @@ def main(argv=None):
     p = sub.add_parser("predict", help="Score bookings with the saved classifier. Never retrains.")
     p.add_argument("--artifact", default=str(DEFAULT_ARTIFACT_DIR / "lgbm_tuned.joblib"))
     group = p.add_mutually_exclusive_group(required=True)
-    group.add_argument("--input", help="CSV with the 24 pre-booking fields.")
-    group.add_argument("--json", help="One booking as a JSON object with the 24 pre-booking fields.")
+    group.add_argument("--input", help="CSV with the 17 pre-booking fields.")
+    group.add_argument("--json", help="One booking as a JSON object with the 17 pre-booking fields.")
     p.add_argument("--threshold", type=float, default=None)
     p.set_defaults(func=cmd_predict)
 

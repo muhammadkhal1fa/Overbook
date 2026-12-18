@@ -7,18 +7,16 @@ const DATE_FIELDS = ["ArrivalDateYear", "ArrivalDateMonth", "ArrivalDateWeekNumb
 const LABELS = {
   ArrivalDateYear: "Arrival year", ArrivalDateMonth: "Arrival month", ArrivalDateWeekNumber: "Arrival week",
   ArrivalDateDayOfMonth: "Arrival day", StaysInWeekendNights: "Weekend nights", StaysInWeekNights: "Week nights",
-  Adults: "Adults", Children: "Children", Babies: "Babies", Meal: "Meal plan", Country: "Country",
+  Adults: "Adults", Children: "Children", Babies: "Babies", Meal: "Meal plan",
   MarketSegment: "Market segment", DistributionChannel: "Channel", ReservedRoomType: "Room type",
-  DepositType: "Deposit type", Agent: "Agent ID", CustomerType: "Customer type", IsRepeatedGuest: "Repeated guest",
-  PreviousCancellations: "Earlier cancellations", PreviousBookingsNotCanceled: "Earlier stays kept",
-  ADR: "Average daily rate (€)", RequiredCarParkingSpaces: "Parking spaces", TotalOfSpecialRequests: "Special requests",
+  Agent: "Agent ID", CustomerType: "Customer type",
+  ADR: "Average daily rate (€)",
   IsCompany: "Company booking", LeadTime: "Lead time (days)",
 };
 const GROUPS = [
   ["Stay", ["date", "LeadTime", "StaysInWeekNights", "StaysInWeekendNights"]],
-  ["Guests", ["Adults", "Children", "Babies", "IsRepeatedGuest", "CustomerType", "Country", "IsCompany"]],
-  ["Booking", ["ReservedRoomType", "Meal", "MarketSegment", "DistributionChannel", "Agent", "DepositType", "RequiredCarParkingSpaces", "TotalOfSpecialRequests", "ADR"]],
-  ["History", ["PreviousCancellations", "PreviousBookingsNotCanceled"]],
+  ["Guests", ["Adults", "Children", "Babies", "CustomerType", "IsCompany"]],
+  ["Booking", ["ReservedRoomType", "Meal", "MarketSegment", "DistributionChannel", "Agent", "ADR"]],
 ];
 const state = JSON.parse(sessionStorage.getItem("clf-booking") || "null") || {};
 let date = sessionStorage.getItem("clf-date") || "2017-07-14";
@@ -48,7 +46,7 @@ function field(c, spec) {
     return `<div class="field"><label for="${id}">${esc(label(c))}</label>
       <input id="${id}" name="${c}" type="number" min="0" step="${step}" value="${esc(v)}"></div>`;
   }
-  if (spec.values.length <= 14 && c !== "Agent" && c !== "Country") {
+  if (spec.values.length <= 14 && c !== "Agent") {
     return `<div class="field"><label for="${id}">${esc(label(c))}</label><select id="${id}" name="${c}">
       ${spec.values.map((x) => `<option value="${esc(x)}"${String(v) === String(x) ? " selected" : ""}>${esc(x)}</option>`).join("")}
     </select></div>`;
@@ -62,7 +60,9 @@ function field(c, spec) {
 function formHtml(sch) {
   const done = new Set(["date", ...DATE_FIELDS]);
   const known = new Set([...GROUPS.flatMap(([, cs]) => cs), ...DATE_FIELDS]);
-  const groups = GROUPS.map(([title, cols]) => [title, cols.filter((c) => c === "date" || sch.features.includes(c))]);
+  const groups = GROUPS
+    .map(([title, cols]) => [title, cols.filter((c) => c === "date" || sch.features.includes(c))])
+    .filter(([, cols]) => cols.length > 0);
   const rest = sch.features.filter((c) => !known.has(c));
   if (rest.length) groups.push(["Other", rest]);
   return groups.map(([title, cols]) => `<div class="form-group"><div class="group-title">${title}</div><div class="fields">
@@ -255,7 +255,7 @@ function schedule(m, wait = 70) {
 function howItWorks(m) {
   return `<div class="card" style="margin-bottom:14px"><div class="card-head"><div><h2>How this model works</h2></div></div>
     <ol class="how-steps">
-      <li><b>Features.</b> The 24 raw pre-booking fields are engineered into 8 extra columns: total nights, total stay cost, prior cancellation rate, month as a sine/cosine pair (seasonality), and three segment crosses (Agent, Country, Deposit type with Market segment).</li>
+      <li><b>Features.</b> Of the 17 raw pre-booking fields, 16 are passed through and <code>ArrivalDateYear</code> is used only to derive <code>ArrivalDayOfWeek</code> and grouping keys. With 6 engineered features (<code>TotalNights</code>, <code>TotalStayCost</code>, <code>ArrivalMonthSin</code>, <code>ArrivalMonthCos</code>, <code>ArrivalDayOfWeek</code>, and <code>Agent_MarketSegment</code>), the model uses 22 model columns.</li>
       <li><b>Boosting.</b> ${esc(m.algorithm || "Gradient-boosted trees")} builds many small trees one after another; each tree corrects the mistakes of the ones before it. LightGBM grows trees leaf-first, which suits these dense, mostly categorical booking tables.</li>
       <li><b>Probability.</b> The trees' sum is turned into a chance of cancellation between 0% and 100%. The cut-off (${pct(m.threshold, 1)}) was chosen on out-of-fold training predictions to maximise F1; the test set was not used.</li>
       <li><b>Inputs used.</b> Only information known when the guest books: no post-booking fields (assigned room, booking changes, reservation status) are ever shown to the model.</li>
@@ -290,6 +290,15 @@ export async function pageClassification(id) {
   const task = "classification";
   const m = await api(`/api/models/${task}/${encodeURIComponent(id)}`);
   const t = m.test || {};
+  const cv = m.cv || {};
+  const hasHoldout = Boolean(m.test && m.test.roc_auc != null && m.test.status !== "pending_final_audit");
+  const reportMetrics = hasHoldout ? t : cv;
+  const metricPrefix = hasHoldout ? "Holdout" : "Cross-val";
+  const reportSubtitle = hasHoldout
+    ? "Locked holdout test set · fixed, does not change with your file"
+    : "Development split, out-of-fold over 3 seeds × 5 folds" +
+      (t.status === "pending_final_audit" ? " (final holdout audit pending)" : "") +
+      " · fixed, does not change with your file";
   if (!dataset.id()) {
     view.innerHTML = `<div class="page">
       <div class="page-head"><div style="display:flex;gap:16px;align-items:center">
@@ -313,15 +322,16 @@ export async function pageClassification(id) {
       <div id="tab-body"></div>
     </div>
     <div class="card" style="margin-bottom:14px"><div class="card-head"><div><h2>From the report</h2>
-      <div class="muted">Development split, out-of-fold over 3 seeds × 5 folds · fixed, does not change with your file</div></div></div>
+      <div class="muted">${reportSubtitle}</div></div></div>
     <div class="grid kpis" style="margin:0;box-shadow:none">
-      ${kpi("Cross-val ROC-AUC", dec(t.roc_auc), "ranking quality: 0.5 coin flip, 1 perfect")}
-      ${kpi("Cross-val F1", dec(t.f1), `at the ${pct(m.threshold, 1)} cut-off`)}
-      ${kpi("Cross-val Brier", dec(t.brier), "average squared probability error (lower is better)")}
-      ${kpi("Cross-val log-loss", dec(t.log_loss), "punishes confident wrong probabilities")}
+      ${kpi(`${metricPrefix} ROC-AUC`, dec(reportMetrics.roc_auc), "ranking quality: 0.5 coin flip, 1 perfect")}
+      ${kpi(`${metricPrefix} F1`, dec(reportMetrics.f1), `at the ${pct(m.threshold, 1)} cut-off`)}
+      ${kpi(`${metricPrefix} Brier`, dec(reportMetrics.brier), "average squared probability error (lower is better)")}
+      ${kpi(`${metricPrefix} log-loss`, dec(reportMetrics.log_loss), "punishes confident wrong probabilities")}
       ${kpi("Training bookings", int(m.training_rows), "fitted without the holdout")}
       ${kpi("Flag threshold", pct(m.threshold, 1), "chosen on out-of-fold training predictions")}
     </div>
+    ${hasHoldout && cv.roc_auc != null ? `<div class="muted" style="margin-top:10px">Development cross-validation (3 seeds × 5 folds): ROC-AUC <b>${dec(cv.roc_auc)}</b> · F1 <b>${dec(cv.f1)}</b> · Brier <b>${dec(cv.brier)}</b> · log-loss <b>${dec(cv.log_loss)}</b></div>` : ""}
     ${explain(`<b>ROC-AUC</b> is the chance a random canceled booking gets a higher predicted risk than a random kept one. <b>F1</b> balances precision and recall at the flag cut-off. <b>Brier</b> and <b>log-loss</b> judge the probabilities themselves. These fixed numbers are from the report; your file's own scores are above.`, "What these numbers mean")}</div>
     <div class="grid two">
       <div class="card"><h2>Model</h2>
@@ -337,7 +347,7 @@ export async function pageClassification(id) {
         <div class="note" style="margin-top:10px">${svg(ICONS.check, 16)}<div>The saved model reproduces the classification script's probabilities exactly (verified on 300 holdout bookings).</div></div>
       </div>
       <div class="card"><h2>What the model is used for</h2>
-        <p class="sub">Score a booking the moment it is made and flag the risky ones for a deposit, an earlier confirmation call or overbooking planning. The model ranks bookings by cancellation risk; it does not decide policy — the cut-off (${pct(m.threshold, 1)}) balances catching cancellations against false alarms.</p>
+        <p class="sub">Score a booking the moment it is made and flag the risky ones for an earlier confirmation call or overbooking planning. The model ranks bookings by cancellation risk; it does not decide policy — the cut-off (${pct(m.threshold, 1)}) balances catching cancellations against false alarms.</p>
         <p class="sub" style="margin-top:10px">Upload a file on the <a href="#/overview">Data page</a> to score your own bookings, see accuracy against real outcomes, or type one booking under "Single booking".</p>
       </div>
     </div>

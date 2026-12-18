@@ -14,6 +14,43 @@ Single-file dump of the 9 project Python files in `classification/`. Tests are e
 8. `classification/export.py` - Export the trained champion into application/models/classification/ for the web app.
 9. `classification/experiments/taskb_pipeline.py` - Automation: tune -> matrix -> sweep -> serve -> report.
 
+## Architecture at a glance
+
+```text
+Bookings (H2 CSV / 24-field JSON)
+        |
+        v
+Classification UI  --->  FastAPI backend  --->  Predictor
+                                                   |
+                     +-----------------------------+-----------------------------+
+                     |                             |                             |
+                     v                             v                             v
+              Model registry                Input schema              Training fingerprints
+                     |
+                     v
+            Saved LightGBM pipeline
+                     |
+                     v
+          Feature engineer (24 -> 32)
+                     |
+                     v
+          Preprocessors (native_cat | scaled_ohe)
+                     |
+                     v
+          Threshold policy (0.38416 OOF F1)
+                     |
+                     v
+          Prediction result (probability + label)
+
+Offline: H2 training data -> grouped CV / Optuna / sweep -> Export
+         Export -> registry + pipeline + schema + training fingerprints
+```
+
+![Classification architecture](../docs/classification-architecture.svg)
+
+The interactive, one-glance architecture diagram is
+[docs/classification-architecture.html](../docs/classification-architecture.html).
+
 ---
 
 ## `classification/schema.py`
@@ -46,14 +83,12 @@ SOURCE_COLUMNS = [
 
 RAW_NUMERIC_PREBOOKING = [
     "LeadTime", "ArrivalDateYear", "ArrivalDateDayOfMonth", "StaysInWeekendNights",
-    "StaysInWeekNights", "Adults", "Children", "Babies", "IsRepeatedGuest",
-    "PreviousCancellations", "PreviousBookingsNotCanceled", "ADR",
-    "RequiredCarParkingSpaces", "TotalOfSpecialRequests", "IsCompany",
+    "StaysInWeekNights", "Adults", "Children", "Babies", "ADR", "IsCompany",
 ]
 
 RAW_CATEGORICAL_PREBOOKING = [
-    "ArrivalDateMonth", "Meal", "Country", "MarketSegment", "DistributionChannel",
-    "ReservedRoomType", "DepositType", "Agent", "CustomerType",
+    "ArrivalDateMonth", "Meal", "MarketSegment", "DistributionChannel",
+    "ReservedRoomType", "Agent", "CustomerType",
 ]
 
 PREBOOKING_COLUMNS = RAW_NUMERIC_PREBOOKING + RAW_CATEGORICAL_PREBOOKING
@@ -78,6 +113,13 @@ BANNED = {
     "Company",
     "IsCanceled",
     "SourceRowNumber",
+    "RequiredCarParkingSpaces",
+    "DepositType",
+    "TotalOfSpecialRequests",
+    "Country",
+    "PreviousCancellations",
+    "IsRepeatedGuest",
+    "PreviousBookingsNotCanceled",
 }
 
 AGENCY_SEGMENTS = {"Groups", "Offline TA/TO", "Online TA", "Corporate"}
@@ -161,9 +203,7 @@ def coarse_group_key(df: pd.DataFrame) -> np.ndarray:
             "agent": agent.astype("string"),
             "arrival": arrival.dt.strftime("%Y-%m-%d").astype("string"),
             "booking": booking.dt.strftime("%Y-%m-%d").astype("string"),
-            "country": df["Country"].astype("string").str.strip(),
             "segment": segment,
-            "deposit": df["DepositType"].astype("string").str.strip(),
         }
     ).fillna("<NA>")
     coarse_hash = _hash_strings(_join_pipe(parts))
@@ -578,18 +618,19 @@ BookingFeatureEngineer (8 engineered features), RareCategoryGrouper, SignedLog1p
 ````python
 """Feature engineering and preprocessing for the Task B cancellation model.
 
-The raw data has 24 pre-booking fields (listed in ``schema.py``). This module
-does two jobs:
+The raw data has 17 pre-booking fields (listed in ``schema.py``): 16 passed
+through as model inputs plus ``ArrivalDateYear``, which is used only to derive
+``ArrivalDayOfWeek`` and reservation grouping keys. This module does two jobs:
 
-1. ``BookingFeatureEngineer`` turns a booking row into model columns. On top
-   of the 24 raw fields it adds 8 engineered features:
+1. ``BookingFeatureEngineer`` turns a booking row into 22 model columns (16 raw
+   fields + 6 engineered features):
    - booking totals: ``TotalNights`` (weekend + week nights),
      ``TotalStayCost`` (ADR x TotalNights)
-   - prior behaviour: ``PriorCancelRate`` (share of earlier bookings canceled)
-   - seasonality: ``ArrivalMonthSin`` / ``ArrivalMonthCos`` (month on a circle,
-     so December and January sit next to each other)
-   - three category pairings (Agent/Country/Deposit with MarketSegment) so a
-     linear model can learn interactions between those categories.
+   - seasonality & calendar: ``ArrivalMonthSin`` / ``ArrivalMonthCos`` (month on
+     a circle, so December and January sit next to each other) and
+     ``ArrivalDayOfWeek`` (0=Monday..6=Sunday derived from arrival date)
+   - category pairing: ``Agent_MarketSegment`` so a linear model can learn
+     interactions between agent and market segment.
 
 2. ``build_preprocessor`` returns one of two preprocessing branches:
 
@@ -626,20 +667,20 @@ from classification.schema import (
 ENGINEERED_NUMERIC_COLUMNS = [
     "TotalNights",
     "TotalStayCost",
-    "PriorCancelRate",
     "ArrivalMonthSin",
     "ArrivalMonthCos",
+    "ArrivalDayOfWeek",
 ]
 
 # Extra categorical columns: <raw category>_MarketSegment.
 ENGINEERED_CATEGORICAL_COLUMNS = [
     "Agent_MarketSegment",
-    "Country_MarketSegment",
-    "Deposit_MarketSegment",
 ]
 
 # Every column the model sees, in order.
-MODEL_NUMERIC_COLUMNS = RAW_NUMERIC_PREBOOKING + ENGINEERED_NUMERIC_COLUMNS
+# ArrivalDateYear is kept in raw input only to derive ArrivalDayOfWeek and
+# reservation grouping keys; excluded from model features because future years are unseen.
+MODEL_NUMERIC_COLUMNS = [c for c in RAW_NUMERIC_PREBOOKING if c != "ArrivalDateYear"] + ENGINEERED_NUMERIC_COLUMNS
 MODEL_CATEGORICAL_COLUMNS = RAW_CATEGORICAL_PREBOOKING + ENGINEERED_CATEGORICAL_COLUMNS
 
 # Numeric columns that are heavily right-skewed (money and long durations).
@@ -648,8 +689,6 @@ SKEWED_NUMERIC_COLUMNS = [
     "LeadTime",
     "ADR",
     "TotalStayCost",
-    "PreviousCancellations",
-    "PreviousBookingsNotCanceled",
 ]
 OTHER_NUMERIC_COLUMNS = [column for column in MODEL_NUMERIC_COLUMNS if column not in SKEWED_NUMERIC_COLUMNS]
 
@@ -661,7 +700,7 @@ def _normalise_input(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 class BookingFeatureEngineer(TransformerMixin, BaseEstimator):
-    """Turn the 24 pre-booking fields into the model's numeric + categorical columns."""
+    """Turn the 17 pre-booking fields into the model's numeric + categorical columns."""
 
     def fit(self, X, y=None):
         frame = pd.DataFrame(X)
@@ -678,37 +717,37 @@ class BookingFeatureEngineer(TransformerMixin, BaseEstimator):
 
         out = pd.DataFrame(index=df.index)
         for column in RAW_NUMERIC_PREBOOKING:
-            out[column] = df[column].astype("float64")
+            if column != "ArrivalDateYear":
+                out[column] = df[column].astype("float64")
 
         # --- plain booking totals ---------------------------------------
         nights = out["StaysInWeekendNights"].fillna(0.0) + out["StaysInWeekNights"].fillna(0.0)
         out["TotalNights"] = nights
         out["TotalStayCost"] = out["ADR"] * nights
 
-        # --- prior behaviour ---------------------------------------------
-        previous_canceled = out["PreviousCancellations"].fillna(0.0)
-        previous_total = previous_canceled + out["PreviousBookingsNotCanceled"].fillna(0.0)
-        out["PriorCancelRate"] = previous_canceled / np.maximum(previous_total, 1.0)
-
-        # --- seasonality -------------------------------------------------
+        # --- seasonality & calendar --------------------------------------
         month_number = pd.to_numeric(df["ArrivalDateMonth"].map(MONTHS), errors="coerce")
         angle = 2 * np.pi * (month_number.astype("float64") - 1) / 12.0
         out["ArrivalMonthSin"] = np.sin(angle)
         out["ArrivalMonthCos"] = np.cos(angle)
+        arrival_dt = pd.to_datetime(
+            pd.DataFrame({
+                "year": pd.to_numeric(df["ArrivalDateYear"], errors="coerce"),
+                "month": month_number,
+                "day": pd.to_numeric(df["ArrivalDateDayOfMonth"], errors="coerce"),
+            }),
+            errors="coerce",
+        )
+        out["ArrivalDayOfWeek"] = arrival_dt.dt.dayofweek.astype("float64")
 
         # --- categories --------------------------------------------------
         for column in RAW_CATEGORICAL_PREBOOKING:
             out[column] = df[column].astype("string").fillna("Missing").astype(str)
-        for column, left, right in (
-            ("Agent_MarketSegment", "Agent", "MarketSegment"),
-            ("Country_MarketSegment", "Country", "MarketSegment"),
-            ("Deposit_MarketSegment", "DepositType", "MarketSegment"),
-        ):
-            out[column] = (
-                df[left].astype("string").fillna("Missing").astype(str)
-                + "_"
-                + df[right].astype("string").fillna("Missing").astype(str)
-            )
+        out["Agent_MarketSegment"] = (
+            df["Agent"].astype("string").fillna("Missing").astype(str)
+            + "_"
+            + df["MarketSegment"].astype("string").fillna("Missing").astype(str)
+        )
 
         return out[MODEL_NUMERIC_COLUMNS + MODEL_CATEGORICAL_COLUMNS]
 
@@ -1974,7 +2013,7 @@ def save_curves(y_true: np.ndarray, proba: np.ndarray, out: Path, threshold: flo
     path = out / "holdout_confusion.png"
     fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
-    artifacts.append(path)
+    artifacts.append(str(path))
     return artifacts
 
 
@@ -2110,7 +2149,7 @@ def cmd_audit(args) -> int:
             "pandas": pd.__version__,
         },
     }
-    audit_path.write_text(json.dumps(audit, indent=2), encoding="utf-8")
+    audit_path.write_text(json.dumps(audit, indent=2, default=str), encoding="utf-8")
     summary = {
         key: audit[key]
         for key in (
@@ -2407,8 +2446,8 @@ def main(argv=None):
     p = sub.add_parser("predict", help="Score bookings with the saved classifier. Never retrains.")
     p.add_argument("--artifact", default=str(DEFAULT_ARTIFACT_DIR / "lgbm_tuned.joblib"))
     group = p.add_mutually_exclusive_group(required=True)
-    group.add_argument("--input", help="CSV with the 24 pre-booking fields.")
-    group.add_argument("--json", help="One booking as a JSON object with the 24 pre-booking fields.")
+    group.add_argument("--input", help="CSV with the 17 pre-booking fields.")
+    group.add_argument("--json", help="One booking as a JSON object with the 17 pre-booking fields.")
     p.add_argument("--threshold", type=float, default=None)
     p.set_defaults(func=cmd_predict)
 
@@ -2436,6 +2475,7 @@ the prepared data in ``data/processed``, and the served artifact manifest in
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import math
 import statistics
@@ -2453,6 +2493,7 @@ from classification.features import (
     MODEL_CATEGORICAL_COLUMNS,
     MODEL_NUMERIC_COLUMNS,
 )
+from classification.models import VARIANT_NAMES
 from classification.schema import PREBOOKING_COLUMNS
 
 RESULTS = ROOT / "classification" / "experiments" / "results" / "taskb"
@@ -2463,13 +2504,16 @@ ARTIFACT_DIR = ROOT / "classification" / "artifacts"
 FEATURE_NOTES = {
     "TotalNights": "StaysInWeekendNights + StaysInWeekNights (length of stay)",
     "TotalStayCost": "ADR x TotalNights (total room cost of the booking)",
-    "PriorCancelRate": "PreviousCancellations / (PreviousCancellations + PreviousBookingsNotCanceled)",
     "ArrivalMonthSin": "sin of arrival month (December and January are neighbours)",
     "ArrivalMonthCos": "cos of arrival month",
+    "ArrivalDayOfWeek": (
+        "Day of week of arrival (0=Mon .. 6=Sun) derived from ArrivalDateYear/Month/DayOfMonth; "
+        "ArrivalDateYear itself is excluded from model inputs."
+    ),
     "Agent_MarketSegment": "Agent + MarketSegment combined into one category",
-    "Country_MarketSegment": "Country + MarketSegment combined into one category",
-    "Deposit_MarketSegment": "DepositType + MarketSegment combined into one category",
 }
+
+DIMREDUCE_MODELS = ("logreg_baseline", "rf_baseline", "lgbm_baseline", "xgboost_baseline")
 
 FAMILIES = ("logreg", "rf", "lgbm", "xgboost")
 FAMILY_LABELS = {
@@ -2504,14 +2548,106 @@ def load_trials(results: Path) -> list[dict[str, Any]]:
     return records
 
 
-def fmt(value: Any) -> str:
+def fmt(value: Any, missing: str = "-") -> str:
     if value is None:
-        return "-"
+        return missing
     if isinstance(value, float):
         if math.isnan(value) or math.isinf(value):
-            return "-"
+            return missing
         return f"{value:.4f}"
     return str(value)
+
+
+def _extract_cm(record: dict[str, Any], metrics: dict[str, Any]) -> tuple[int, int, int, int] | None:
+    cm = record.get("confusion_matrix")
+    if cm is None:
+        cm = metrics.get("confusion_matrix")
+    if isinstance(cm, dict):
+        if all(k in cm for k in ("tn", "fp", "fn", "tp")):
+            return int(cm["tn"]), int(cm["fp"]), int(cm["fn"]), int(cm["tp"])
+        if all(k in cm for k in ("TN", "FP", "FN", "TP")):
+            return int(cm["TN"]), int(cm["FP"]), int(cm["FN"]), int(cm["TP"])
+    if isinstance(cm, (list, tuple)) and len(cm) == 2 and all(
+        isinstance(row, (list, tuple)) and len(row) == 2 for row in cm
+    ):
+        return int(cm[0][0]), int(cm[0][1]), int(cm[1][0]), int(cm[1][1])
+    if all(k in metrics for k in ("tn", "fp", "fn", "tp")):
+        return int(metrics["tn"]), int(metrics["fp"]), int(metrics["fn"]), int(metrics["tp"])
+    return None
+
+
+def variant_comparison_table(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Aggregate all 8 variants across seeds/folds from ``trials.jsonl`` records."""
+    metric_keys = ("roc_auc", "pr_auc", "f1", "accuracy", "precision", "recall", "brier", "log_loss")
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for record in records:
+        if record.get("status") != "ok" or not isinstance(record.get("metrics"), dict):
+            continue
+        variant = record.get("variant")
+        if variant:
+            grouped.setdefault(str(variant), []).append(record)
+
+    extra_variants = sorted(
+        {str(r["variant"]) for r in records if r.get("variant") and str(r["variant"]) not in VARIANT_NAMES}
+    )
+    variants = list(VARIANT_NAMES) + extra_variants
+    rows: list[dict[str, Any]] = []
+    for variant in variants:
+        ok_records = grouped.get(variant, [])
+        row: dict[str, Any] = {"variant": variant}
+        for key in metric_keys:
+            vals = []
+            for rec in ok_records:
+                val = rec["metrics"].get(key)
+                if val is None:
+                    continue
+                try:
+                    fval = float(val)
+                except (TypeError, ValueError):
+                    continue
+                if not math.isnan(fval) and not math.isinf(fval):
+                    vals.append(fval)
+            row[key] = statistics.fmean(vals) if vals else None
+
+        cm_tuples = [cm for rec in ok_records if (cm := _extract_cm(rec, rec["metrics"])) is not None]
+        if cm_tuples:
+            tn = sum(c[0] for c in cm_tuples)
+            fp = sum(c[1] for c in cm_tuples)
+            fn = sum(c[2] for c in cm_tuples)
+            tp = sum(c[3] for c in cm_tuples)
+            row["confusion_matrix"] = f"{tn}/{fp}/{fn}/{tp}"
+        else:
+            row["confusion_matrix"] = None
+
+        walls = []
+        for rec in ok_records:
+            w = rec.get("wall_s")
+            if w is None:
+                continue
+            try:
+                fw = float(w)
+            except (TypeError, ValueError):
+                continue
+            if not math.isnan(fw) and not math.isinf(fw):
+                walls.append(fw)
+        row["wall_s"] = statistics.fmean(walls) if walls else None
+        rows.append(row)
+    return rows
+
+
+def load_dimreduce_comparison(results: Path, summary: dict[str, Any] | None) -> list[dict[str, Any]]:
+    csv_path = results / "dimreduce" / "dimreduce_comparison.csv"
+    if csv_path.exists():
+        try:
+            with csv_path.open("r", encoding="utf-8", newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            if rows:
+                return rows
+        except OSError:
+            pass
+    if isinstance(summary, dict) and isinstance(summary.get("comparison"), list):
+        return summary["comparison"]
+    return []
 
 
 def paired_table(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -2604,12 +2740,31 @@ def render_report(results: Path, data_dir: Path, artifacts: Path) -> str:
         "Banned columns (recorded after the booking, or giving away the answer): "
         + ", ".join(f"`{column}`" for column in banned)
         + ".",
-    ]
-    lines += [
         "",
         f"Kept features ({len(leakage.get('feature_columns', []))}): "
         + ", ".join(f"`{column}`" for column in leakage.get("feature_columns", []))
         + ".",
+        "",
+        "### Leakage classification & audit notes (CSE382 Section 16)",
+        "",
+        "**Direct leaks (dropped in `schema.BANNED`):**",
+        "- `ReservationStatus`: Post-outcome stay/cancellation status (`Canceled`, `Check-Out`, `No-Show`); directly encodes the target `IsCanceled`.",
+        "- `ReservationStatusDate`: Date when the final reservation status was recorded; reveals both the outcome and its timing.",
+        "",
+        "**Post-booking & PMS-artifact leaks (dropped in `schema.BANNED`):**",
+        "- `AssignedRoomType`: Final room type assigned at check-in or allocation, which can reflect post-booking upgrades or check-in events.",
+        "- `BookingChanges`: Cumulative count of modifications made over the reservation's lifetime after initial booking.",
+        "- `DaysInWaitingList`: Days spent on a waitlist between initial hold and confirmation (post-submission PMS workflow state).",
+        "- Also banned in `schema.BANNED`: `ArrivalDateWeekNumber` (calendar mismatch in 53.8% of rows), `Company` (95% missing ID replaced by `IsCompany`), `IsCanceled` (target), and `SourceRowNumber` (row-order identifier).",
+        "",
+        "**Indirect, temporal, and PMS-artifact risks in pre-booking fields:**",
+        "- `RequiredCarParkingSpaces`: Frequently updated at check-in or pre-arrival in PMS exports; non-zero values correlate near-deterministically with non-cancellation and act as a late-stage PMS artifact.",
+        "- `DepositType`: `Non Refund` vs. `No Deposit` / `Refundable` reflects hotel payment/policy regimes and batch posting rules that strongly separate cancellation rates.",
+        "- `TotalOfSpecialRequests`: Can be appended by guests or staff after booking; higher counts strongly signal engaged guests who rarely cancel.",
+        "- `Country`: High-cardinality origin proxy that can encode channel/agent batching and historical regime shifts.",
+        "- `PreviousCancellations`, `IsRepeatedGuest`, `PreviousBookingsNotCanceled`: Cumulative customer-history counters in the PMS snapshot; if a guest books multiple times inside the dataset window, snapshot totals can reflect concurrent/future activity (indirect temporal leakage) rather than true point-in-time history.",
+        "- `ArrivalDateYear`: Excluded from model inputs (used only to derive `ArrivalDayOfWeek`) because future deployment years are unseen and calendar year memorizes historical regime shifts rather than generalizable behaviour.",
+        "- `ADR` (Average Daily Rate): Retained as a valid pre-booking feature because the quoted nightly rate is known when the guest clicks Book Now (impossible PMS glitches `ADR < 0` or `ADR > 1000` are dropped, while `ADR == 0` complimentary/package bookings are kept).",
         "",
     ]
 
@@ -2630,8 +2785,11 @@ def render_report(results: Path, data_dir: Path, artifacts: Path) -> str:
         lines.append(f"| `{feature}` | {FEATURE_NOTES.get(feature, '')} |")
     lines += [
         "",
-        "Eight engineered features: two booking totals, prior cancellation history, month-on-a-circle "
-        "seasonality, and three category pairings so the linear model can learn interactions.",
+        "Six engineered features: two booking totals (`TotalNights`, `TotalStayCost`), "
+        "month-on-a-circle seasonality (`ArrivalMonthSin`, `ArrivalMonthCos`), arrival day of week "
+        "(`ArrivalDayOfWeek`), and one category pairing (`Agent_MarketSegment`) so the linear model "
+        "can learn interactions. `ArrivalDateYear` is used only to derive `ArrivalDayOfWeek` and is "
+        "excluded from model features.",
         "",
         "Two preprocessing branches, both fitted inside each training fold only (no target encoding):",
         "",
@@ -2690,6 +2848,103 @@ def render_report(results: Path, data_dir: Path, artifacts: Path) -> str:
                 f"{row['delta_mean']:+.4f} | {row['delta_std']:.4f} | {row['wins']}/{row['folds']} |"
             )
     lines.append("")
+
+    full_rows = variant_comparison_table(records)
+    lines += [
+        "### Full model comparison (all 8 variants)",
+        "",
+        "| Variant | ROC-AUC | PR-AUC | F1 | Accuracy | Precision | Recall | Brier | Log Loss | Confusion Matrix (TN/FP/FN/TP) | Train Time (wall_s) |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: |",
+    ]
+    for row in full_rows:
+        wall_str = f"{row['wall_s']:.2f}" if row["wall_s"] is not None else "—"
+        cm_str = row["confusion_matrix"] if row["confusion_matrix"] is not None else "—"
+        lines.append(
+            f"| {row['variant']} | {fmt(row['roc_auc'], '—')} | {fmt(row['pr_auc'], '—')} | "
+            f"{fmt(row['f1'], '—')} | {fmt(row['accuracy'], '—')} | {fmt(row['precision'], '—')} | "
+            f"{fmt(row['recall'], '—')} | {fmt(row['brier'], '—')} | {fmt(row['log_loss'], '—')} | "
+            f"{cm_str} | {wall_str} |"
+        )
+    lines.append("")
+
+    dim_summary = load_json(results / "dimreduce" / "dimreduce_summary.json")
+    dim_rows = load_dimreduce_comparison(results, dim_summary)
+    lines += ["### PCA & LDA dimensionality reduction", ""]
+    if not dim_summary and not dim_rows:
+        lines += ["Dimensionality reduction (PCA & LDA) not run yet.", ""]
+    else:
+        if isinstance(dim_summary, dict):
+            retained = dim_summary.get("retained_n_components")
+            target_var = dim_summary.get("cumulative_target", 0.95)
+            try:
+                target_pct = f"{float(target_var) * 100:.0f}%"
+            except (TypeError, ValueError):
+                target_pct = "95%"
+            retained_str = str(retained) if retained is not None else "—"
+            lines += [
+                f"PCA explained-variance summary: `retained_n_components` = **{retained_str}** "
+                f"for {target_pct} cumulative variance.",
+                "",
+            ]
+        if dim_rows:
+            by_model_cond: dict[tuple[str, str], dict[str, Any]] = {}
+            seen_models: list[str] = []
+            for r in dim_rows:
+                model_name = str(r.get("model", ""))
+                cond = str(r.get("condition", ""))
+                if model_name and model_name not in seen_models:
+                    seen_models.append(model_name)
+                if model_name and cond:
+                    by_model_cond[(model_name, cond)] = r
+            models_to_show = list(DIMREDUCE_MODELS) + [m for m in seen_models if m not in DIMREDUCE_MODELS]
+
+            def _cell_float(model_name: str, cond: str, field: str) -> str:
+                entry = by_model_cond.get((model_name, cond))
+                if not entry:
+                    return "—"
+                val = entry.get(field)
+                if val is None or val == "":
+                    return "—"
+                try:
+                    return fmt(float(val), "—")
+                except (TypeError, ValueError):
+                    return "—"
+
+            def _cell_int(model_name: str, cond: str, field: str) -> str:
+                entry = by_model_cond.get((model_name, cond))
+                if not entry:
+                    return "—"
+                val = entry.get(field)
+                if val is None or val == "":
+                    return "—"
+                try:
+                    return str(int(float(val)))
+                except (TypeError, ValueError):
+                    return "—"
+
+            lines += [
+                "| Model | Original (`raw`) ROC-AUC | PCA ROC-AUC | LDA ROC-AUC | Original (`raw`) PR-AUC | PCA PR-AUC | LDA PR-AUC | Features (raw / PCA / LDA) |",
+                "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+            ]
+            for model_name in models_to_show:
+                feats = (
+                    f"{_cell_int(model_name, 'raw', 'n_features')} / "
+                    f"{_cell_int(model_name, 'pca', 'n_features')} / "
+                    f"{_cell_int(model_name, 'lda', 'n_features')}"
+                )
+                lines.append(
+                    f"| {model_name} | "
+                    f"{_cell_float(model_name, 'raw', 'row_weighted_roc_auc_mean')} | "
+                    f"{_cell_float(model_name, 'pca', 'row_weighted_roc_auc_mean')} | "
+                    f"{_cell_float(model_name, 'lda', 'row_weighted_roc_auc_mean')} | "
+                    f"{_cell_float(model_name, 'raw', 'row_weighted_pr_auc_mean')} | "
+                    f"{_cell_float(model_name, 'pca', 'row_weighted_pr_auc_mean')} | "
+                    f"{_cell_float(model_name, 'lda', 'row_weighted_pr_auc_mean')} | "
+                    f"{feats} |"
+                )
+            lines.append("")
+        else:
+            lines += ["Comparison table (`dimreduce_comparison.csv`) not available.", ""]
 
     lines += ["## 7. Calibration and threshold optimization", ""]
     if calibration:
@@ -2833,6 +3088,17 @@ import numpy as np
 import pandas as pd
 
 PROJECT = Path(__file__).resolve().parents[1]
+DEFAULT_AUDIT = PROJECT / "classification" / "experiments" / "results" / "taskb" / "audit" / "final_audit.json"
+HOLDOUT_METRIC_KEYS = (
+    "roc_auc",
+    "pr_auc",
+    "f1",
+    "brier",
+    "log_loss",
+    "accuracy",
+    "precision",
+    "recall",
+)
 sys.path.insert(0, str(PROJECT))
 sys.path.insert(0, str(PROJECT / "application"))
 
@@ -2888,16 +3154,33 @@ def input_schema(train: pd.DataFrame) -> dict:
     }
 
 
-def registry_entry(variant: str, info: dict, threshold: float, pr_auc: float | None) -> dict:
+def load_holdout_metrics(audit_path: Path | None) -> tuple[dict, str]:
+    """Read locked-holdout metrics from ``final_audit.json`` when available."""
+    if audit_path is not None and audit_path.exists():
+        audit = json.loads(audit_path.read_text(encoding="utf-8"))
+        metrics = audit.get("metrics_at_tuned_threshold")
+        if isinstance(metrics, dict) and metrics:
+            return {k: metrics[k] for k in HOLDOUT_METRIC_KEYS if k in metrics}, "locked_holdout"
+    return {"status": "pending_final_audit"}, "pending_final_audit"
+
+
+def registry_entry(
+    variant: str,
+    info: dict,
+    threshold: float,
+    pr_auc: float | None = None,
+    audit_path: Path | None = DEFAULT_AUDIT,
+) -> dict:
     name, label, family = DISPLAY.get(variant, (variant, "Tuned", "boosting"))
-    test = {
+    cv = {
         "roc_auc": info.get("cv_roc_auc"),
         "f1": info.get("cv_f1"),
         "brier": info.get("cv_brier"),
         "log_loss": info.get("cv_log_loss"),
     }
     if pr_auc is not None:
-        test["pr_auc"] = pr_auc
+        cv["pr_auc"] = pr_auc
+    test, test_source = load_holdout_metrics(audit_path)
     return {
         "id": variant,
         "name": f"{name} ({label.lower()})",
@@ -2910,7 +3193,9 @@ def registry_entry(variant: str, info: dict, threshold: float, pr_auc: float | N
         "threshold": threshold,
         "threshold_note": "chosen on out-of-fold training predictions to maximise F1; the test set was not used",
         "target": TARGET,
+        "cv": cv,
         "test": test,
+        "test_source": test_source,
         "validation": {"roc_auc": info.get("cv_roc_auc"), "f1": info.get("cv_f1")},
         "training_rows": int(info.get("rows") or 0),
         "features": int(info.get("features") or len(PREBOOKING_COLUMNS)),
@@ -2925,6 +3210,7 @@ def main() -> None:
     parser.add_argument("--artifact-dir", default=str(PROJECT / "classification" / "artifacts"))
     parser.add_argument("--data", default=str(PROJECT / "data" / "processed" / "train.csv"))
     parser.add_argument("--out", default=str(PROJECT / "application" / "models" / "classification"))
+    parser.add_argument("--audit", default=str(DEFAULT_AUDIT), help="optional final_audit.json with locked holdout metrics")
     parser.add_argument("--variant", default=None, help="model id from the artifact manifest (default: first)")
     parser.add_argument("--threshold", type=float, default=None)
     parser.add_argument("--pr-auc", type=float, default=None, help="optional PR-AUC for the model card")
@@ -2963,7 +3249,8 @@ def main() -> None:
     if threshold is None:
         threshold = float(info.get("threshold") or 0.5)
 
-    entry = registry_entry(variant, info, threshold, args.pr_auc)
+    audit_path = Path(args.audit) if args.audit else None
+    entry = registry_entry(variant, info, threshold, args.pr_auc, audit_path=audit_path)
     registry_path = out_dir / "registry.json"
     registry = json.loads(registry_path.read_text(encoding="utf-8")) if registry_path.exists() else []
     registry = [m for m in registry if m.get("id") != variant] + [entry]

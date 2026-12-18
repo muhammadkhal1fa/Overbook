@@ -23,14 +23,12 @@ SOURCE_COLUMNS = [
 
 RAW_NUMERIC_PREBOOKING = [
     "LeadTime", "ArrivalDateYear", "ArrivalDateDayOfMonth", "StaysInWeekendNights",
-    "StaysInWeekNights", "Adults", "Children", "Babies", "IsRepeatedGuest",
-    "PreviousCancellations", "PreviousBookingsNotCanceled", "ADR",
-    "RequiredCarParkingSpaces", "TotalOfSpecialRequests", "IsCompany",
+    "StaysInWeekNights", "Adults", "Children", "Babies", "ADR", "IsCompany",
 ]
 
 RAW_CATEGORICAL_PREBOOKING = [
-    "ArrivalDateMonth", "Meal", "Country", "MarketSegment", "DistributionChannel",
-    "ReservedRoomType", "DepositType", "Agent", "CustomerType",
+    "ArrivalDateMonth", "Meal", "MarketSegment", "DistributionChannel",
+    "ReservedRoomType", "Agent", "CustomerType",
 ]
 
 PREBOOKING_COLUMNS = RAW_NUMERIC_PREBOOKING + RAW_CATEGORICAL_PREBOOKING
@@ -55,6 +53,13 @@ BANNED = {
     "Company",
     "IsCanceled",
     "SourceRowNumber",
+    "RequiredCarParkingSpaces",
+    "DepositType",
+    "TotalOfSpecialRequests",
+    "Country",
+    "PreviousCancellations",
+    "IsRepeatedGuest",
+    "PreviousBookingsNotCanceled",
 }
 
 AGENCY_SEGMENTS = {"Groups", "Offline TA/TO", "Online TA", "Corporate"}
@@ -138,9 +143,7 @@ def coarse_group_key(df: pd.DataFrame) -> np.ndarray:
             "agent": agent.astype("string"),
             "arrival": arrival.dt.strftime("%Y-%m-%d").astype("string"),
             "booking": booking.dt.strftime("%Y-%m-%d").astype("string"),
-            "country": df["Country"].astype("string").str.strip(),
             "segment": segment,
-            "deposit": df["DepositType"].astype("string").str.strip(),
         }
     ).fillna("<NA>")
     coarse_hash = _hash_strings(_join_pipe(parts))

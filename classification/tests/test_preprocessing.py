@@ -48,19 +48,29 @@ def test_engineer_accepts_boolean_iscompany(raw_h2):
     assert set(out["IsCompany"].unique()) <= {0.0, 1.0}
 
 
-def test_engineer_builds_the_eight_extra_features(raw_h2):
+def test_engineer_builds_the_six_extra_features(raw_h2):
     X, y = raw_prebooking(raw_h2)
     out = BookingFeatureEngineer().fit_transform(X, y)
-    for column in ENGINEERED_NUMERIC_COLUMNS + ENGINEERED_CATEGORICAL_COLUMNS:
+    expected_engineered = [
+        "TotalNights",
+        "TotalStayCost",
+        "ArrivalMonthSin",
+        "ArrivalMonthCos",
+        "ArrivalDayOfWeek",
+        "Agent_MarketSegment",
+    ]
+    assert ENGINEERED_NUMERIC_COLUMNS + ENGINEERED_CATEGORICAL_COLUMNS == expected_engineered
+    for column in expected_engineered:
         assert column in out.columns
-    assert not {"TotalGuests", "ArrivalWeekISO", "HasSpecialRequests"} & set(out.columns)
+    assert "ArrivalDateYear" not in out.columns
+    assert not {"TotalGuests", "ArrivalWeekISO", "HasSpecialRequests", "PriorCancelRate"} & set(out.columns)
 
     nights = X["StaysInWeekendNights"].fillna(0) + X["StaysInWeekNights"].fillna(0)
     np.testing.assert_allclose(out["TotalNights"], nights, equal_nan=True)
     np.testing.assert_allclose(out["TotalStayCost"], X["ADR"] * nights, equal_nan=True)
-    assert out["PriorCancelRate"].between(0.0, 1.0).all()
     assert out["ArrivalMonthSin"].between(-1.0, 1.0).all()
     assert out["ArrivalMonthCos"].between(-1.0, 1.0).all()
+    assert out["ArrivalDayOfWeek"].between(0.0, 6.0).all()
 
 
 def test_missing_vs_other_separation():
@@ -74,7 +84,7 @@ def test_preprocessors_handle_unseen_and_unique_names(raw_h2):
     X, _ = raw_prebooking(raw_h2)
     unseen = X.copy()
     unseen["Meal"] = "ZZZ_UNSEEN"
-    unseen["Country"] = "ZZZ_UNSEEN"
+    unseen["MarketSegment"] = "ZZZ_UNSEEN"
     unseen["Agent"] = "ZZZ_UNSEEN"
     unseen["IsCompany"] = True
     for name in ("native_cat", "scaled_ohe"):

@@ -1,17 +1,18 @@
 """Feature engineering and preprocessing for the Task B cancellation model.
 
-The raw data has 24 pre-booking fields (listed in ``schema.py``). This module
-does two jobs:
+The raw data has 17 pre-booking fields (listed in ``schema.py``): 16 passed
+through as model inputs plus ``ArrivalDateYear``, which is used only to derive
+``ArrivalDayOfWeek`` and reservation grouping keys. This module does two jobs:
 
-1. ``BookingFeatureEngineer`` turns a booking row into model columns. On top
-   of the 24 raw fields it adds 8 engineered features:
+1. ``BookingFeatureEngineer`` turns a booking row into 22 model columns (16 raw
+   fields + 6 engineered features):
    - booking totals: ``TotalNights`` (weekend + week nights),
      ``TotalStayCost`` (ADR x TotalNights)
-   - prior behaviour: ``PriorCancelRate`` (share of earlier bookings canceled)
-   - seasonality: ``ArrivalMonthSin`` / ``ArrivalMonthCos`` (month on a circle,
-     so December and January sit next to each other)
-   - three category pairings (Agent/Country/Deposit with MarketSegment) so a
-     linear model can learn interactions between those categories.
+   - seasonality & calendar: ``ArrivalMonthSin`` / ``ArrivalMonthCos`` (month on
+     a circle, so December and January sit next to each other) and
+     ``ArrivalDayOfWeek`` (0=Monday..6=Sunday derived from arrival date)
+   - category pairing: ``Agent_MarketSegment`` so a linear model can learn
+     interactions between agent and market segment.
 
 2. ``build_preprocessor`` returns one of two preprocessing branches:
 
@@ -48,20 +49,20 @@ from classification.schema import (
 ENGINEERED_NUMERIC_COLUMNS = [
     "TotalNights",
     "TotalStayCost",
-    "PriorCancelRate",
     "ArrivalMonthSin",
     "ArrivalMonthCos",
+    "ArrivalDayOfWeek",
 ]
 
 # Extra categorical columns: <raw category>_MarketSegment.
 ENGINEERED_CATEGORICAL_COLUMNS = [
     "Agent_MarketSegment",
-    "Country_MarketSegment",
-    "Deposit_MarketSegment",
 ]
 
 # Every column the model sees, in order.
-MODEL_NUMERIC_COLUMNS = RAW_NUMERIC_PREBOOKING + ENGINEERED_NUMERIC_COLUMNS
+# ArrivalDateYear is kept in raw input only to derive ArrivalDayOfWeek and
+# reservation grouping keys; excluded from model features because future years are unseen.
+MODEL_NUMERIC_COLUMNS = [c for c in RAW_NUMERIC_PREBOOKING if c != "ArrivalDateYear"] + ENGINEERED_NUMERIC_COLUMNS
 MODEL_CATEGORICAL_COLUMNS = RAW_CATEGORICAL_PREBOOKING + ENGINEERED_CATEGORICAL_COLUMNS
 
 # Numeric columns that are heavily right-skewed (money and long durations).
@@ -70,8 +71,6 @@ SKEWED_NUMERIC_COLUMNS = [
     "LeadTime",
     "ADR",
     "TotalStayCost",
-    "PreviousCancellations",
-    "PreviousBookingsNotCanceled",
 ]
 OTHER_NUMERIC_COLUMNS = [column for column in MODEL_NUMERIC_COLUMNS if column not in SKEWED_NUMERIC_COLUMNS]
 
@@ -83,7 +82,7 @@ def _normalise_input(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 class BookingFeatureEngineer(TransformerMixin, BaseEstimator):
-    """Turn the 24 pre-booking fields into the model's numeric + categorical columns."""
+    """Turn the 17 pre-booking fields into the model's numeric + categorical columns."""
 
     def fit(self, X, y=None):
         frame = pd.DataFrame(X)
@@ -100,37 +99,37 @@ class BookingFeatureEngineer(TransformerMixin, BaseEstimator):
 
         out = pd.DataFrame(index=df.index)
         for column in RAW_NUMERIC_PREBOOKING:
-            out[column] = df[column].astype("float64")
+            if column != "ArrivalDateYear":
+                out[column] = df[column].astype("float64")
 
         # --- plain booking totals ---------------------------------------
         nights = out["StaysInWeekendNights"].fillna(0.0) + out["StaysInWeekNights"].fillna(0.0)
         out["TotalNights"] = nights
         out["TotalStayCost"] = out["ADR"] * nights
 
-        # --- prior behaviour ---------------------------------------------
-        previous_canceled = out["PreviousCancellations"].fillna(0.0)
-        previous_total = previous_canceled + out["PreviousBookingsNotCanceled"].fillna(0.0)
-        out["PriorCancelRate"] = previous_canceled / np.maximum(previous_total, 1.0)
-
-        # --- seasonality -------------------------------------------------
+        # --- seasonality & calendar --------------------------------------
         month_number = pd.to_numeric(df["ArrivalDateMonth"].map(MONTHS), errors="coerce")
         angle = 2 * np.pi * (month_number.astype("float64") - 1) / 12.0
         out["ArrivalMonthSin"] = np.sin(angle)
         out["ArrivalMonthCos"] = np.cos(angle)
+        arrival_dt = pd.to_datetime(
+            pd.DataFrame({
+                "year": pd.to_numeric(df["ArrivalDateYear"], errors="coerce"),
+                "month": month_number,
+                "day": pd.to_numeric(df["ArrivalDateDayOfMonth"], errors="coerce"),
+            }),
+            errors="coerce",
+        )
+        out["ArrivalDayOfWeek"] = arrival_dt.dt.dayofweek.astype("float64")
 
         # --- categories --------------------------------------------------
         for column in RAW_CATEGORICAL_PREBOOKING:
             out[column] = df[column].astype("string").fillna("Missing").astype(str)
-        for column, left, right in (
-            ("Agent_MarketSegment", "Agent", "MarketSegment"),
-            ("Country_MarketSegment", "Country", "MarketSegment"),
-            ("Deposit_MarketSegment", "DepositType", "MarketSegment"),
-        ):
-            out[column] = (
-                df[left].astype("string").fillna("Missing").astype(str)
-                + "_"
-                + df[right].astype("string").fillna("Missing").astype(str)
-            )
+        out["Agent_MarketSegment"] = (
+            df["Agent"].astype("string").fillna("Missing").astype(str)
+            + "_"
+            + df["MarketSegment"].astype("string").fillna("Missing").astype(str)
+        )
 
         return out[MODEL_NUMERIC_COLUMNS + MODEL_CATEGORICAL_COLUMNS]
 

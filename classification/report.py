@@ -9,6 +9,7 @@ the prepared data in ``data/processed``, and the served artifact manifest in
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import math
 import statistics
@@ -26,6 +27,7 @@ from classification.features import (
     MODEL_CATEGORICAL_COLUMNS,
     MODEL_NUMERIC_COLUMNS,
 )
+from classification.models import VARIANT_NAMES
 from classification.schema import PREBOOKING_COLUMNS
 
 RESULTS = ROOT / "classification" / "experiments" / "results" / "taskb"
@@ -36,13 +38,16 @@ ARTIFACT_DIR = ROOT / "classification" / "artifacts"
 FEATURE_NOTES = {
     "TotalNights": "StaysInWeekendNights + StaysInWeekNights (length of stay)",
     "TotalStayCost": "ADR x TotalNights (total room cost of the booking)",
-    "PriorCancelRate": "PreviousCancellations / (PreviousCancellations + PreviousBookingsNotCanceled)",
     "ArrivalMonthSin": "sin of arrival month (December and January are neighbours)",
     "ArrivalMonthCos": "cos of arrival month",
+    "ArrivalDayOfWeek": (
+        "Day of week of arrival (0=Mon .. 6=Sun) derived from ArrivalDateYear/Month/DayOfMonth; "
+        "ArrivalDateYear itself is excluded from model inputs."
+    ),
     "Agent_MarketSegment": "Agent + MarketSegment combined into one category",
-    "Country_MarketSegment": "Country + MarketSegment combined into one category",
-    "Deposit_MarketSegment": "DepositType + MarketSegment combined into one category",
 }
+
+DIMREDUCE_MODELS = ("logreg_baseline", "rf_baseline", "lgbm_baseline", "xgboost_baseline")
 
 FAMILIES = ("logreg", "rf", "lgbm", "xgboost")
 FAMILY_LABELS = {
@@ -77,14 +82,106 @@ def load_trials(results: Path) -> list[dict[str, Any]]:
     return records
 
 
-def fmt(value: Any) -> str:
+def fmt(value: Any, missing: str = "-") -> str:
     if value is None:
-        return "-"
+        return missing
     if isinstance(value, float):
         if math.isnan(value) or math.isinf(value):
-            return "-"
+            return missing
         return f"{value:.4f}"
     return str(value)
+
+
+def _extract_cm(record: dict[str, Any], metrics: dict[str, Any]) -> tuple[int, int, int, int] | None:
+    cm = record.get("confusion_matrix")
+    if cm is None:
+        cm = metrics.get("confusion_matrix")
+    if isinstance(cm, dict):
+        if all(k in cm for k in ("tn", "fp", "fn", "tp")):
+            return int(cm["tn"]), int(cm["fp"]), int(cm["fn"]), int(cm["tp"])
+        if all(k in cm for k in ("TN", "FP", "FN", "TP")):
+            return int(cm["TN"]), int(cm["FP"]), int(cm["FN"]), int(cm["TP"])
+    if isinstance(cm, (list, tuple)) and len(cm) == 2 and all(
+        isinstance(row, (list, tuple)) and len(row) == 2 for row in cm
+    ):
+        return int(cm[0][0]), int(cm[0][1]), int(cm[1][0]), int(cm[1][1])
+    if all(k in metrics for k in ("tn", "fp", "fn", "tp")):
+        return int(metrics["tn"]), int(metrics["fp"]), int(metrics["fn"]), int(metrics["tp"])
+    return None
+
+
+def variant_comparison_table(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Aggregate all 8 variants across seeds/folds from ``trials.jsonl`` records."""
+    metric_keys = ("roc_auc", "pr_auc", "f1", "accuracy", "precision", "recall", "brier", "log_loss")
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for record in records:
+        if record.get("status") != "ok" or not isinstance(record.get("metrics"), dict):
+            continue
+        variant = record.get("variant")
+        if variant:
+            grouped.setdefault(str(variant), []).append(record)
+
+    extra_variants = sorted(
+        {str(r["variant"]) for r in records if r.get("variant") and str(r["variant"]) not in VARIANT_NAMES}
+    )
+    variants = list(VARIANT_NAMES) + extra_variants
+    rows: list[dict[str, Any]] = []
+    for variant in variants:
+        ok_records = grouped.get(variant, [])
+        row: dict[str, Any] = {"variant": variant}
+        for key in metric_keys:
+            vals = []
+            for rec in ok_records:
+                val = rec["metrics"].get(key)
+                if val is None:
+                    continue
+                try:
+                    fval = float(val)
+                except (TypeError, ValueError):
+                    continue
+                if not math.isnan(fval) and not math.isinf(fval):
+                    vals.append(fval)
+            row[key] = statistics.fmean(vals) if vals else None
+
+        cm_tuples = [cm for rec in ok_records if (cm := _extract_cm(rec, rec["metrics"])) is not None]
+        if cm_tuples:
+            tn = sum(c[0] for c in cm_tuples)
+            fp = sum(c[1] for c in cm_tuples)
+            fn = sum(c[2] for c in cm_tuples)
+            tp = sum(c[3] for c in cm_tuples)
+            row["confusion_matrix"] = f"{tn}/{fp}/{fn}/{tp}"
+        else:
+            row["confusion_matrix"] = None
+
+        walls = []
+        for rec in ok_records:
+            w = rec.get("wall_s")
+            if w is None:
+                continue
+            try:
+                fw = float(w)
+            except (TypeError, ValueError):
+                continue
+            if not math.isnan(fw) and not math.isinf(fw):
+                walls.append(fw)
+        row["wall_s"] = statistics.fmean(walls) if walls else None
+        rows.append(row)
+    return rows
+
+
+def load_dimreduce_comparison(results: Path, summary: dict[str, Any] | None) -> list[dict[str, Any]]:
+    csv_path = results / "dimreduce" / "dimreduce_comparison.csv"
+    if csv_path.exists():
+        try:
+            with csv_path.open("r", encoding="utf-8", newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            if rows:
+                return rows
+        except OSError:
+            pass
+    if isinstance(summary, dict) and isinstance(summary.get("comparison"), list):
+        return summary["comparison"]
+    return []
 
 
 def paired_table(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -177,12 +274,31 @@ def render_report(results: Path, data_dir: Path, artifacts: Path) -> str:
         "Banned columns (recorded after the booking, or giving away the answer): "
         + ", ".join(f"`{column}`" for column in banned)
         + ".",
-    ]
-    lines += [
         "",
         f"Kept features ({len(leakage.get('feature_columns', []))}): "
         + ", ".join(f"`{column}`" for column in leakage.get("feature_columns", []))
         + ".",
+        "",
+        "### Leakage classification & audit notes (CSE382 Section 16)",
+        "",
+        "**Direct leaks (dropped in `schema.BANNED`):**",
+        "- `ReservationStatus`: Post-outcome stay/cancellation status (`Canceled`, `Check-Out`, `No-Show`); directly encodes the target `IsCanceled`.",
+        "- `ReservationStatusDate`: Date when the final reservation status was recorded; reveals both the outcome and its timing.",
+        "",
+        "**Post-booking & PMS-artifact leaks (dropped in `schema.BANNED`):**",
+        "- `AssignedRoomType`: Final room type assigned at check-in or allocation, which can reflect post-booking upgrades or check-in events.",
+        "- `BookingChanges`: Cumulative count of modifications made over the reservation's lifetime after initial booking.",
+        "- `DaysInWaitingList`: Days spent on a waitlist between initial hold and confirmation (post-submission PMS workflow state).",
+        "- Also banned in `schema.BANNED`: `ArrivalDateWeekNumber` (calendar mismatch in 53.8% of rows), `Company` (95% missing ID replaced by `IsCompany`), `IsCanceled` (target), and `SourceRowNumber` (row-order identifier).",
+        "",
+        "**Indirect, temporal, and PMS-artifact risks in pre-booking fields:**",
+        "- `RequiredCarParkingSpaces`: Frequently updated at check-in or pre-arrival in PMS exports; non-zero values correlate near-deterministically with non-cancellation and act as a late-stage PMS artifact.",
+        "- `DepositType`: `Non Refund` vs. `No Deposit` / `Refundable` reflects hotel payment/policy regimes and batch posting rules that strongly separate cancellation rates.",
+        "- `TotalOfSpecialRequests`: Can be appended by guests or staff after booking; higher counts strongly signal engaged guests who rarely cancel.",
+        "- `Country`: High-cardinality origin proxy that can encode channel/agent batching and historical regime shifts.",
+        "- `PreviousCancellations`, `IsRepeatedGuest`, `PreviousBookingsNotCanceled`: Cumulative customer-history counters in the PMS snapshot; if a guest books multiple times inside the dataset window, snapshot totals can reflect concurrent/future activity (indirect temporal leakage) rather than true point-in-time history.",
+        "- `ArrivalDateYear`: Excluded from model inputs (used only to derive `ArrivalDayOfWeek`) because future deployment years are unseen and calendar year memorizes historical regime shifts rather than generalizable behaviour.",
+        "- `ADR` (Average Daily Rate): Retained as a valid pre-booking feature because the quoted nightly rate is known when the guest clicks Book Now (impossible PMS glitches `ADR < 0` or `ADR > 1000` are dropped, while `ADR == 0` complimentary/package bookings are kept).",
         "",
     ]
 
@@ -203,8 +319,11 @@ def render_report(results: Path, data_dir: Path, artifacts: Path) -> str:
         lines.append(f"| `{feature}` | {FEATURE_NOTES.get(feature, '')} |")
     lines += [
         "",
-        "Eight engineered features: two booking totals, prior cancellation history, month-on-a-circle "
-        "seasonality, and three category pairings so the linear model can learn interactions.",
+        "Six engineered features: two booking totals (`TotalNights`, `TotalStayCost`), "
+        "month-on-a-circle seasonality (`ArrivalMonthSin`, `ArrivalMonthCos`), arrival day of week "
+        "(`ArrivalDayOfWeek`), and one category pairing (`Agent_MarketSegment`) so the linear model "
+        "can learn interactions. `ArrivalDateYear` is used only to derive `ArrivalDayOfWeek` and is "
+        "excluded from model features.",
         "",
         "Two preprocessing branches, both fitted inside each training fold only (no target encoding):",
         "",
@@ -263,6 +382,103 @@ def render_report(results: Path, data_dir: Path, artifacts: Path) -> str:
                 f"{row['delta_mean']:+.4f} | {row['delta_std']:.4f} | {row['wins']}/{row['folds']} |"
             )
     lines.append("")
+
+    full_rows = variant_comparison_table(records)
+    lines += [
+        "### Full model comparison (all 8 variants)",
+        "",
+        "| Variant | ROC-AUC | PR-AUC | F1 | Accuracy | Precision | Recall | Brier | Log Loss | Confusion Matrix (TN/FP/FN/TP) | Train Time (wall_s) |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: |",
+    ]
+    for row in full_rows:
+        wall_str = f"{row['wall_s']:.2f}" if row["wall_s"] is not None else "—"
+        cm_str = row["confusion_matrix"] if row["confusion_matrix"] is not None else "—"
+        lines.append(
+            f"| {row['variant']} | {fmt(row['roc_auc'], '—')} | {fmt(row['pr_auc'], '—')} | "
+            f"{fmt(row['f1'], '—')} | {fmt(row['accuracy'], '—')} | {fmt(row['precision'], '—')} | "
+            f"{fmt(row['recall'], '—')} | {fmt(row['brier'], '—')} | {fmt(row['log_loss'], '—')} | "
+            f"{cm_str} | {wall_str} |"
+        )
+    lines.append("")
+
+    dim_summary = load_json(results / "dimreduce" / "dimreduce_summary.json")
+    dim_rows = load_dimreduce_comparison(results, dim_summary)
+    lines += ["### PCA & LDA dimensionality reduction", ""]
+    if not dim_summary and not dim_rows:
+        lines += ["Dimensionality reduction (PCA & LDA) not run yet.", ""]
+    else:
+        if isinstance(dim_summary, dict):
+            retained = dim_summary.get("retained_n_components")
+            target_var = dim_summary.get("cumulative_target", 0.95)
+            try:
+                target_pct = f"{float(target_var) * 100:.0f}%"
+            except (TypeError, ValueError):
+                target_pct = "95%"
+            retained_str = str(retained) if retained is not None else "—"
+            lines += [
+                f"PCA explained-variance summary: `retained_n_components` = **{retained_str}** "
+                f"for {target_pct} cumulative variance.",
+                "",
+            ]
+        if dim_rows:
+            by_model_cond: dict[tuple[str, str], dict[str, Any]] = {}
+            seen_models: list[str] = []
+            for r in dim_rows:
+                model_name = str(r.get("model", ""))
+                cond = str(r.get("condition", ""))
+                if model_name and model_name not in seen_models:
+                    seen_models.append(model_name)
+                if model_name and cond:
+                    by_model_cond[(model_name, cond)] = r
+            models_to_show = list(DIMREDUCE_MODELS) + [m for m in seen_models if m not in DIMREDUCE_MODELS]
+
+            def _cell_float(model_name: str, cond: str, field: str) -> str:
+                entry = by_model_cond.get((model_name, cond))
+                if not entry:
+                    return "—"
+                val = entry.get(field)
+                if val is None or val == "":
+                    return "—"
+                try:
+                    return fmt(float(val), "—")
+                except (TypeError, ValueError):
+                    return "—"
+
+            def _cell_int(model_name: str, cond: str, field: str) -> str:
+                entry = by_model_cond.get((model_name, cond))
+                if not entry:
+                    return "—"
+                val = entry.get(field)
+                if val is None or val == "":
+                    return "—"
+                try:
+                    return str(int(float(val)))
+                except (TypeError, ValueError):
+                    return "—"
+
+            lines += [
+                "| Model | Original (`raw`) ROC-AUC | PCA ROC-AUC | LDA ROC-AUC | Original (`raw`) PR-AUC | PCA PR-AUC | LDA PR-AUC | Features (raw / PCA / LDA) |",
+                "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+            ]
+            for model_name in models_to_show:
+                feats = (
+                    f"{_cell_int(model_name, 'raw', 'n_features')} / "
+                    f"{_cell_int(model_name, 'pca', 'n_features')} / "
+                    f"{_cell_int(model_name, 'lda', 'n_features')}"
+                )
+                lines.append(
+                    f"| {model_name} | "
+                    f"{_cell_float(model_name, 'raw', 'row_weighted_roc_auc_mean')} | "
+                    f"{_cell_float(model_name, 'pca', 'row_weighted_roc_auc_mean')} | "
+                    f"{_cell_float(model_name, 'lda', 'row_weighted_roc_auc_mean')} | "
+                    f"{_cell_float(model_name, 'raw', 'row_weighted_pr_auc_mean')} | "
+                    f"{_cell_float(model_name, 'pca', 'row_weighted_pr_auc_mean')} | "
+                    f"{_cell_float(model_name, 'lda', 'row_weighted_pr_auc_mean')} | "
+                    f"{feats} |"
+                )
+            lines.append("")
+        else:
+            lines += ["Comparison table (`dimreduce_comparison.csv`) not available.", ""]
 
     lines += ["## 7. Calibration and threshold optimization", ""]
     if calibration:

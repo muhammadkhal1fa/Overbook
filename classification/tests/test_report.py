@@ -69,6 +69,10 @@ def test_report_has_all_sections(tmp_path: Path):
     ):
         assert heading in text
     assert "logreg_baseline" in text and "logreg_tuned" in text
+    assert "Full model comparison" in text
+    assert "PCA & LDA dimensionality reduction" in text
+    for field in ("RequiredCarParkingSpaces", "DepositType", "ArrivalDateYear"):
+        assert field in text
     assert "Final holdout audit not run yet." in text
     assert "Threshold sweep not run yet." in text
 

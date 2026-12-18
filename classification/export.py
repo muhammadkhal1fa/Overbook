@@ -31,6 +31,17 @@ import numpy as np
 import pandas as pd
 
 PROJECT = Path(__file__).resolve().parents[1]
+DEFAULT_AUDIT = PROJECT / "classification" / "experiments" / "results" / "taskb" / "audit" / "final_audit.json"
+HOLDOUT_METRIC_KEYS = (
+    "roc_auc",
+    "pr_auc",
+    "f1",
+    "brier",
+    "log_loss",
+    "accuracy",
+    "precision",
+    "recall",
+)
 sys.path.insert(0, str(PROJECT))
 sys.path.insert(0, str(PROJECT / "application"))
 
@@ -86,16 +97,33 @@ def input_schema(train: pd.DataFrame) -> dict:
     }
 
 
-def registry_entry(variant: str, info: dict, threshold: float, pr_auc: float | None) -> dict:
+def load_holdout_metrics(audit_path: Path | None) -> tuple[dict, str]:
+    """Read locked-holdout metrics from ``final_audit.json`` when available."""
+    if audit_path is not None and audit_path.exists():
+        audit = json.loads(audit_path.read_text(encoding="utf-8"))
+        metrics = audit.get("metrics_at_tuned_threshold")
+        if isinstance(metrics, dict) and metrics:
+            return {k: metrics[k] for k in HOLDOUT_METRIC_KEYS if k in metrics}, "locked_holdout"
+    return {"status": "pending_final_audit"}, "pending_final_audit"
+
+
+def registry_entry(
+    variant: str,
+    info: dict,
+    threshold: float,
+    pr_auc: float | None = None,
+    audit_path: Path | None = DEFAULT_AUDIT,
+) -> dict:
     name, label, family = DISPLAY.get(variant, (variant, "Tuned", "boosting"))
-    test = {
+    cv = {
         "roc_auc": info.get("cv_roc_auc"),
         "f1": info.get("cv_f1"),
         "brier": info.get("cv_brier"),
         "log_loss": info.get("cv_log_loss"),
     }
     if pr_auc is not None:
-        test["pr_auc"] = pr_auc
+        cv["pr_auc"] = pr_auc
+    test, test_source = load_holdout_metrics(audit_path)
     return {
         "id": variant,
         "name": f"{name} ({label.lower()})",
@@ -108,7 +136,9 @@ def registry_entry(variant: str, info: dict, threshold: float, pr_auc: float | N
         "threshold": threshold,
         "threshold_note": "chosen on out-of-fold training predictions to maximise F1; the test set was not used",
         "target": TARGET,
+        "cv": cv,
         "test": test,
+        "test_source": test_source,
         "validation": {"roc_auc": info.get("cv_roc_auc"), "f1": info.get("cv_f1")},
         "training_rows": int(info.get("rows") or 0),
         "features": int(info.get("features") or len(PREBOOKING_COLUMNS)),
@@ -123,6 +153,7 @@ def main() -> None:
     parser.add_argument("--artifact-dir", default=str(PROJECT / "classification" / "artifacts"))
     parser.add_argument("--data", default=str(PROJECT / "data" / "processed" / "train.csv"))
     parser.add_argument("--out", default=str(PROJECT / "application" / "models" / "classification"))
+    parser.add_argument("--audit", default=str(DEFAULT_AUDIT), help="optional final_audit.json with locked holdout metrics")
     parser.add_argument("--variant", default=None, help="model id from the artifact manifest (default: first)")
     parser.add_argument("--threshold", type=float, default=None)
     parser.add_argument("--pr-auc", type=float, default=None, help="optional PR-AUC for the model card")
@@ -161,7 +192,8 @@ def main() -> None:
     if threshold is None:
         threshold = float(info.get("threshold") or 0.5)
 
-    entry = registry_entry(variant, info, threshold, args.pr_auc)
+    audit_path = Path(args.audit) if args.audit else None
+    entry = registry_entry(variant, info, threshold, args.pr_auc, audit_path=audit_path)
     registry_path = out_dir / "registry.json"
     registry = json.loads(registry_path.read_text(encoding="utf-8")) if registry_path.exists() else []
     registry = [m for m in registry if m.get("id") != variant] + [entry]
