@@ -8,23 +8,34 @@
     "algorithm": "LGBMClassifier",
     "file": "lgbm_tuned.joblib",
     "default": true,
-    "threshold": 0.38416,
+    "threshold": 0.366686,
     "threshold_note": "chosen on out-of-fold training predictions to maximise F1; the test set was not used",
     "target": "IsCanceled",
+    "cv": {
+      "roc_auc": 0.8422919344369523,
+      "f1": 0.7213328529023181,
+      "brier": 0.15187432403921408,
+      "log_loss": 0.4594193755242657
+    },
     "test": {
-      "roc_auc": 0.9364937066986497,
-      "f1": 0.8255717523911321,
-      "brier": 0.09989064268286478,
-      "log_loss": 0.30485864586438177
+      "roc_auc": 0.8500833840847388,
+      "pr_auc": 0.8430295211391057,
+      "f1": 0.7282429672573951,
+      "brier": 0.14813658508846078,
+      "log_loss": 0.44732315573311054,
+      "accuracy": 0.7435817741033133,
+      "precision": 0.6627893032737738,
+      "recall": 0.8080409356725147
     },
+    "test_source": "locked_holdout",
     "validation": {
-      "roc_auc": 0.9364937066986497,
-      "f1": 0.8255717523911321
+      "roc_auc": 0.8422919344369523,
+      "f1": 0.7213328529023181
     },
-    "training_rows": 63026,
-    "features": 24,
+    "training_rows": 63073,
+    "features": 17,
     "sklearn_version": "1.7.2",
-    "data_sha256": "a41082a015f4c4d18c313ca19d9938127bf6e63a734d48a7f1f530e68a043c45",
-    "exported_at": "2026-12-17T04:38:27+00:00"
+    "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05",
+    "exported_at": "2026-12-18T04:08:03+00:00"
   }
 ]

@@ -31,7 +31,7 @@ import numpy as np
 import pandas as pd
 
 PROJECT = Path(__file__).resolve().parents[1]
-DEFAULT_AUDIT = PROJECT / "classification" / "experiments" / "results" / "taskb" / "audit" / "final_audit.json"
+DEFAULT_AUDIT = PROJECT / "classification" / "experiments" / "results" / "taskb" / "final_audit" / "final_audit.json"
 HOLDOUT_METRIC_KEYS = (
     "roc_auc",
     "pr_auc",

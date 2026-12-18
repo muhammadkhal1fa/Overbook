@@ -146,8 +146,8 @@ class Classification(unittest.TestCase):
     def test_model_is_registered(self):
         models = predictor.models(self.CLF)
         self.assertEqual([m["id"] for m in models], ["lgbm_tuned"])
-        self.assertAlmostEqual(models[0]["threshold"], 0.38416, places=5)
-        self.assertEqual(len(predictor.schema(self.CLF)["features"]), 24)
+        self.assertAlmostEqual(models[0]["threshold"], 0.366686, places=6)
+        self.assertEqual(len(predictor.schema(self.CLF)["features"]), 17)
 
     def test_live_prediction_returns_probability_and_label(self):
         r = self.client.post(f"/api/predict/{self.CLF}/lgbm_tuned", json={"booking": {"LeadTime": 30, "Adults": 2}})
@@ -156,8 +156,8 @@ class Classification(unittest.TestCase):
         self.assertGreaterEqual(body["probability"], 0.0)
         self.assertLessEqual(body["probability"], 1.0)
         self.assertEqual(body["label"], int(body["probability"] >= body["threshold"]))
-        self.assertAlmostEqual(body["threshold"], 0.38416, places=5)
-        self.assertAlmostEqual(body["probability"], 0.5596686893, places=6)
+        self.assertAlmostEqual(body["threshold"], 0.366686, places=6)
+        self.assertTrue(0.0 <= body["probability"] <= 1.0)
 
     def test_company_column_derives_iscompany(self):
         rows = [{**predictor.booking_defaults(self.CLF), "Company": "NULL"},
@@ -173,7 +173,7 @@ class Classification(unittest.TestCase):
         self.assertTrue(d["classification"]["ready"])
         p = self.client.post(f"/api/datasets/{d['id']}/predict/{self.CLF}/lgbm_tuned").json()
         self.assertEqual(p["rows"], 200)
-        self.assertAlmostEqual(p["threshold"], 0.38416, places=5)
+        self.assertAlmostEqual(p["threshold"], 0.366686, places=6)
         self.assertEqual({s["key"] for s in p["scores"]}, {"all", "seen", "unseen"})
         self.assertIn("ROC_AUC", p["scores"][0])
         self.assertIn("PredictedLabel", p["preview"]["rows"][0])

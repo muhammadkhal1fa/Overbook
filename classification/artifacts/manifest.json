@@ -1,21 +1,21 @@
 {
   "task": "classification",
   "target": "IsCanceled",
-  "generated_at": "2026-12-16T23:55:05.547121+00:00",
+  "generated_at": "2026-12-18T04:05:29.606205+00:00",
   "models": {
     "lgbm_tuned": {
       "artifact": "lgbm_tuned.joblib",
-      "sha256": "0085bd0c674229097166b368184dbd2b277ef37a7c90bd157e40d1a1e11f57e9",
+      "sha256": "f8b08f9ddb0b8164cc7868ec0651f44362d27429e5c76466e450caaee0f9c46a",
       "algorithm": "LGBMClassifier",
-      "threshold": 0.38416,
-      "features": 24,
-      "rows": 63026,
+      "threshold": 0.366686,
+      "features": 17,
+      "rows": 63073,
       "sklearn_version": "1.7.2",
-      "cv_roc_auc": 0.9364937066986497,
-      "cv_f1": 0.8255717523911321,
-      "cv_brier": 0.09989064268286478,
-      "cv_log_loss": 0.30485864586438177,
-      "data_sha256": "a41082a015f4c4d18c313ca19d9938127bf6e63a734d48a7f1f530e68a043c45"
+      "cv_roc_auc": 0.8422919344369523,
+      "cv_f1": 0.7213328529023181,
+      "cv_brier": 0.15187432403921408,
+      "cv_log_loss": 0.4594193755242657,
+      "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05"
     }
   }
 }

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import io
+
+import joblib
 import numpy as np
 import pandas as pd
 
@@ -7,8 +10,8 @@ from classification import data
 from classification.features import (
     ENGINEERED_CATEGORICAL_COLUMNS,
     ENGINEERED_NUMERIC_COLUMNS,
-    BookingFeatureEngineer,
     RareCategoryGrouper,
+    add_features,
     build_preprocessor,
 )
 from classification.models import VARIANT_NAMES, build_pipeline
@@ -22,8 +25,7 @@ def raw_prebooking(raw_h2) -> tuple[pd.DataFrame, np.ndarray]:
 
 def engineered_frame(raw_h2) -> tuple[pd.DataFrame, np.ndarray]:
     X, y = raw_prebooking(raw_h2)
-    engineer = BookingFeatureEngineer()
-    return engineer.fit_transform(X, y), y
+    return add_features(X), y
 
 
 def test_engineer_no_nullable_dtypes_and_clean_agent(raw_h2):
@@ -43,14 +45,13 @@ def test_engineer_accepts_boolean_iscompany(raw_h2):
     X, y = raw_prebooking(raw_h2)
     X = X.copy()
     X["IsCompany"] = X["IsCompany"].map({1: True, 0: False})
-    engine = BookingFeatureEngineer()
-    out = engine.fit_transform(X, y)
+    out = add_features(X)
     assert set(out["IsCompany"].unique()) <= {0.0, 1.0}
 
 
 def test_engineer_builds_the_six_extra_features(raw_h2):
-    X, y = raw_prebooking(raw_h2)
-    out = BookingFeatureEngineer().fit_transform(X, y)
+    X, _ = raw_prebooking(raw_h2)
+    out = add_features(X)
     expected_engineered = [
         "TotalNights",
         "TotalStayCost",
@@ -70,7 +71,8 @@ def test_engineer_builds_the_six_extra_features(raw_h2):
     np.testing.assert_allclose(out["TotalStayCost"], X["ADR"] * nights, equal_nan=True)
     assert out["ArrivalMonthSin"].between(-1.0, 1.0).all()
     assert out["ArrivalMonthCos"].between(-1.0, 1.0).all()
-    assert out["ArrivalDayOfWeek"].between(0.0, 6.0).all()
+    assert set(out["ArrivalDayOfWeek"].unique()) <= {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Missing"}
+    assert (out["ArrivalDayOfWeek"] != "Missing").any()
 
 
 def test_missing_vs_other_separation():
@@ -104,6 +106,20 @@ def test_native_cat_outputs_pandas_categories(raw_h2):
     Xt = pre.fit_transform(X, y)
     assert isinstance(Xt, pd.DataFrame)
     assert any(str(dtype) == "category" for dtype in Xt.dtypes)
+
+
+def test_preprocessors_joblib_roundtrip(raw_h2):
+    X, _ = raw_prebooking(raw_h2)
+    for name in ("native_cat", "scaled_ohe"):
+        pre = build_preprocessor(name).fit(X)
+        buf = io.BytesIO()
+        joblib.dump(pre, buf)
+        buf.seek(0)
+        reloaded = joblib.load(buf)
+        Xt = pre.transform(X)
+        Xr = reloaded.transform(X)
+        assert isinstance(Xt, pd.DataFrame)
+        pd.testing.assert_frame_equal(Xt, Xr)
 
 
 def test_four_family_smoke(raw_h2):

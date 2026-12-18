@@ -41,7 +41,7 @@ FEATURE_NOTES = {
     "ArrivalMonthSin": "sin of arrival month (December and January are neighbours)",
     "ArrivalMonthCos": "cos of arrival month",
     "ArrivalDayOfWeek": (
-        "Day of week of arrival (0=Mon .. 6=Sun) derived from ArrivalDateYear/Month/DayOfMonth; "
+        "Day of week of arrival (Mon..Sun) derived from ArrivalDateYear/Month/DayOfMonth; "
         "ArrivalDateYear itself is excluded from model inputs."
     ),
     "Agent_MarketSegment": "Agent + MarketSegment combined into one category",
