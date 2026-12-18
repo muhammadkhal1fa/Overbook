@@ -8,30 +8,31 @@
 **Repository:** `F:/Notes/Projects/GENERAL/Overbook`  
 **Worktree:** `F:/tmp/opencode/overbook-main`  
 **Branch documented:** `app-classification`  
-**Report date:** 2026-12-17
+**Report date:** 2026-12-18
 
 ---
 
 ## Executive summary
 
-This report documents the cancellation-classification project from its first logistic baseline to the served LightGBM pipeline in the Overbook application. The final canonical design is intentionally compact:
+This report documents the cancellation-classification project from its first logistic baseline to the audited and served LightGBM pipeline in the Overbook application. The final canonical design is intentionally compact and leak-free:
 
-- **24 raw pre-booking input fields**
-- **8 engineered features** with distinct jobs
-- **2 fully unsupervised preprocessing branches** (`native_cat`, `scaled_ohe`)
+- **17 raw pre-booking input fields** (`10` numeric including `ArrivalDateYear` + `7` categorical; `ArrivalDateYear` is used only for grouping and deriving `ArrivalDayOfWeek`, leaving `16` raw fields in model inputs)
+- **6 engineered features** (`4` numeric + `2` categorical) producing **22 model columns** (`13` numeric + `9` categorical)
+- **16 banned columns** enforced in `classification/schema.py` (`9` direct/post-booking/ID/corrupt-date fields + `7` indirect/temporal/PMS-artifact fields)
+- **2 fully unsupervised preprocessing branches** (`native_cat`, `scaled_ohe`) built with plain top-level DataFrame functions (`FunctionTransformer`), `.set_output(transform="pandas")`, and `RareCategoryGrouper` as the sole custom estimator
 - **4 model families** - Logistic Regression, Random Forest, LightGBM, XGBoost
 - **8 registered variants** - one baseline and one Optuna-tuned version per family
-- **175 tuning trials** across the four families
-- **3 seeds x 5 coarse-grouped folds = 15 paired folds** for model comparison
+- **175 tuning trials** across the four families (`40 + 25 + 60 + 50`)
+- **3 seeds x 5 coarse-grouped folds = 15 paired folds** for model comparison on **63,073 development rows**
 - **zero target encoding**
-- **one single-use, SHA-256-locked holdout**
-- **one self-contained served pipeline** plus manifest, registry, input schema, and training fingerprints
+- **one single-use, SHA-256-locked holdout** (**16,087 rows**, `lock_verified: true`) — audited once with `run.py audit --confirm-final`
+- **one self-contained served pipeline** plus manifest, registry, input schema, and training fingerprints (all trained and exported on `scikit-learn 1.7.2`)
 
-The served default is `lgbm_tuned`. Its artifact records cross-validation ROC-AUC **0.93649**, F1 **0.82557**, Brier **0.09989**, log loss **0.30486**, and decision threshold **0.38416** on **63,026 training rows** with **24 raw input fields**. These are cross-validation metrics stored with the artifact, not a new holdout score.
+The served default and CV champion is `lgbm_tuned`. Across the 15 paired development folds (`3 seeds x 5 folds`), `lgbm_tuned` achieves mean ROC-AUC **0.8407 ± 0.0075**, PR-AUC **0.8282**, Brier **0.1525**, and Log Loss **0.4611**. On 5-fold out-of-fold predictions (`seed=42`), the exact F1-optimal decision threshold is **0.366686** (`best_f1_exact = 0.721377`), with ECE (10 bins) **0.0130**, Brier **0.1519**, and Log Loss **0.4594**. Its exported serving artifact records 5-fold CV ROC-AUC **0.84229**, F1 **0.72133** (at threshold `0.366686`), Brier **0.15187**, and Log Loss **0.45942** on **63,073 training rows** with **17 raw input fields**.
 
-The classification holdout has not been read in the canonical branch. That is a feature of the discipline, not a gap in the code: the final audit is a deliberately separate, confirmed action. Historical phase-1 results are preserved with era labels and are not reused as current estimates.
+The single final holdout audit (`run.py audit --confirm-final`) has been executed on the locked **16,087-row** holdout (`lock_verified: true`). At the OOF-tuned threshold **0.366686**, `lgbm_tuned` achieves **ROC-AUC = 0.85008**, **PR-AUC = 0.84303**, **F1 = 0.72824**, **Accuracy = 0.74358**, **Precision = 0.66279**, **Recall = 0.80804**, **Brier = 0.14814**, and **Log Loss = 0.44732** (`TN=6435, FP=2812, FN=1313, TP=5527`).
 
-The project's guiding rule is simple: **the prediction point decides the feature contract**. Once the contract is fixed, every other decision - cleaning, grouping, splitting, preprocessing, evaluation, thresholding, and serving - follows from it.
+The project's guiding rule is simple: **the prediction point decides the feature contract**. Once the contract is fixed, every other decision - cleaning, grouping, splitting, preprocessing, evaluation, thresholding, auditing, and serving - follows from it.
 
 ---
 
@@ -43,16 +44,18 @@ The classification work spans several eras. This report keeps them distinct.
 | --- | --- |
 | Early baseline (`053fcce`) | Preprocessing, logistic classifier, threshold tuning, artifact and manifest |
 | Cleaning pipeline (`487b5f1`, `a164b96`) | Inspect, leakage audit, clean, locked split, pipeline specification |
-| Broad phase 1 | 41 registered variants across 7 families, deduplicated 52,580-row dataset, locked holdout, `histgb_plain` champion |
+| Broad phase 1 | 41 registered variants across 7 families, deduplicated dataset, locked holdout, `histgb_plain` historical champion |
 | Cross-branch comparison | 38 decisions compared between the Adham and Ali classification branches, with the best ideas synthesized |
 | Canonical simplification (`9aa978e`) | Two unsupervised preprocessors, four model families, no target encoding |
-| Focused features (`b1f1176`) | Eight engineered features with clear responsibilities |
+| Focused features (`b1f1176`) | Compact engineered feature design (subsequently tightened under the stricter leakage firewall) |
 | Full regeneration (`e3e2edd`) | Matrix, sweep, dimensionality study, served LightGBM artifact |
 | Application integration (`5d48b80`) | Classification page, live API, exported artifacts |
 | Cleanup (`7f61e5b`) | Dead-code and duplicate-helper removal across the pipeline |
 | Code report (`d3b5880`) | Human-readable account of the cleaned code |
+| Leakage firewall & weekday (`66a0ea4`) | Expanded `BANNED` to 16 columns (adding 7 indirect/PMS-artifact bans), dropped `ArrivalDateYear` from model inputs after deriving `ArrivalDayOfWeek`, slimmed `coarse_group_key()`, and wired holdout metrics into `export.py` |
+| Plain-DataFrame refactor & final audit (`dd664ee`) | Refactored `classification/features.py` per `CodeFix.md` (`FunctionTransformer` + `.set_output(transform="pandas")` + `RareCategoryGrouper`), re-tuned all 4 families, ran 15-fold matrix/dimreduce/sweep, executed single final holdout audit, and exported `sklearn 1.7.2` artifacts |
 
-The older reports are evidence, not outdated errors. They answered different questions with the best measurement available at the time. The canonical branch answers a narrower question with a cleaner pipeline.
+The older reports are historical evidence from earlier data/feature eras, not current performance estimates. All current figures in this report come from the post-`dd664ee` leak-free canonical pipeline.
 
 ---
 
@@ -62,19 +65,19 @@ The older reports are evidence, not outdated errors. They answered different que
 
 ### 1.1 A single hotel, a single decision
 
-The model predicts cancellation for the City Hotel booking stream. A single-hotel model has one market mix, one room-type structure, one deposit policy, and one operational base rate. It is the unit a revenue manager can actually act on. The classification code explicitly excludes H1 references, and the test suite checks it.
+The model predicts cancellation for the City Hotel booking stream. A single-hotel model has one market mix, one room-type structure, one deposit policy, and one operational base rate. It is the unit a revenue manager can actually act on. The classification code explicitly excludes H1 references, and the test suite checks it (`test_no_h1_references_in_code`).
 
 ### 1.2 The target
 
-`IsCanceled` is the hotel's own label. It folds no-shows into cancellations, which matches the operational question: will this room be occupied? The raw positive rate is **41.73%** (33,102 canceled or no-show out of 79,330).
+`IsCanceled` is the hotel's own label. It folds no-shows into cancellations, which matches the operational question: will this room be occupied? The raw positive rate is **41.73%** (`0.41727` across `79,330` raw rows; `0.417863` across `79,160` clean rows).
 
 This is a moderate imbalance, not a rare-event problem. Accuracy is therefore a poor headline: always predicting "not canceled" is 58.27% accurate while catching zero cancellations. The project leads with ROC-AUC for ranking, PR-AUC for the positive class, Brier/log loss/ECE for probability quality, and F1 or cost-weighted thresholds for decisions.
 
 ### 1.3 The prediction point
 
-The model predicts at **Book Now**, before confirmation, before arrival, before room assignment. Every feature must be available at that instant. The contract is centralised in `classification/schema.py` and asserted at preparation, experimentation, audit, and inference time.
+The model predicts at **Book Now**, before confirmation, before arrival, before room assignment, and without relying on PMS snapshot counters or post-submission artifacts. Every feature must be legitimately known at that instant. The contract is centralised in `classification/schema.py` and asserted at preparation, experimentation, audit, and inference time.
 
-This is a product decision with a technical consequence. A model that uses waitlist time or final status may score better offline while being unusable at the product moment. The project chooses the product moment first and accepts the stricter feature set.
+This is a product decision with a technical consequence. A model that uses deposit batching, special requests, parking spaces, cumulative prior-history snapshot counters, waitlist time, or final status may score higher offline while leaking post-booking or snapshot artifacts. The project chooses the strict Book Now contract first and accepts the honest difficulty of the remaining 17 raw pre-booking fields.
 
 ---
 
@@ -83,84 +86,88 @@ This is a product decision with a technical consequence. A model that uses waitl
 ### 2.1 Shape and time span
 
 - Raw H2: **79,330 rows x 31 source columns**
-- Arrival years: 2015-2017
+- Clean H2: **79,160 rows** (`170` impossible glitch rows dropped)
+- Arrival years in source: 2015-2017 (`ArrivalDateYear` used only to construct `ArrivalDayOfWeek` and `coarse_group_key()`, then excluded from model inputs)
 - Target: `IsCanceled`
-- Raw positive rate: **41.73%**
+- Positive rate: raw **41.73%** (`0.41727`), clean **41.79%** (`0.417863`), dev **41.60%** (`0.415994`), holdout **42.52%** (`0.425188`)
 
-The dataset contains lead time, arrival date parts, stay nights, party size, meal, country, market segment, distribution channel, prior history, room types, deposit type, agent, company, waiting list, customer type, ADR, parking spaces, special requests, and outcome/status fields.
+### 2.2 Multi-row reservation blocks and duplicates
 
-### 2.2 Exact duplicates
+In the clean 79,160-row dataset (`clean_report.json`), **48,898 fine groups** exist under the 17-column pre-booking key: **42,013 fine singletons** and **37,147 rows sitting in multi-row fine blocks** (up to a maximum block size of **180** rows). When sibling rooms of the same agency/group booking are collapsed into reservation events (`coarse_group_key()`), there are **39,397 coarse groups**, and **2,526 coarse groups** span what would otherwise be separate fine groups.
 
-**25,902 exact duplicate copies** exist in the raw file (32.65%). Duplicate copies are **65.84% canceled**; unique profiles are **30.04% canceled**.
-
-These copies are real group, agency, and multi-room bookings, not corruption. They cancel together more often than independent leisure bookings. The duplicate structure is therefore both a business fact and a statistical dependency.
+These multi-row blocks are real group, agency, and multi-room bookings, not corruption. They cancel together more often than independent leisure bookings. The multi-row structure is therefore both a business fact and a statistical dependency.
 
 The project handles it in two layers:
 
 1. **Keep** all valid rows in the canonical dataset so the operational base rate and calibration stay realistic.
-2. **Group** reservation siblings and exact profiles during splitting so the model cannot memorize a twin in another fold.
-
-The deduplication experiment remains available as a sensitivity analysis. In that view, training on deduplicated rows while evaluating the real stream shifted Brier from **0.1007** to **0.2523**; random CV without grouping raised row AUC to **0.9504**. Those results are used as evidence for the grouping/keep-all design, not as the deployed estimand.
+2. **Group** reservation siblings and exact profiles during splitting (`StratifiedGroupKFold` on `coarse_group_key()`) so the model cannot memorize a twin in another fold.
 
 ### 2.3 Missingness
 
-`Company` is missing on about 95% of rows. The raw ID is sparse and high-cardinality, so the canonical schema replaces it with binary `IsCompany`: 1 when a company is present, 0 otherwise. This keeps the stable corporate/non-corporate signal and avoids memorizing rare IDs.
-
-`Agent` is missing on about 10% of rows. Missing Agent means a direct booking; a present Agent means an agency. The two have different cancellation behavior. Agent is therefore kept as a categorical feature with a dedicated `Missing` level, and `clean_agent_id()` removes float-style suffixes such as `"9.0"` -> `"9"`.
-
-Country and Children have only a handful of missing rows. They are still handled by the imputation/encoding graph rather than assumed complete.
+- `Company` is missing on roughly 95% of rows. The raw ID is sparse and high-cardinality, so `classification/data.py` bans raw `Company` and replaces it with binary `IsCompany`: `1` when a company is present, `0` otherwise. This keeps the stable corporate/non-corporate signal and avoids memorizing rare IDs.
+- `Agent` is missing on roughly 10% of rows. Missing Agent means a direct booking; a present Agent means an agency. The two have different cancellation behavior. Agent is therefore kept as a categorical feature with a dedicated `Missing` level, and `clean_agent_id()` strips whitespace, maps NA markers, and removes float-style suffixes such as `"9.0"` -> `"9"`.
+- `Children` (and any other numeric fields with occasional missing values, e.g., 4 missing values in `train.csv` `Children`) are handled by per-fold median imputation with missing indicators (`SimpleImputer(strategy="median", add_indicator=True)`).
 
 ### 2.4 Edge cases and glitches
 
-The prepare step keeps real operational edge cases and removes only impossible records. It drops **170 rows** (about 0.23%):
+The `prepare` step keeps real operational edge cases and removes only impossible records (`drop_impossible_glitches` in `classification/data.py`). It drops **170 rows** (`0.21%` of `79,330`):
 
-- 167 with zero guests,
-- 2 with more than four babies (9 and 10),
-- 1 with ADR 5400,
-- 0 with negative ADR.
+- **167** with zero guests (`Adults + Children + Babies <= 0`),
+- **2** with `Babies > 4` (9 and 10),
+- **1** with `ADR > 1000` (5400),
+- **0** with negative ADR (`ADR < 0`).
 
-It keeps complimentary ADR-zero bookings, adjoining children-only rooms where adults are zero, and high but believable prices. Winsorising ADR changed ROC-AUC by about -0.0001, which is noise; the project prefers realistic values over cosmetic clipping.
-
-Earlier branches exposed explicit flags such as `IsZeroADR`, `IsZeroGuests`, and `HasAnomalousBabies` for linear/neural models. The canonical pipeline keeps the raw values, and tree models can split at zero directly. The flags remain part of the research history rather than the final 32 model columns.
+It keeps complimentary `ADR == 0` bookings, adjoining children-only rooms where `Adults == 0` and `Children + Babies > 0`, and high but plausible prices (dev `train.csv` `ADR` ranges from `0.0` to `510.0`). Earlier branches exposed explicit flags such as `IsZeroADR`, `IsZeroGuests`, and `HasAnomalousBabies`; the canonical pipeline keeps the raw values and tree models can split at zero directly. Those flags are not part of the final **22 model columns**.
 
 ### 2.5 Label noise
 
-About 0.6% of rows sit in near-identical groups with mixed labels. No model can separate identical rows with different answers. That is an irreducible floor and a reason not to chase small AUC differences without paired evidence.
+Near-identical rows can still carry mixed outcomes (for instance, partial cancellations within a multi-room booking). No model can separate identical feature rows with different answers, establishing an irreducible noise floor and reinforcing the need for paired grouped fold comparisons and block-uniform/singleton views alongside row-weighted scores.
 
 ---
 
 ## 3. Leakage firewall
 
-### 3.1 The banned set
+### 3.1 The 16 banned columns
 
-`classification/schema.py` defines `BANNED` and `assert_no_leakage()`:
+`classification/schema.py` defines the single-source `BANNED` set (16 columns) and `assert_no_leakage()`:
 
-| Column | Reason |
-| --- | --- |
-| `ReservationStatus` | Outcome encoded after the stay/cancellation |
-| `ReservationStatusDate` | Timestamp of the outcome |
-| `AssignedRoomType` | Assigned at check-in |
-| `BookingChanges` | Amendments after booking |
-| `DaysInWaitingList` | Waiting time after booking |
-| `ArrivalDateWeekNumber` | Disagrees with the true arrival date in 53.8% of rows |
-| `Company` | 95% missing ID; replaced by `IsCompany` |
-| `IsCanceled` | Target, kept only as `y` |
-| `SourceRowNumber` | Identifier that can leak ordering |
+| Column | Category | Reason |
+| --- | --- | --- |
+| `ReservationStatus` | Direct leak | Outcome encoded after the stay/cancellation (`Canceled`, `Check-Out`, `No-Show`) |
+| `ReservationStatusDate` | Direct leak | Timestamp when the final status was recorded |
+| `AssignedRoomType` | Post-booking / PMS | Room type assigned at check-in or allocation |
+| `BookingChanges` | Post-booking / PMS | Cumulative amendments made after initial booking |
+| `DaysInWaitingList` | Post-booking / PMS | Days spent on waitlist after initial submission |
+| `ArrivalDateWeekNumber` | Corrupt calendar | Disagrees with the true arrival date in 53.8% of rows |
+| `Company` | High-cardinality ID | 95% missing ID; replaced by binary `IsCompany` |
+| `IsCanceled` | Target | Target variable, kept only as `y` |
+| `SourceRowNumber` | Row identifier | Ordering/row-index identifier |
+| `RequiredCarParkingSpaces` | Indirect / PMS artifact | Frequently updated at check-in/pre-arrival; non-zero values near-deterministically indicate non-cancellation |
+| `DepositType` | Indirect / regime | `Non Refund` vs `No Deposit` / `Refundable` reflects hotel policy regimes and batch posting rules |
+| `TotalOfSpecialRequests` | Post-booking / PMS | Often appended by guests or staff after booking; strongly separates cancellation rates |
+| `Country` | Indirect / regime | High-cardinality origin proxy encoding channel/agent batching and historical regime shifts |
+| `PreviousCancellations` | Indirect temporal | Cumulative PMS snapshot counter; reflects concurrent/future activity inside the dataset window rather than strict point-in-time history |
+| `IsRepeatedGuest` | Indirect temporal | Cumulative PMS snapshot flag subject to the same snapshot leakage risk |
+| `PreviousBookingsNotCanceled` | Indirect temporal | Cumulative PMS snapshot counter subject to the same snapshot leakage risk |
 
-Every module imports the same set. A banned column in a feature list raises immediately. This single-source contract is one of the project's strongest engineering choices: the audit JSON, saved CSVs, experiment harness, and served pipeline cannot drift apart.
+Additionally, `ArrivalDateYear` is retained in the 17 raw pre-booking columns **only** to compute `coarse_group_key()` and derive `ArrivalDayOfWeek`, and is then excluded from `MODEL_NUMERIC_COLUMNS` so the model cannot memorize historical calendar years (`2015-2017`) that do not generalize to future bookings.
+
+In `data/processed/leakage_audit.json`, 15 of the 16 `BANNED` names appear in `H2.csv` (`SourceRowNumber` is absent from the CSV header), so 14 feature columns are dropped from `H2.csv` while `IsCanceled` is retained as the target `y` and `Company` is converted to `IsCompany` before dropping.
+
+Every module imports the same `BANNED` set. A banned column in a feature list raises `AssertionError` immediately.
 
 ### 3.2 Leakage at four levels
 
 The firewall is applied at:
 
-1. **Preparation:** banned columns are dropped before train/holdout CSVs are written.
-2. **Experimentation:** the runner checks the loaded development frame.
-3. **Audit:** the holdout path repeats the check.
+1. **Preparation:** banned columns are dropped before `train.csv` and `holdout.csv` are written (`data.py prepare`).
+2. **Experimentation:** `run.py` checks the loaded development frame (`load_dev`).
+3. **Audit:** `run.py audit` repeats the check on both dev and holdout frames.
 4. **Inference:** `serve.py` and the application reject banned columns in incoming data.
 
 ### 3.3 Per-fold stateful preprocessing
 
-The banned-column check is only one kind of leakage protection. The other is that every learned preprocessing value - median, scale, rare-category vocabulary, one-hot vocabulary, PCA components, LDA projection - is fitted inside the training fold. The pipeline object encapsulates the whole graph, and the tests use unseen categories to confirm that inference does not crash.
+Every learned preprocessing value - median, scale, rare-category vocabulary, one-hot vocabulary, PCA components, LDA projection - is fitted inside the training fold only. The pipeline object encapsulates the whole graph, and the test suite checks unseen categories and `joblib` round-trip equality.
 
 ---
 
@@ -168,28 +175,23 @@ The banned-column check is only one kind of leakage protection. The other is tha
 
 ### 4.1 Why keep all
 
-The operational unit is a room booking. A hotel faces a 41.73% room-cancellation rate, including group blocks, not a 30.14% unique-profile rate. Keeping all valid rows:
+The operational unit is a room booking. City Hotel H2 faces a **41.79%** clean room-cancellation rate (`41.73%` raw), including multi-room group blocks. Keeping all valid rows:
 
 - preserves the prior the model will see in production,
-- keeps probabilities near the observed base rate,
+- keeps predicted probabilities calibrated near the observed base rate,
 - avoids a large prior shift,
-- and treats duplicate copies as real bookings rather than noise.
+- and treats multi-room bookings as real room reservations rather than noise.
 
 ### 4.2 Why group
 
-Keeping duplicates without grouping would be statistically dishonest: exact twins in both training and validation let the model memorize the answer. `StratifiedGroupKFold` with a coarse reservation key keeps them together. The canonical design therefore gets both benefits: operational rows and non-leaking evaluation.
+Keeping multi-row reservation blocks without grouping would be statistically dishonest: exact twins in both training and validation let the model memorize the answer. `StratifiedGroupKFold` with `coarse_group_key()` keeps them together. The canonical design therefore gets both benefits: realistic operational base rates and non-leaking grouped evaluation.
 
-### 4.3 Why the dedup ablation remains
+### 4.3 Why random CV and naive deduplication are rejected
 
-The deduplicated experiment is a useful counterfactual:
+- **Random CV** splits twin rows and sibling rooms of the same reservation across train and validation folds, artificially inflating discrimination.
+- **Deduplicating training rows while evaluating the full stream** creates a strong base-rate mismatch between training (~30% unique-profile cancel rate) and production (~42% room-booking cancel rate), degrading probability calibration.
 
-| Regime | Row AUC | Block AUC | Singleton AUC | Brier |
-| --- | ---: | ---: | ---: | ---: |
-| Keep all, coarse grouped | 0.9352 | 0.8883 | 0.8807 | 0.1007 |
-| Dedup training rows, coarse grouped | 0.8364 | 0.7428 | 0.7311 | 0.2523 |
-| Keep all, random CV | 0.9504 | 0.9175 | 0.9005 | 0.0879 |
-
-The first is the primary design. The second documents what changes when the training prior no longer matches the evaluation stream. The third is an upper-bound illustration of twin leakage. Keeping all three makes the choice evidence-based.
+Instead, the project trains on all valid room bookings, splits strictly by `coarse_group_key()`, and reports **triple-view metrics** (row-weighted, block-uniform, and singleton-only) so multi-row effects remain transparent.
 
 ---
 
@@ -197,23 +199,31 @@ The first is the primary design. The second documents what changes when the trai
 
 ### 5.1 Fine group key
 
-`fine_group_key()` hashes the 24 pre-booking fields after string normalization. It identifies exact booking profiles. It is used for:
+`fine_group_key()` hashes the **17 pre-booking fields** (`PREBOOKING_COLUMNS`) after string normalization (`strip()`, `<NA>` fill, pipe-joined, 64-bit pandas hash). It identifies exact pre-booking profiles and is used for:
 
 - block-uniform weights (`1 / fine_block_size`),
-- singleton-only evaluation,
+- singleton-only evaluation (`fine_block_size == 1`),
 - overlap assertions between train and holdout.
 
 ### 5.2 Coarse group key
 
-`coarse_group_key()` starts from the fine key. For agency/group/TA/corporate bookings - Agent present or MarketSegment in Groups, Offline TA/TO, Online TA, Corporate - it hashes the reservation event:
+`coarse_group_key()` starts from `fine_group_key()`. For agency/group/TA/corporate bookings — where `Agent` is non-missing or `MarketSegment` is in `{"Groups", "Offline TA/TO", "Online TA", "Corporate"}` — it hashes the reservation event using the four-part tuple:
 
-`(Agent, ArrivalDate, BookingDate, Country, MarketSegment, DepositType)`
+`(agent, arrival, booking, segment)`
 
-It deliberately ignores `ReservedRoomType`, `Adults`, `Children`, `Babies`, and `ADR`, because sibling rooms of one reservation can differ on those fields while sharing a cancellation fate. Direct/individual bookings fall back to the fine key so unrelated walk-ins arriving on the same day are not over-merged.
+where `arrival` is formatted as `YYYY-MM-DD`, `booking` is `arrival - LeadTime` days formatted as `YYYY-MM-DD`, `agent` is cleaned via `clean_agent_id()`, and `segment` is `MarketSegment` (notice `country` and `deposit` are no longer part of the key because both were moved to `BANNED`).
+
+It deliberately ignores `ReservedRoomType`, `Adults`, `Children`, `Babies`, and `ADR`, because sibling rooms of one reservation can differ on those fields while sharing a cancellation fate. Direct/individual bookings fall back to `fine_group_key()` so unrelated walk-ins arriving on the same day are not over-merged.
 
 ### 5.3 Measured impact
 
-Documented runs record roughly **51.7k fine groups** and **45.6k-45.7k coarse groups**, with **1,694-1,737 reservation blocks** that would have crossed folds under a fine-only split. The exact count varies by data snapshot; the structural conclusion is stable. Coarse grouping is the strongest methodological improvement in the classification history because it closes a real leakage channel that row-level and fine-only splitters leave open.
+From `data/processed/clean_report.json` on the **79,160** clean rows:
+
+- **Fine groups:** `48,898` (`42,013` fine singletons; `37,147` rows in multi-row blocks; max block size `180`)
+- **Coarse groups:** `39,397`
+- **Coarse blocks spanning a fine-only split:** `2,526`
+
+Coarse grouping closes a real leakage channel that row-level and fine-only splitters leave open, and `test_fine_groups_nested_in_coarse_groups` verifies every fine group maps to exactly one coarse group.
 
 ---
 
@@ -221,24 +231,31 @@ Documented runs record roughly **51.7k fine groups** and **45.6k-45.7k coarse gr
 
 ### 6.1 Outer split
 
-`split_grouped()` uses `StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42)`. Fold 0 becomes the holdout; folds 1-4 become development. This gives an approximately 80/20 split while preserving both class balance and coarse-group integrity.
+`split_grouped()` uses `StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42)`. Fold 0 becomes the locked holdout; folds 1-4 become development (`train.csv`). This gives an approximately 80/20 split while preserving both class balance and coarse-group integrity.
 
-The train and holdout group sets are explicitly asserted disjoint on both fine and coarse keys. The lock file records row counts, positive rates, group counts, singleton counts, and the holdout SHA-256.
+Train and holdout group sets are explicitly asserted disjoint (**0 group overlaps** on both `coarse_group_key()` and `fine_group_key()`).
 
 ### 6.2 Physical lock
 
-The holdout is written, set read-only, and accompanied by `holdout.lock.json`. The audit command:
+The holdout CSV is written, set read-only (`stat.S_IREAD`), and accompanied by `data/processed/holdout.lock.json`. The audit command (`classification/run.py audit`):
 
-- verifies the lock,
+- verifies `lock["status"] == "LOCKED"` and checks the live SHA-256 of `holdout.csv` against `holdout_sha256`,
 - requires `--confirm-final`,
-- refuses a second read unless `--force-overwrite` is explicit,
-- and records the result.
+- refuses a second read if `final_audit.json` already exists unless `--force-overwrite` is explicit,
+- and records `lock_verified: true` along with all metrics and plots.
 
-This is technical holdout discipline, not merely a promise in a README.
+### 6.3 Authoritative dataset & split counts
 
-### 6.3 Exact counts across snapshots
+From `data/processed/run_manifest.json`, `clean_report.json`, and `holdout.lock.json`:
 
-The repository preserves multiple measured snapshots. `CURRENT-DECISIONS-AND-REPORT.md` records 63,328 train / 15,832 holdout; the served registry and generated classification report record 63,026 / 16,134. Both describe a coarse-grouped 80/20 design, but from different preparation/export moments. The registry is authoritative for what the app serves (63,026 training rows). This report keeps both figures visible rather than collapsing them into a false single number.
+| Split / Snapshot | Rows | Positive rate | Fine groups | Coarse groups | Singletons | SHA-256 (prefix) |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Raw `H2.csv` | 79,330 | 0.417270 | — | — | — | — |
+| Clean (`clean.csv`) | 79,160 | 0.417863 | 48,898 | 39,397 | 42,013 | `c41504af3c52...` |
+| Development (`train.csv`) | 63,073 | 0.415994 | 39,016 | 31,394 | 33,502 | `96d7a22945f9...` |
+| Locked holdout (`holdout.csv`) | 16,087 | 0.425188 | 9,882 | 8,003 | 8,511 | `5b5f59b2ec90...` |
+
+Group overlap between `train.csv` and `holdout.csv`: **0** coarse groups, **0** fine groups.
 
 ---
 
@@ -246,118 +263,90 @@ The repository preserves multiple measured snapshots. `CURRENT-DECISIONS-AND-REP
 
 ## 7. Feature system
 
-### 7.1 The 24 raw pre-booking fields
+### 7.1 The 17 raw pre-booking fields
 
-| Feature | Type | Why it stays |
+`classification/schema.py` defines `PREBOOKING_COLUMNS = RAW_NUMERIC_PREBOOKING + RAW_CATEGORICAL_PREBOOKING` (**10 numeric + 7 categorical = 17 raw pre-booking fields**):
+
+| Feature | Raw Type | Role in pipeline |
 | --- | --- | --- |
 | `LeadTime` | numeric | Booking horizon; one of the strongest behavioral signals |
-| `ArrivalDateYear` | numeric | Calendar regime and long-term demand level |
-| `ArrivalDateMonth` | categorical | Seasonality and holiday demand |
-| `ArrivalDateDayOfMonth` | numeric | Within-month timing |
+| `ArrivalDateYear` | numeric | **Used only** for `coarse_group_key()` and deriving `ArrivalDayOfWeek`; **excluded from model inputs** (`MODEL_NUMERIC_COLUMNS`) |
+| `ArrivalDateDayOfMonth` | numeric | Within-month timing (and input to `ArrivalDayOfWeek`) |
 | `StaysInWeekendNights` | numeric | Stay length and leisure pattern |
 | `StaysInWeekNights` | numeric | Stay length and business pattern |
 | `Adults` | numeric | Party size |
 | `Children` | numeric | Family demand |
 | `Babies` | numeric | Family demand; rare but real |
+| `ADR` | numeric | Quoted nightly rate at Book Now (`0` kept, glitches `>1000` or `<0` dropped) |
+| `IsCompany` | numeric | Binary corporate presence derived from 95%-empty `Company` |
+| `ArrivalDateMonth` | categorical | Seasonality and holiday demand (and input to `ArrivalMonthSin`/`Cos` & `ArrivalDayOfWeek`) |
 | `Meal` | categorical | Package type and rate plan |
-| `Country` | categorical | Guest origin and market mix |
 | `MarketSegment` | categorical | Commercial segment |
 | `DistributionChannel` | categorical | Booking path |
-| `IsRepeatedGuest` | numeric | Loyalty/history signal |
-| `PreviousCancellations` | numeric | Prior behavior |
-| `PreviousBookingsNotCanceled` | numeric | Prior successful history |
 | `ReservedRoomType` | categorical | Product tier |
-| `DepositType` | categorical | Commitment and rate policy |
-| `Agent` | categorical | Travel agency behavior |
-| `CustomerType` | categorical | Relationship type |
-| `ADR` | numeric | Rate/value and segment proxy |
-| `RequiredCarParkingSpaces` | numeric | Product usage |
-| `TotalOfSpecialRequests` | numeric | Engagement and intent |
-| `IsCompany` | numeric | Corporate presence; the stable part of a 95%-empty ID |
+| `Agent` | categorical | Travel agency behavior (`Missing` = direct booking) |
+| `CustomerType` | categorical | Relationship type (`Transient`, `Contract`, `Transient-Party`, `Group`) |
 
-These are the fields a booking payload can contain at Book Now. Arrival date is represented by year, month, and day rather than the corrupted raw week number.
+Because `ArrivalDateYear` is excluded after `add_features()` derives `ArrivalDayOfWeek`, **16 raw fields** (`9` numeric in `KEPT_RAW_NUMERIC` + `7` categorical in `RAW_CATEGORICAL_PREBOOKING`) pass into the model feature matrix alongside the 6 engineered features.
 
-### 7.2 The eight engineered features
+### 7.2 The 6 engineered features (22 model columns)
 
-| Feature | Formula | Job |
-| --- | --- | --- |
-| `TotalNights` | weekend + week nights | One length-of-stay summary |
-| `TotalStayCost` | ADR x TotalNights | Value of the whole stay |
-| `PriorCancelRate` | prior cancellations / max(prior total, 1) | Normalized history instead of two raw counts |
-| `ArrivalMonthSin` | sin(2*pi*(month-1)/12) | Circular seasonality for linear models |
-| `ArrivalMonthCos` | cos(2*pi*(month-1)/12) | Circular seasonality, keeping December next to January |
-| `Agent_MarketSegment` | Agent + MarketSegment | Explicit interaction for linear learners |
-| `Country_MarketSegment` | Country + MarketSegment | Explicit origin/segment interaction |
-| `Deposit_MarketSegment` | DepositType + MarketSegment | Explicit rate-policy interaction |
+`add_features()` in `classification/features.py` transforms the **17** raw inputs into **22 model columns** (**13 numeric** in `MODEL_NUMERIC_COLUMNS` + **9 categorical** in `MODEL_CATEGORICAL_COLUMNS`):
 
-The registry reports `features: 24` because that is the number of raw fields a user supplies. Inside the pipeline the engineer expands them to **32 model columns** (24 raw + 8 engineered). This distinction is important for serving: the user never has to compute the engineered features.
+| Feature | Type | Formula / Derivation | Job |
+| --- | --- | --- | --- |
+| `TotalNights` | numeric | `StaysInWeekendNights.fillna(0) + StaysInWeekNights.fillna(0)` | Total length of stay |
+| `TotalStayCost` | numeric | `ADR * TotalNights` | Total quoted room value of the stay |
+| `ArrivalMonthSin` | numeric | `sin(2 * pi * (month_num - 1) / 12)` | Circular seasonality for linear models |
+| `ArrivalMonthCos` | numeric | `cos(2 * pi * (month_num - 1) / 12)` | Circular seasonality keeping December next to January |
+| `ArrivalDayOfWeek` | categorical | 3-letter weekday `"Mon".."Sun"` from (`ArrivalDateYear`, `ArrivalDateMonth`, `ArrivalDateDayOfMonth`), or `"Missing"` if unparseable | Captures weekend vs mid-week arrival regimes without exposing raw calendar year |
+| `Agent_MarketSegment` | categorical | `Agent + "_" + MarketSegment` | Explicit interaction so linear learners can pair agency and commercial segment |
 
-Why this specific eight, rather than a larger expansion?
-
-- `TotalNights` and `TotalStayCost` summarize the two things a booking is: time and money.
-- `PriorCancelRate` turns two history counts into a comparable rate and guards division by zero.
-- The sine/cosine pair represents a cyclical month without the artificial December-to-January jump.
-- The three category pairings give linear models the interactions that trees can discover on their own.
-
-The set is small enough that every column has a clear job and large enough to cover stay, value, history, seasonality, and interactions.
+The registry (`application/models/classification/registry.json`) and `input_schema.json` record `features: 17` because those are the raw pre-booking fields supplied by the caller. Internally, `add_features()` drops `ArrivalDateYear` and emits the **22** clean model columns (`13` numeric + `9` categorical).
 
 ### 7.3 Feature candidates considered and set aside
 
-The selection rule is positive: a feature earns a place when it adds decision-relevant information across grouped folds and keeps the pipeline explainable. The following candidates remain documented evidence.
+- **7 indirect/temporal/PMS-artifact fields moved to `BANNED`:** `RequiredCarParkingSpaces`, `DepositType`, `TotalOfSpecialRequests`, `Country`, `PreviousCancellations`, `IsRepeatedGuest`, and `PreviousBookingsNotCanceled` were excluded in commit `66a0ea4` because they capture post-booking/check-in PMS artifacts, policy/batching regimes, or cumulative snapshot leakage rather than strict Book Now guest behavior.
+- **`ArrivalDateYear` as a model feature:** used only to derive `ArrivalDayOfWeek` (and `coarse_group_key()`), then dropped before modeling because future years are unseen at inference time and calendar year memorizes historical regime shifts.
+- **Raw `Company` and `ArrivalDateWeekNumber`:** replaced/excluded (`Company` -> `IsCompany`; `ArrivalDateWeekNumber` has a 53.8% calendar mismatch).
+- **Target encoding:** set aside in the canonical branch so preprocessing stays 100% unsupervised and PCA/LDA diagnostics remain target-free.
+- **`TotalGuests` and anomaly flags:** omitted because raw party counts and `ADR`/`Adults`/`Children`/`Babies` are already present for tree splits.
 
-- **Raw `Company`:** set aside in favor of `IsCompany`. A 95%-empty high-cardinality ID invites memorization; presence is the stable corporate signal.
-- **Raw `ArrivalDateWeekNumber`:** excluded because it disagrees with the actual date in 53.8% of rows. Year, month, day, and cyclical month features carry the calendar information reliably.
-- **`ReservationStatus`, `ReservationStatusDate`, `AssignedRoomType`, `BookingChanges`, `DaysInWaitingList`, row IDs:** excluded by the prediction-point contract.
-- **Broad 51-feature expansion:** the earlier branch produced many correlated columns and three very large interaction categoricals. The focused eight keep the interpretable ratios, seasonality, and pairings while leaving the rest to the tree models. The historical full-engineered vs as-is comparison (0.8270 vs 0.8865 in the dedup era) is preserved as motivation for the focused set, not as a claim about the current artifact.
-- **Target encoding:** set aside in the canonical branch. Native categoricals for boosters and one-hot for linear/bagging models already represent the levels; avoiding target-derived features keeps every preprocessing step fully unsupervised and keeps PCA/LDA diagnostics honest.
-- **`TotalGuests` as an extra column:** its components are present, so the model can learn its own weighting and the artifact stays smaller.
-- **Frequency/count encoding:** a reasonable future experiment. Rare-category grouping already handles the long tail; it is not added without paired evidence.
-- **Explicit anomaly flags (`IsZeroADR`, `IsZeroGuests`, `HasAnomalousBabies`):** useful in earlier branches for linear/neural models. The canonical pipeline keeps the raw values; tree splits can express the same conditions, and the flags remain in the research history.
-- **Country provenance ablation, seasonality additions, and interaction-constrained HGB:** listed in the methods playbook as future work rather than silently assumed.
+---
 
-## 8. Preprocessing
+## 8. Preprocessing (`CodeFix.md` refactor)
 
-### 8.1 Two branches
+### 8.1 Plain-DataFrame pipeline architecture
 
-**`native_cat` - LightGBM and XGBoost:**
+In commit `dd664ee` (`CodeFix.md` refactor of `classification/features.py`), custom feature-engineering and math transformer classes were replaced by standard scikit-learn idioms over pandas DataFrames:
 
-1. median impute numeric fields with missing indicators,
-2. group rare categories at minimum frequency 10,
-3. keep `Missing` separate from `__OTHER__`,
-4. emit pandas categorical dtype for native tree splits.
+1. **Plain top-level DataFrame functions wrapped in `FunctionTransformer`:**
+   - `add_features(X: pd.DataFrame) -> pd.DataFrame` normalizes the 17 inputs via `normalise_frame(X, RAW_NUMERIC_PREBOOKING)`, asserts `assert_no_leakage(df.columns)`, computes the 6 engineered features, drops `ArrivalDateYear`, and returns `df[MODEL_NUMERIC_COLUMNS + MODEL_CATEGORICAL_COLUMNS]` (22 columns).
+   - `engineered_feature_names(transformer, input_features=None)` returns the 22 output column names as a top-level picklable callable for `FunctionTransformer(..., feature_names_out=engineered_feature_names)`.
+   - `signed_log1p(x)` (`np.sign(x) * np.log1p(np.abs(x))`) is a top-level function wrapped in `FunctionTransformer(signed_log1p, feature_names_out="one-to-one")`.
+2. **`.set_output(transform="pandas")` on `ColumnTransformer`:** Both branches emit named pandas DataFrames (`verbose_feature_names_out=False`), preserving column names and pandas `category` dtypes directly into LightGBM and XGBoost.
+3. **`RareCategoryGrouper` as the sole custom estimator:** Inherits from `(TransformerMixin, BaseEstimator)` and groups categories seen `< 10` times in the training fold into `"__OTHER__"`, while keeping `"Missing"` separate and emitting a fixed `pd.Categorical` vocabulary.
 
-**`scaled_ohe` - Logistic Regression, Random Forest, dense control, PCA, LDA:**
+### 8.2 Two preprocessing branches
 
-1. median impute with indicators,
-2. signed log1p then robust scaling on skewed money/duration columns,
-3. standard scaling on the rest,
-4. rare-category grouping,
-5. one-hot encoding with unknown-category handling.
+**`native_cat` (LightGBM, XGBoost):**
 
-### 8.2 Why two branches
+1. `SimpleImputer(strategy="median", add_indicator=True)` on the 13 `MODEL_NUMERIC_COLUMNS`,
+2. `RareCategoryGrouper(min_frequency=10)` on the 9 `MODEL_CATEGORICAL_COLUMNS`, emitting pandas `category` dtype (`"Missing"` kept separate from `"__OTHER__"`).
 
-Trees with native categorical support do not need one-hot expansion, and native splits are efficient for high-cardinality Agent/Country. Linear and bagging models need a dense, scaled representation. Using the right representation for each family is more informative than forcing every model through one graph.
+**`scaled_ohe` (Logistic Regression, Random Forest, PCA, LDA):**
 
-### 8.3 Zero target encoding
+1. Skewed numeric branch (`SKEWED_NUMERIC_COLUMNS = ["LeadTime", "ADR", "TotalStayCost"]`): `SimpleImputer(strategy="median", add_indicator=True)` -> `FunctionTransformer(signed_log1p)` -> `RobustScaler()`,
+2. Other numeric branch (`OTHER_NUMERIC_COLUMNS`, the remaining 10 numeric model columns): `SimpleImputer(strategy="median", add_indicator=True)` -> `StandardScaler()`,
+3. Categorical branch (`MODEL_CATEGORICAL_COLUMNS`, 9 columns): `RareCategoryGrouper(min_frequency=10)` -> `OneHotEncoder(handle_unknown="ignore", sparse_output=False)`.
 
-There is no target encoding anywhere. This is a deliberate positive choice:
+With the 63,073-row development set, the `scaled_ohe` preprocessor expands the 22 model columns into **326 dense features** (used by `logreg_baseline`, `rf_baseline`, and `dimreduce`).
 
-- no label-derived feature can leak across folds,
-- no target information can contaminate PCA or LDA,
-- the artifact is simpler and the preprocessing is fully explainable,
-- and the two branches already cover the categorical needs of all four families.
+### 8.3 Zero target encoding, Missing vs Unseen, and unweighted classes
 
-### 8.4 Missing versus unseen
-
-Real absence stays `Missing`; rare or unseen inference levels become `__OTHER__`. Missing Agent is a direct booking; a new agency is a different event. Keeping them separate preserves that business distinction while keeping a frozen vocabulary that cannot crash at inference.
-
-### 8.5 Numeric conditioning
-
-Skewed columns (`LeadTime`, `ADR`, `TotalStayCost`, `PreviousCancellations`, `PreviousBookingsNotCanceled`) receive signed log1p plus robust scaling in the dense branch. Other numerics are standard-scaled. Missing indicators preserve the information in absence rather than making the median stand for two different situations.
-
-### 8.6 Why no class weights or SMOTE
-
-At about 42% positive, the class ratio is moderate. Unweighted training keeps probabilities near the observed base rate, which matters for calibration and cost-based thresholds. The business trade-off is handled at the decision threshold. Synthetic oversampling adds manufactured rows and complicates calibration without a demonstrated need. Weighted variants remain part of the historical research record.
+- **Zero target encoding:** Every learned quantity (medians, robust/standard scales, rare-category vocabularies, one-hot columns) is fitted unsupervised inside each training fold.
+- **Missing vs `__OTHER__`:** Missing `Agent` denotes a direct booking (`"Missing"`), whereas a rare or unseen inference agency maps to `"__OTHER__"`.
+- **Unweighted classes:** With a ~41.6%–42.5% positive rate, unweighted training preserves calibrated probabilities; business asymmetry is handled via the decision threshold.
 
 ---
 
@@ -369,219 +358,265 @@ At about 42% positive, the class ratio is moderate. Unweighted training keeps pr
 
 | Family | Variants | Preprocessing | Role |
 | --- | --- | --- | --- |
-| Linear | `logreg_baseline`, `logreg_tuned` | `scaled_ohe` | Interpretable, calibrated reference |
+| Linear | `logreg_baseline`, `logreg_tuned` | `scaled_ohe` | Interpretable, calibrated linear reference |
 | Bagging | `rf_baseline`, `rf_tuned` | `scaled_ohe` | Variance reduction and nonlinear interactions without boosting |
-| Boosting | `lgbm_baseline`, `lgbm_tuned` | `native_cat` | Fast leaf-wise boosting with native categories; served default |
-| Boosting | `xgboost_baseline`, `xgboost_tuned` | `native_cat` | Depth-wise boosting with complementary regularization and ensemble value |
+| Boosting | `lgbm_baseline`, `lgbm_tuned` | `native_cat` | Leaf-wise histogram boosting with native categories; **CV champion & served default** |
+| Boosting | `xgboost_baseline`, `xgboost_tuned` | `native_cat` | Depth-wise histogram boosting (`tree_method="hist"`, `enable_categorical=True`) |
 
-Four families cover three paradigms and two preprocessing philosophies. The portfolio is small enough to tune and explain, broad enough to test whether the result depends on one algorithm.
+### 9.2 Frozen tuned configurations (`TUNED_PARAMS`)
 
-### 9.2 Frozen tuned configurations
+Optuna tuning ran on `train.csv` (`63,073` rows, 5-fold `StratifiedGroupKFold(coarse_group_key)`, `seed=42`, `TPESampler(multivariate=True, n_startup_trials=8)` + `MedianPruner(n_startup_trials=5, n_warmup_steps=3)`), maximizing mean 5-fold CV ROC-AUC. All 175 requested trials executed and the winning hyperparameters are frozen in `classification/models.py` (`TUNED_PARAMS`):
 
-The final tuned parameters in `models.py` include:
+| Family | Model | Preprocessing | Trials (completed / pruned) | Best 5-fold CV ROC-AUC | Frozen `TUNED_PARAMS` (`classification/models.py`) |
+| --- | --- | --- | ---: | ---: | --- |
+| `logreg` | `LogisticRegression` | `scaled_ohe` | 40 (40 / 4) | 0.7999 (`0.799892`) | `{"C": 0.22103472836010124, "penalty": "l2", "solver": "lbfgs"}` (`max_iter=2000`) |
+| `rf` | `RandomForestClassifier` | `scaled_ohe` | 25 (25 / 0) | 0.8356 (`0.835592`) | `{"n_estimators": 313, "max_depth": 16, "min_samples_leaf": 5, "max_features": 0.3, "criterion": "gini"}` |
+| `lgbm` | `LGBMClassifier` | `native_cat` | 60 (60 / 1) | 0.8423 (`0.842343`) | `{"n_estimators": 1044, "learning_rate": 0.012879717361792139, "num_leaves": 45, "min_child_samples": 29, "subsample": 0.7825250583245879, "subsample_freq": 1, "colsample_bytree": 0.625234890806381, "reg_alpha": 0.003252827687688934, "reg_lambda": 0.5717239954066431, "min_data_per_group": 86, "cat_smooth": 23.078827375347146}` |
+| `xgboost` | `XGBClassifier` | `native_cat` | 50 (50 / 0) | 0.8427 (`0.842745`) | `{"n_estimators": 400, "learning_rate": 0.026839416839338704, "max_depth": 8, "min_child_weight": 8.805871155012461, "subsample": 0.7108702647583997, "colsample_bytree": 0.9936528208146118, "reg_lambda": 0.18972766747651978, "reg_alpha": 0.723163274944223, "gamma": 1.8390329882895284}` (`max_cat_to_onehot=8`) |
 
-- **Logistic Regression:** C = 0.054851, L2 penalty, lbfgs.
-- **Random Forest:** 312 trees, max depth 30, min samples leaf 5, max features 0.3, gini.
-- **LightGBM:** 817 estimators, learning rate 0.0120, 116 leaves, min child samples 23, subsample 0.9141, colsample 0.8480, L1 0.006297, L2 0.073144, min data per group 128, cat smooth 74.705.
-- **XGBoost:** 1100 estimators, learning rate 0.02015, max depth 8, min child weight 4.786, subsample 0.9851, colsample 0.5578, L2 1.5040, L1 0.006793, gamma 0.2389.
+Note: `TPESampler` prints the 5-fold CV score on `seed=42`; the final model comparison uses the full 15-fold (`3 seeds x 5 folds`) paired matrix below.
 
-These are the values the served pipelines use. They were written back from the Optuna studies, so the reported model and the app model are the same object.
+### 9.3 Historical families and dispositions
 
-### 9.3 Historical families and their positive disposition
+Earlier broad exploration evaluated 41 variants across 7 families (including `HistGradientBoosting`, `CatBoost`, `MLP`, `RBF SVM`, `ExtraTrees`, calibrated wrappers, and stacking). Those were set aside to keep one compact, self-contained, `joblib`-serialized 4-family portfolio with clear paradigms and reproducible CPU runtimes.
 
-The broad phase included 41 variants in 7 families: linear, calibration, bagging, boosting, deep, kernel, and ensemble. They mapped the landscape and remain in `results/leaderboard.md` and `docs/classification-report.md`. The canonical branch selects a smaller portfolio.
+---
 
-- **HistGradientBoosting:** the phase-1 champion and a fast, strong baseline. It is set aside from the canonical four to keep the portfolio centered on models with native categorical handling and one tuning workflow. Its historical holdout result remains evidence about the dataset's ceiling.
-- **CatBoost:** excellent categorical boosting, especially for high-cardinality agency/country fields. It is set aside to keep one artifact format (`joblib`), one dependency set, and one CPU-cost profile across registered models. The branch comparison records its strengths.
-- **MLP:** valuable paradigm diversity, but it requires the heaviest preprocessing and the most tuning attention for a role tree ensembles already fill on this tabular problem. It remains a documented challenger.
-- **RBF SVM:** a strong nonlinear boundary in principle, but expensive on tens of thousands of rows. The compute budget is better spent on repeated grouped folds of the four core families.
-- **ExtraTrees, calibrated variants, kernel variants, stacking ensembles:** retained as research evidence. The canonical portfolio favors a small set of directly comparable models; the optional OOF ensemble remains an appendix proof.
+## 10. Matrix evaluation (3 seeds x 5 folds = 15 paired folds)
 
-None of these is framed as a failure. They are alternatives whose incremental value did not exceed their cost in this particular portfolio.
+The experiment matrix (`classification/run.py matrix --seeds 42,7,2026 --folds 5`) completed **120 / 120** trials (`8 variants x 3 seeds x 5 folds`, `0` failures) on `train.csv` (`63,073` rows).
 
-## 10. Tuning protocol
+### 10.1 Paired baseline vs tuned comparison
 
-### 10.1 Optuna design
+| Family | Baseline | Tuned | Baseline mean ROC-AUC | Tuned mean ROC-AUC | Paired delta | Delta std | Fold wins |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `logreg` | `logreg_baseline` | `logreg_tuned` | 0.7998 | 0.8005 | +0.0006 | 0.0010 | 12/15 |
+| `rf` | `rf_baseline` | `rf_tuned` | 0.8313 | 0.8347 | +0.0034 | 0.0042 | 13/15 |
+| `lgbm` | `lgbm_baseline` | `lgbm_tuned` | 0.8364 | **0.8407** | **+0.0043** | 0.0048 | 13/15 |
+| `xgboost` | `xgboost_baseline` | `xgboost_tuned` | 0.8378 | 0.8406 | +0.0028 | 0.0031 | 12/15 |
 
-- **Multivariate TPE:** proposes correlated configurations rather than treating each hyperparameter independently.
-- **MedianPruner:** stops trials whose running score is below the median after warmup, spending the budget on promising regions.
-- **Fingerprinted SQLite:** persists trials and prevents a stale study from being reused with different data.
-- **Budgets:** 40 logistic, 25 forest, 60 LightGBM, 50 XGBoost = **175 trials**.
-- **Metric:** mean out-of-fold ROC-AUC on 5 coarse-grouped folds, with row, block, or balanced views supported.
-- **Search space:** model-specific and bounded; the final values are frozen in `TUNED_PARAMS`.
+Every family improved across at least 12 of 15 paired folds after tuning.
 
-### 10.2 Why tuning is development-only
+### 10.2 Full 8-variant 15-fold CV comparison
 
-Tuning sees `train.csv` only. The holdout is never passed to Optuna, never used for early stopping, and never used for model selection. The best CV configuration is then compared with its baseline on the same paired folds.
+Mean metrics across the 15 coarse-grouped folds (`trials.jsonl`; threshold `0.50` for thresholded classification metrics):
 
-### 10.3 Why 3 seeds x 5 folds
+| Variant | ROC-AUC (± std) | PR-AUC | F1 | Accuracy | Precision | Recall | Brier | Log Loss | Block-Uniform ROC-AUC | Singleton ROC-AUC | Mean Wall (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `logreg_baseline` | 0.7998 ± 0.0075 | 0.7829 | 0.6496 | 0.7341 | 0.7183 | 0.5932 | 0.1727 | 0.5197 | 0.7316 | 0.7236 | 9.31 |
+| `logreg_tuned` | 0.8005 ± 0.0075 | 0.7850 | 0.6494 | 0.7346 | 0.7203 | 0.5915 | 0.1720 | 0.5174 | 0.7317 | 0.7235 | 8.33 |
+| `rf_baseline` | 0.8313 ± 0.0069 | 0.8202 | 0.6495 | 0.7591 | 0.8217 | 0.5372 | 0.1616 | 0.4915 | 0.7539 | 0.7444 | 12.14 |
+| `rf_tuned` | 0.8347 ± 0.0072 | 0.8212 | 0.6433 | 0.7600 | 0.8408 | 0.5211 | 0.1570 | 0.4737 | 0.7568 | 0.7471 | 21.48 |
+| `lgbm_baseline` | 0.8364 ± 0.0077 | 0.8235 | 0.6673 | 0.7620 | 0.7958 | 0.5746 | 0.1545 | 0.4660 | 0.7575 | 0.7471 | 6.63 |
+| **`lgbm_tuned`** | **0.8407 ± 0.0075** | **0.8282** | 0.6738 | 0.7646 | 0.7941 | 0.5853 | **0.1525** | **0.4611** | **0.7610** | **0.7503** | 9.93 |
+| `xgboost_baseline` | 0.8378 ± 0.0068 | 0.8252 | 0.6773 | 0.7624 | 0.7774 | 0.6003 | 0.1545 | 0.4686 | 0.7570 | 0.7467 | 10.02 |
+| `xgboost_tuned` | 0.8406 ± 0.0070 | **0.8286** | **0.6778** | **0.7667** | 0.7954 | 0.5908 | 0.1526 | 0.4612 | 0.7582 | 0.7478 | 8.36 |
 
-A single seed can make a 0.003 difference look meaningful. Fifteen paired folds measure how often the tuned model wins and how large the paired delta is relative to its variation. This is the project's strongest model-comparison evidence short of nested CV.
+**Why `lgbm_tuned` is the CV champion:** It achieves the highest 15-fold mean ROC-AUC (**0.8407 ± 0.0075**), lowest Brier (**0.1525**), lowest Log Loss (**0.4611**), highest block-uniform ROC-AUC (**0.7610**), and highest singleton ROC-AUC (**0.7503**), outperforming `xgboost_tuned` (`0.8406` row-weighted, `0.7582` block-uniform, `0.7478` singleton) across all three evaluation views and calibration metrics.
+
+---
 
 ## 11. Experiment suite
 
 | Command | Question it answers |
 | --- | --- |
-| `run.py tune` | Which hyperparameters are promising on grouped development folds? |
-| `run.py matrix` | How do baseline and tuned variants compare across seeds and folds? |
-| `run.py dimreduce` | Does PCA/LDA improve the representation or does the original carry more usable structure? |
-| `run.py sweep` | What threshold, calibration profile, and cost trade-off do OOF predictions imply? |
-| `run.py audit --confirm-final` | One final holdout read, only when authorized |
+| `run.py tune` | Which hyperparameters are promising on 5-fold coarse-grouped development folds? |
+| `run.py matrix --seeds 42,7,2026 --folds 5` | How do all 8 baseline and tuned variants compare across 15 paired folds? |
+| `run.py dimreduce` | Does PCA or LDA improve the representation, or does the original feature space carry more usable structure? |
+| `run.py sweep --champion lgbm_tuned` | What threshold, calibration profile, and cost trade-off do OOF predictions imply? |
+| `run.py audit --confirm-final --variant lgbm_tuned --threshold 0.366686` | One final single-use evaluation on the locked holdout |
 
-The suite turns a single leaderboard number into a set of questions: generalization, representation, calibration, and cost.
+---
 
-## 12. Dimensionality reduction
+## 12. Dimensionality reduction (PCA & LDA)
 
-PCA (95% variance) and LDA (one component for binary classification) are fitted strictly inside each fold. Boosters also run a **dense control** - one-hot without PCA - so the comparison separates the effect of encoding from the effect of rotation.
+`classification/run.py dimreduce` fits `scaled_ohe` strictly inside each of 5 coarse-grouped folds (`seed=42`, `63,073` rows) and compares `raw` (**326** OHE features), `PCA(n_components=0.95)` (**34** components per fold on average), and `LinearDiscriminantAnalysis()` (**1** supervised discriminant component) across all four baseline models (`dimreduce_summary.json` and `dimreduce_comparison.csv`).
 
-Historical results across families:
+On the full cumulative explained-variance grid (`pca-variance.csv`), `retained_n_components` = **50** for the 95% cumulative variance threshold (**93.66%** at 30 components, **97.82%** at 50 components, **99.54%** at 100 components, **100.0%** at 300/309 components), while per-fold `PCA(n_components=0.95)` retains **34** components on average across folds.
 
-| Model | Raw | PCA | LDA |
-| --- | ---: | ---: | ---: |
-| HistGB | 0.8865 | 0.8546 | 0.8013 |
-| Random Forest | 0.8750 | 0.8541 | 0.7524 |
-| Logistic Regression | 0.8066 | 0.7998 | 0.8025 |
+| Model | Raw ROC-AUC | PCA ROC-AUC | LDA ROC-AUC | Raw PR-AUC | PCA PR-AUC | LDA PR-AUC | Block-Uniform ROC-AUC (raw / PCA / LDA) | Singleton ROC-AUC (raw / PCA / LDA) | Features (raw / PCA / LDA) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `logreg_baseline` | 0.7999 | 0.7727 | 0.7989 | 0.7836 | 0.7575 | 0.7799 | 0.7319 / 0.6893 / 0.7312 | 0.7239 / 0.6784 / 0.7232 | 326 / 34 / 1 |
+| `rf_baseline` | 0.8312 | 0.7876 | 0.7531 | 0.8198 | 0.7609 | 0.7303 | 0.7541 / 0.7327 / 0.6689 | 0.7447 / 0.7258 / 0.6581 | 326 / 34 / 1 |
+| `lgbm_baseline` | 0.8365 | 0.8042 | 0.7926 | 0.8245 | 0.7884 | 0.7703 | 0.7565 / 0.7400 / 0.7194 | 0.7462 / 0.7316 / 0.7102 | 326 / 34 / 1 |
+| `xgboost_baseline` | 0.8400 | 0.8059 | 0.7923 | 0.8271 | 0.7890 | 0.7700 | 0.7592 / 0.7418 / 0.7194 | 0.7491 / 0.7333 / 0.7105 | 326 / 34 / 1 |
 
-The consistent conclusion is that the original feature representation is the right deployment choice. PCA and LDA remain valuable diagnostics: they show which structure is linear and which depends on axis-aligned interactions. A technique can be scientifically useful even when it is not deployed.
+**Conclusion:** Original (`raw`) features outperform both PCA and LDA on every single model family (`-0.032` to `-0.044` ROC-AUC drop under PCA for tree models; `LDA` nearly matches `logreg_baseline` at `0.7989` vs `0.7999` because both are linear projections, but drops `-0.044` to `-0.078` for nonlinear trees). Rotation destroys axis-aligned splits on `LeadTime`, `Agent`, and `CustomerType`. The original feature representation is therefore retained for deployment, while PCA and LDA remain quantitative diagnostics.
 
-## 13. Evaluation
+---
 
-### 13.1 Metrics
+## 13. Calibration, thresholds, and evaluation discipline
 
-| Metric | Meaning | Role |
-| --- | --- | --- |
-| ROC-AUC | Probability a positive ranks above a negative | Primary ranking metric |
-| PR-AUC | Precision-recall area | Positive-class focus |
-| F1 | Harmonic mean of precision and recall | Neutral threshold benchmark |
-| Brier | Mean squared probability error | Proper score for calibration + ranking |
-| Log loss | Negative log likelihood | Penalizes confident errors |
-| ECE (10 bins) | Weighted calibration gap | Human-readable calibration check |
-| Cost at FN:FP 1:2, 1:3 | Expected operational loss | Hotel decision support |
-| Confusion counts per 10k | Flagged, caught, missed, false alarms | Concrete threshold interpretation |
+### 13.1 Metrics and triple-view evaluation
 
-### 13.2 Triple-view evaluation
+Every model is scored across three views (`compute_all_views` in `classification/run.py`):
 
-- **Row-weighted:** each room booking counts once; operational view.
+- **Row-weighted:** each room booking counts once; operational stream view.
 - **Block-uniform:** each row weighted by `1 / fine_block_size`; each unique profile counts once.
-- **Singleton-only:** only bookings with no exact twin; generalization view.
+- **Singleton-only:** only bookings with `fine_block_size == 1`; pure novel-booking generalization view.
 
-Reporting all three prevents the duplicate structure from being hidden. A model that looks strong only on row-weighted scores is visible as such.
+### 13.2 Calibration across tuned models (5-fold OOF, seed 42, 63,073 rows)
 
-### 13.3 Thresholds
+From `classification/experiments/results/taskb/sweep/calibration.json` (with 2,000-draw coarse-block bootstrap 95% CIs over `31,394` blocks):
 
-The exact F1-optimal threshold is computed from the OOF precision-recall curve. Cost-sensitive thresholds follow the Bayes rule `t* = C_FP / (C_FP + C_FN)`: about 0.67 for 1:2 and 0.75 for 1:3. The served LightGBM threshold is **0.38416**, the OOF F1 optimum. The sweep keeps the operational alternatives visible.
+| Model | Brier | Log Loss | ECE (10 bins) | Row-Weighted ROC-AUC 95% CI | Block-Uniform ROC-AUC 95% CI |
+| --- | ---: | ---: | ---: | --- | --- |
+| `logreg_tuned` | 0.1720 | 0.5169 | 0.0307 | 0.8001 [0.7849, 0.8138] | 0.7317 [0.7260, 0.7374] |
+| `rf_tuned` | 0.1568 | 0.4731 | 0.0195 | 0.8349 [0.8226, 0.8460] | 0.7563 [0.7508, 0.7615] |
+| **`lgbm_tuned`** | **0.1519** | **0.4594** | **0.0130** | 0.8420 [0.8291, 0.8535] | **0.7608** [0.7555, 0.7661] |
+| `xgboost_tuned` | 0.1520 | 0.4596 | 0.0135 | 0.8421 [0.8310, 0.8527] | 0.7585 [0.7531, 0.7639] |
 
-### 13.4 Calibration
+`lgbm_tuned` delivers the lowest Brier (**0.1519**), lowest Log Loss (**0.4594**), and lowest ECE (**0.0130**) of all four tuned families without requiring a separate post-hoc calibrator.
 
-The project records Brier, log loss, ECE, and reliability curves. Unweighted training preserves the base rate. The threshold is selected on OOF predictions, not the holdout. A separate post-hoc calibrator is not added to the served pipeline because the saved probabilities plus threshold already define the policy; calibration metrics remain the check on whether that policy is sound.
+### 13.3 Threshold optimization (`lgbm_tuned` OOF)
 
-### 13.5 Uncertainty
+From `classification/experiments/results/taskb/sweep/threshold_sweep.json` and `threshold_sweep.md` (`63,073` development rows, `seed=42`, `5` folds, scaled per 10,000 bookings):
 
-The 2,000-draw paired coarse-block bootstrap resamples whole reservation blocks and computes the same draws for both models. Pairing cancels shared sample difficulty; block resampling respects within-group correlation. This is the project's strongest answer to "is the difference real?"
+- **Exact OOF F1-optimal threshold:** **`0.366686`** (`best_f1_exact = 0.721377`)
+- **Best 0.05-grid threshold:** `0.35` (`F1 = 0.719484`)
 
-### 13.6 Why not nested CV
+Selected operating points from `threshold_sweep.md`:
 
-Nested CV would isolate the outer estimate from the tuning loop. It is a documented future refinement. In the current design, the single-use holdout is the independent check on tuned development scores, and paired seed/fold comparison is the uncertainty estimate. The project does not claim CV scores are unbiased; it labels them as selection evidence.
+| Threshold | Precision | Recall | F1 | Flagged / 10k | Caught / 10k | Missed / 10k | False alarms / 10k | Cost FN:FP=1:2 | Cost FN:FP=1:3 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.30 | 0.6210 | 0.8478 | 0.7169 | 5,679 | 3,527 | 633 | 2,152 | 4,938 | 7,090 |
+| 0.35 | 0.6445 | 0.8142 | 0.7195 | 5,256 | 3,387 | 773 | 1,868 | 4,510 | 6,378 |
+| 0.40 | 0.6782 | 0.7618 | 0.7176 | 4,673 | 3,169 | 991 | 1,504 | 3,998 | 5,502 |
+| 0.50 | 0.7952 | 0.5867 | 0.6752 | 3,069 | 2,441 | 1,719 | 629 | 2,977 | 3,605 |
+| 0.67 (Bayes 1:2: 0.65/0.70) | 0.9302 / 0.9501 | 0.4527 / 0.4307 | 0.6090 / 0.5927 | 2,024 / 1,886 | 1,883 / 1,792 | 2,277 / 2,368 | 141 / 94 | 2,559 / 2,556 | 2,700 / 2,650 |
+| 0.75 (Bayes 1:3) | 0.9645 | 0.4062 | 0.5716 | 1,752 | 1,690 | 2,470 | 62 | 2,595 | 2,657 |
 
-### 13.7 Why not random CV
+### 13.4 Why nested CV and random CV are distinguished
 
-Random K-fold lets exact twins and sibling rooms share folds. The ablation shows how much this inflates the row view. Grouped CV is the honest alternative even when it produces lower, less flattering numbers.
+- **Random CV** leaks twin bookings across folds and is never used.
+- **Row-level bootstrap** underestimates variance because multi-room blocks are dependent; coarse-block bootstrap (`2,000` draws) resamples whole reservation events.
+- **Nested CV** is a documented future refinement; in the current design, the single-use locked holdout provides the independent out-of-sample check on the frozen `lgbm_tuned` configuration and threshold.
 
-### 13.8 Why not row-level bootstrap
-
-Individual rows are not independent. A 180-copy booking is one reservation event. Resampling rows would underestimate uncertainty; resampling coarse blocks does not.
+---
 
 ## 14. Model serving and export
 
 ### 14.1 `serve.py`
 
-`serve.py train`:
+`classification/serve.py train --variant lgbm_tuned --threshold 0.366686`:
 
-1. reads a prepared training CSV and asserts the firewall,
-2. fits five coarse-grouped OOF folds,
-3. computes the exact F1 threshold or accepts an explicit override,
-4. computes triple-view metrics and block-bootstrap intervals,
-5. refits the full pipeline on all training rows,
-6. saves a compressed `joblib` payload with pipeline, threshold, feature columns, seed, sklearn version, data hash, and CV metrics,
-7. writes `manifest.json` with artifact SHA-256 and summary metrics.
+1. reads `data/processed/train.csv` (`63,073` rows) and runs `assert_no_leakage`,
+2. fits five coarse-grouped OOF folds (`seed=42`) to record CV metrics, triple views, and block-bootstrap intervals,
+3. refits the full pipeline on all `63,073` training rows,
+4. saves `classification/artifacts/lgbm_tuned.joblib` (compressed `joblib`) with `threshold=0.366686`, `feature_columns=PREBOOKING_COLUMNS` (17 raw fields), `sklearn_version="1.7.2"`, and `data_sha256`,
+5. writes `classification/artifacts/manifest.json` with SHA-256 (`f8b08f9ddb0b8164cc7868ec0651f44362d27429e5c76466e450caaee0f9c46a`).
 
-`serve.py predict` loads the artifact, rejects banned columns, requires the 24 pre-booking fields, predicts, applies the threshold, and never retrains.
+`serve.py predict` loads the artifact, rejects banned columns, requires all **17** pre-booking fields, predicts, applies the threshold, and never retrains.
 
 ### 14.2 Why a full pipeline
 
-Serializing feature engineering, imputation, scaling, category vocabularies, and estimator together eliminates train/serve skew. The application cannot accidentally implement a different median, a different rare-category rule, or a different category code order.
+Serializing feature engineering (`add_features`), imputation, scaling, `RareCategoryGrouper` vocabularies, and `LGBMClassifier` together in one `sklearn.pipeline.Pipeline` eliminates train/serve skew.
 
-### 14.3 Export to the application
+### 14.3 Export to the application (`export.py`)
 
-`classification/export.py` writes:
+`classification/export.py` copies and generates the served files in `application/models/classification/`:
 
-- `application/models/classification/lgbm_tuned.joblib` (4,506,146 bytes),
-- `registry.json` with display metadata, family, algorithm, target, threshold, CV metrics, training rows, raw feature count, sklearn version, data hash, and export time,
-- `input_schema.json` with the 24 raw fields, types, defaults, allowed values, and examples,
-- `training_rows.npy` (504,336 bytes) for the "value never seen in training" check.
+- `lgbm_tuned.joblib` (**2,300,084 bytes**)
+- `registry.json` (**1,316 bytes**), which cleanly separates development cross-validation from locked-holdout evaluation:
+  - `"cv"`: `roc_auc`, `f1`, `brier`, `log_loss` from `manifest.json`,
+  - `"validation"`: `roc_auc`, `f1` from development CV,
+  - `"test"`: `roc_auc`, `pr_auc`, `f1`, `brier`, `log_loss`, `accuracy`, `precision`, `recall` loaded from `final_audit.json` (`metrics_at_tuned_threshold`),
+  - `"test_source"`: `"locked_holdout"` (falls back to `"pending_final_audit"` if `final_audit.json` is absent),
+  - `"training_rows": 63073`, `"features": 17`, `"sklearn_version": "1.7.2"`.
+- `input_schema.json` (**10,686 bytes**) describing the **17** raw pre-booking fields, their types, defaults, allowed categories, and missing counts derived from `train.csv` only.
+- `training_rows.npy` (**504,712 bytes**) storing one fingerprint per training booking (`63,073` rows) for the "seen in training" check.
 
-The registry records `features: 24` because those are the raw fields the user provides; the pipeline expands them to 32 internally.
+---
 
 ## 15. Classification in the application
 
-The application loads classification through the same `predictor.py` contract as other tasks:
+The application loads classification through the shared `predictor.py` contract:
 
-- `models(task)` reads the registry,
-- `default_model(task)` picks the default card,
-- `model_info(task, model_id)` returns metadata,
-- `load_model(task, model_id)` loads and caches the pipeline,
-- `schema(task)` loads the input contract,
-- `prepare(task, data)` validates and normalizes raw booking fields,
-- `predict()` and `predict_one()` score files or single bookings,
-- `threshold()` reads the saved cutoff,
-- `classification_scores()` computes ROC-AUC, F1, precision, recall, and Brier when a target column is present.
+- `models("classification")`, `default_model("classification")`, `model_info()`, `load_model()`, `schema()`, `prepare()`, `predict()`, `predict_one()`, `threshold()`, and `classification_scores()`.
+- Missing `Agent` becomes `"Missing"` (matching training), and `IsCompany` is derived from `Company` when raw H2-format rows are uploaded.
 
-For classification, a blank Agent becomes `"Missing"` (matching training), and `IsCompany` is derived from `Company` when only the raw column is supplied. Raw H2 uploads work end-to-end.
+Backend endpoints:
 
-Backend endpoints involved in classification:
+- `POST /api/datasets`, `GET /api/datasets/{dataset_id}`, `DELETE /api/datasets/{dataset_id}`
+- `POST /api/datasets/{dataset_id}/predict/classification/{model_id}`
+- `GET /api/datasets/{dataset_id}/predictions/classification/{model_id}.csv`
+- `GET /api/models/classification`, `GET /api/models/classification/{model_id}`
+- `GET /api/schema/classification`
+- `POST /api/predict/classification/{model_id}`
 
-- `POST /api/datasets` - upload and analyze a CSV,
-- `GET /api/datasets/{dataset_id}` - inspect the stored dataset,
-- `POST /api/datasets/{dataset_id}/predict/classification/{model_id}` - score a file,
-- `GET /api/datasets/{dataset_id}/predictions/classification/{model_id}.csv` - download predictions,
-- `DELETE /api/datasets/{dataset_id}` - forget a dataset,
-- `GET /api/models/classification` - model cards,
-- `GET /api/models/classification/{model_id}` - one model,
-- `GET /api/schema/classification` - live-form contract,
-- `POST /api/predict/classification/{model_id}` - score one booking.
+---
 
-The classification frontend page presents the model card, file upload results, probability/calibration display, and live single-booking form. The design keeps the same zero-build, plain-JS philosophy as the rest of the app: the source is the deliverable and the behavior is inspectable in a browser.
+## 16. Results, final holdout audit, and served status
 
-## 16. Results and status
-
-### 16.1 Served artifact
+### 16.1 Served artifact (`classification/artifacts/manifest.json` & `registry.json`)
 
 | Quantity | Value |
 | --- | ---: |
 | Model | `lgbm_tuned` |
 | Algorithm | `LGBMClassifier` |
-| CV ROC-AUC | 0.93649 |
-| CV F1 | 0.82557 |
-| CV Brier | 0.09989 |
-| CV log loss | 0.30486 |
-| Threshold | 0.38416 |
-| Training rows | 63,026 |
-| Raw input features | 24 |
-| Artifact SHA-256 | `0085bd0c674229097166b368184dbd2b277ef37a7c90bd157e40d1a1e11f57e9` |
+| 5-fold CV ROC-AUC (`serve.py`) | 0.84229 |
+| 5-fold CV F1 (`@0.366686`) | 0.72133 |
+| 5-fold CV Brier | 0.15187 |
+| 5-fold CV Log Loss | 0.45942 |
+| Decision threshold (OOF F1-optimal) | 0.366686 |
+| Training rows | 63,073 |
+| Raw input features | 17 (22 model columns internally) |
+| `sklearn_version` | 1.7.2 |
+| `data_sha256` (`train.csv`) | `96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05` |
+| Artifact SHA-256 (`lgbm_tuned.joblib`) | `f8b08f9ddb0b8164cc7868ec0651f44362d27429e5c76466e450caaee0f9c46a` |
 
-These are CV metrics stored with the artifact. They are not a new holdout score.
+### 16.2 Final locked holdout audit (`final_audit.json`)
 
-### 16.2 Historical context
+The single-use locked holdout audit was executed once after champion selection (`python classification/run.py audit --confirm-final --variant lgbm_tuned --threshold 0.366686`):
 
-- Phase-1 deduplicated champion `histgb_plain`: dev ROC-AUC **0.8875 +/- 0.0042**, single holdout **0.8854** (spent).
-- Keep-all coarse-grouped development views: row **0.9352**, block **0.8883**, singleton **0.8807**.
-- The top historical variants sat within about 0.005 ROC-AUC - roughly one fold standard deviation - which is why paired comparisons and a small final portfolio matter.
+- **Status:** `final_audit_complete`, `confirm_final: true`, `lock_verified: true`
+- **Holdout set:** **16,087 rows** (`holdout_sha256: 5b5f59b2ec9027a0ea1841d74a5244814b445c83e58cebdd563cb172f256bf82`), positive rate **0.425188**
+- **Runtime stack:** Python `3.10.11`, `scikit-learn 1.7.2`, `numpy 2.2.6`, `pandas 2.3.3`
 
-The positive conclusion is not that one model is universally best. It is that the dataset has a well-measured practical ceiling, the four-family portfolio covers the plausible structure, and the served artifact is reproducible and calibration-aware enough to support a threshold-based decision.
+| Metric | @0.50 | @0.366686 (tuned threshold) |
+| --- | ---: | ---: |
+| `roc_auc` | 0.85008 | **0.85008** |
+| `pr_auc` | 0.84303 | **0.84303** |
+| `f1` | 0.68862 | **0.72824** |
+| `accuracy` | 0.76963 | **0.74358** |
+| `precision` | 0.80956 | **0.66279** |
+| `recall` | 0.59912 | **0.80804** |
+| `brier` | 0.14814 | **0.14814** |
+| `log_loss` | 0.44732 | **0.44732** |
 
-### 16.3 Documentation status
+**Confusion matrices on the 16,087 holdout bookings:**
 
-`classification/CLASSIFICATION-REPORT.md` shows "not run" in sections whose underlying results directory is absent from this worktree. That is a documentation-state fact, not evidence that the model is untrained. The registry and saved artifact are the serving truth; this report is the narrative synthesis.
+- **@0.366686 (tuned):** `TN = 6,435`, `FP = 2,812`, `FN = 1,313`, `TP = 5,527`
+- **@0.50:** `TN = 8,283`, `FP = 964`, `FN = 2,742`, `TP = 4,098`
+
+**Triple views & block bootstrap on holdout (`@0.366686`):**
+
+- **Row-weighted:** ROC-AUC **0.85008**, PR-AUC **0.84303**, F1 **0.72824** (2,000-draw coarse-block bootstrap over 8,003 blocks: mean `0.85018`, 95% CI `[0.82911, 0.86904]`).
+- **Block-uniform:** ROC-AUC **0.76356**, PR-AUC **0.58989**, F1 **0.59276** (block-bootstrap mean `0.76349`, 95% CI `[0.75270, 0.77397]`).
+- **Singleton-only (`8,511` bookings, positive rate `0.2950`):** ROC-AUC **0.75455**, PR-AUC **0.53320**, F1 **0.57624**, Recall **0.73517**.
+
+**Top permutation importances on raw holdout columns (`scoring="roc_auc"`, `permutation_importance.csv`):**
+
+| Rank | Raw input column | Mean importance | Std |
+| ---: | --- | ---: | ---: |
+| 1 | `CustomerType` | +0.1039 (`0.103869`) | 0.0019 |
+| 2 | `LeadTime` | +0.0833 (`0.083321`) | 0.0024 |
+| 3 | `Agent` | +0.0748 (`0.074820`) | 0.0017 |
+| 4 | `MarketSegment` | +0.0334 (`0.033428`) | 0.0018 |
+| 5 | `ADR` | +0.0238 (`0.023774`) | 0.0005 |
+| 6 | `ArrivalDateMonth` | +0.0074 (`0.007438`) | 0.0004 |
+| 7 | `StaysInWeekNights` | +0.0064 (`0.006424`) | 0.0008 |
+| 8 | `StaysInWeekendNights` | +0.0062 (`0.006219`) | 0.0007 |
+| 9 | `Adults` | +0.0027 (`0.002731`) | 0.0003 |
+| 10 | `Meal` | +0.0024 (`0.002362`) | 0.0003 |
+
+Generated audit diagnostics are stored in `classification/experiments/results/taskb/final_audit/` (`holdout_roc.png`, `holdout_pr.png`, `holdout_confusion.png`, `permutation_importance.csv`, `final_audit.json`).
+
+### 16.3 Historical context & documentation alignment
+
+- Phase-1 deduplicated champion `histgb_plain` achieved dev ROC-AUC **0.8875 ± 0.0042** and holdout **0.8854** under the older, less restrictive feature era (before removing the 7 indirect/PMS-artifact columns).
+- Under the strict 17-raw-field / 16-banned-column Book Now contract, the four-family portfolio achieves **0.8005–0.8407** on 15-fold grouped CV and **0.85008** on the locked holdout (`lgbm_tuned`), confirming both the operational ranking signal and the impact of removing indirect/PMS-artifact leaks.
+- `classification/CLASSIFICATION-REPORT.md` has been regenerated via `classification/report.py write-report` and matches all on-disk results (`tuning/`, `trials.jsonl`, `dimreduce/`, `sweep/`, `final_audit/`, `artifacts/manifest.json`).
 
 ---
 
@@ -589,16 +624,16 @@ The positive conclusion is not that one model is universally best. It is that th
 
 ## 17. Tests
 
-The classification suite has **29 tests**:
+The classification suite has **30 tests** across 6 files:
 
-- `test_data_leakage.py` (8): exact banned set, whitespace/NA/IsCompany normalization, glitch filtering, train/holdout columns and leakage, grouped split overlap, fine-nested-in-coarse groups, apply-leakage behavior, no H1 references.
+- `test_data_leakage.py` (8): exact 16-column `BANNED` set, whitespace/NA/IsCompany normalization, glitch filtering, train/holdout 17-column contract and leakage checks, 0-overlap grouped split, fine-nested-in-coarse groups, apply-leakage behavior, no H1 references.
 - `test_dimreduce.py` (2): dimreduce runs and writes outputs; unknown model is rejected.
-- `test_preprocessing.py` (7): dtypes and Agent cleaning, boolean IsCompany, exactly eight engineered features, Missing vs Other separation, unseen/unique category handling, native categorical dtype, four-family smoke.
-- `test_report.py` (3): all report sections, paired table matching seed/fold, audit/sweep/served artifact rendering.
-- `test_serve.py` (4): train-save-load-predict round trip, banned-column rejection, all pre-booking fields required, explicit threshold override.
+- `test_preprocessing.py` (8): dtypes and Agent cleaning, boolean IsCompany, exactly six engineered features (and `ArrivalDateYear` excluded from outputs), Missing vs `__OTHER__` separation, unseen/unique category handling, native categorical dtype, `joblib` preprocessor round-trip, four-family smoke.
+- `test_report.py` (3): all report sections (including leakage notes for `RequiredCarParkingSpaces`, `DepositType`, `ArrivalDateYear`), paired table matching seed/fold, audit/sweep/served artifact rendering.
+- `test_serve.py` (4): train-save-load-predict round trip, banned-column rejection, all 17 pre-booking fields required, explicit threshold override.
 - `test_unified_upgrades.py` (5): registry/preprocessor contract, scaled OHE pipeline, unknown variant rejection, exact F1 threshold, matrix/sweep CLI round trip.
 
-Together with 15 application tests, the full suite is **44 tests**, last run **44 passed** in about 86 seconds. The only warnings were scikit-learn version warnings from unpickling estimators saved under 1.8.0 into 1.7.2. That is a recorded environment caveat, not a test failure.
+Together with **15 application tests** (`application/tests/test_app.py`), the full suite is **45 tests** (**45 passed** in 176.89s). All classification models and exported artifacts were trained and serialized under **scikit-learn 1.7.2**, producing **zero `sklearn` version warnings** when loading classification pipelines (the only `InconsistentVersionWarning` messages in the full-suite run come from regression-task artifacts in `application/tests/test_app.py::Explanations`).
 
 ## 18. Code consolidation and cleanup
 
@@ -607,36 +642,20 @@ The branch has a deliberate code-health arc:
 - `ddb62ac` consolidated many experimental modules into five classification scripts.
 - `585bae2` brought in strong ideas from both branches.
 - `9aa978e` reduced to two preprocessors and four families.
-- `b1f1176` focused the feature set to eight engineered columns.
-- `e3e2edd` regenerated the full matrix, sweep, dimensionality study, and served artifact.
-- `2928338` restructured the app into per-task packages.
-- `5d48b80` added the classification page and live API.
-- `115777a` removed legacy banned-decision reasons.
-- `7f61e5b` removed dead code and duplicate helpers.
+- `b1f1176` compacted the engineered feature structure.
+- `e3e2edd` regenerated the matrix, sweep, dimensionality study, and served artifact.
+- `2928338` / `5d48b80` structured per-task app packages and added the classification page and live API.
+- `115777a` / `7f61e5b` removed legacy banned-decision reasons, dead code, and duplicate helpers (`170` insertions, `280` deletions).
 - `d3b5880` added the code report.
-
-The `7f61e5b` cleanup is behavior-preserving:
-
-- removed dead `classification_metrics()` and unused metric imports,
-- removed the `tune_threshold()` wrapper in favor of the exact threshold function,
-- reused one SHA-256 file helper instead of a duplicate hashing loop,
-- added a shared `normalise_frame()` used by data and feature preparation,
-- replaced unbounded `lru_cache` with `functools.cache`,
-- unified blank-marker handling for Company-derived IsCompany,
-- simplified threshold lookup while preserving error behavior,
-- removed duplicate server constants and imports,
-- extracted shared prediction preview formatting,
-- stopped computing a regression histogram on the classification path,
-- removed redundant integer casts.
-
-The commit changed 11 files with **170 insertions and 280 deletions** before line-ending normalization. The 44-test suite, lint checks, import checks, export CLI check, and `git diff --check` were the acceptance gate.
+- `66a0ea4` enforced the 16-column leakage firewall, added `ArrivalDayOfWeek`, excluded `ArrivalDateYear` from model inputs, updated `coarse_group_key()`, and wired locked-holdout metrics into `export.py`.
+- `dd664ee` executed the `CodeFix.md` refactor in `classification/features.py` (plain DataFrame functions `add_features` and `signed_log1p` wrapped in `FunctionTransformer`, `.set_output(transform="pandas")`, `RareCategoryGrouper` as sole custom estimator), re-tuned and re-ran the full experiment suite, executed the single final holdout audit, and exported clean `sklearn 1.7.2` artifacts.
 
 ## 19. Governance and responsible use
 
-### 19.1 What the project does not claim
+### 19.1 What the project does and does not claim
 
-- It does not claim a fresh final holdout score for the canonical branch.
-- It does not claim that CV scores are unbiased after tuning; the holdout is the independent check.
+- It reports one single-use, lock-verified holdout score (`ROC-AUC = 0.85008`, `F1 = 0.72824` at `0.366686`) on `holdout.csv` (`16,087` rows).
+- It does not claim that CV scores are unbiased after tuning; the locked holdout audit is the independent check, and grouped random splitting remains more optimistic than a strict forward-time split.
 - It does not claim production readiness: the app is a local demonstration without authentication or persistent storage.
 - It does not claim that a cancellation probability should automatically cancel a booking.
 
@@ -646,11 +665,11 @@ A cancellation probability is decision support. A hotel can use it to request a 
 
 ### 19.3 Privacy
 
-Uploaded files stay in memory; the app keeps only the three most recent datasets and writes none of them to disk. Saved models contain learned parameters, not raw training rows. `training_rows.npy` contains only the values needed for the "seen in training" notice.
+Uploaded files stay in memory; the app keeps only the three most recent datasets and writes none of them to disk. Saved models contain learned parameters, not raw training rows. `training_rows.npy` contains only the hashes/fingerprints needed for the "seen in training" notice.
 
-### 19.4 Environment caveat
+### 19.4 Environment alignment
 
-The artifact manifest records scikit-learn 1.7.2, while some serialized estimators emit 1.8.0 metadata warnings. The version is part of the model contract. A future export should either pin the exact stack or re-export under the runtime version so metadata and manifest agree.
+All canonical classification training, tuning, auditing, serving, and export steps run on **Python 3.10.11**, **scikit-learn 1.7.2**, **numpy 2.2.6**, and **pandas 2.3.3**, matching `manifest.json`, `registry.json`, and `final_audit.json` with zero `sklearn` version mismatch warnings on classification artifacts.
 
 ---
 
@@ -660,47 +679,47 @@ The artifact manifest records scikit-learn 1.7.2, while some serialized estimato
 
 | # | Decision | Positive rationale | Evidence |
 | ---: | --- | --- | --- |
-| D-1 | H2 City Hotel only | One operational domain and consistent base rate | `test_no_h1_references` |
+| D-1 | H2 City Hotel only | One operational domain and consistent base rate | `test_no_h1_references_in_code` |
 | D-2 | Predict at Book Now | Clear product moment; fixes the feature contract | `schema.py`, `METHODS-AND-CHOICES.md` |
 | D-3 | Target `IsCanceled` | Matches the hotel's operational room-occupancy question | `schema.TARGET` |
-| D-4 | Keep all valid rows | Preserves operational prior and calibration | Dedup ablation |
-| D-5 | Drop only impossible glitches | Removes clerical errors while keeping real edge cases | `data.py prepare` |
-| D-6 | Keep ADR-zero and kids-only rooms | Real operational events, not corruption | `CURRENT-DECISIONS-AND-REPORT.md` |
+| D-4 | Keep all valid rows | Preserves operational prior and calibration | `clean_report.json` |
+| D-5 | Drop only impossible glitches | Removes clerical errors (`170` rows) while keeping real edge cases | `data.py prepare` |
+| D-6 | Keep ADR-zero and kids-only rooms | Real operational events, not corruption | `test_keeps_all_valid_rows_and_drops_only_glitches` |
 | D-7 | Strip before mapping NA markers | Correct order catches fixed-width padded nulls | `schema.normalise_frame` |
 | D-8 | `IsCompany` instead of `Company` | Stable presence signal from a 95%-empty ID | `schema.py`, `data.py` |
 | D-9 | Keep Agent categorical | Agency identity is behavioral, not a quantity | `features.py` |
-| D-10 | Exclude raw week number | It disagrees with the actual date in 53.8% of rows | Leakage audit |
-| D-11 | Exclude nine banned columns | Enforces the prediction point everywhere | `BANNED`, `assert_no_leakage` |
-| D-12 | Fine key for views | Identifies exact twins for block/singleton weighting | `schema.py` |
-| D-13 | Coarse key for splits | Keeps sibling rooms of one reservation together | `schema.py`, `data.split_grouped` |
-| D-14 | StratifiedGroupKFold 80/20 | Preserves class balance and group integrity | `data.py` |
-| D-15 | SHA-256 read-only holdout | Technical single-use discipline | `holdout.lock.json` |
-| D-16 | 5 folds x 3 seeds | Measures seed sensitivity with paired folds | `run.py matrix` |
+| D-10 | Exclude raw week number | Disagrees with the actual date in 53.8% of rows | Leakage audit |
+| D-11 | Exclude 16 banned columns + year from model inputs | Blocks direct, post-booking, indirect, temporal-snapshot, and calendar-year leaks | `BANNED`, `MODEL_NUMERIC_COLUMNS`, `assert_no_leakage` |
+| D-12 | Fine key for views | Identifies exact twins across 17 fields for block/singleton weighting | `schema.py` |
+| D-13 | Coarse key for splits | Keeps sibling rooms together via `(agent, arrival, booking, segment)` | `schema.py`, `data.split_grouped` |
+| D-14 | StratifiedGroupKFold 80/20 | Preserves class balance and 0-overlap group integrity (`63,073 / 16,087`) | `data.py`, `holdout.lock.json` |
+| D-15 | SHA-256 read-only holdout | Technical single-use discipline (`lock_verified: true`) | `holdout.lock.json`, `final_audit.json` |
+| D-16 | 5 folds x 3 seeds | Measures seed sensitivity with 15 paired folds | `run.py matrix` |
 | D-17 | Three evaluation views | Separates operational, profile-equal, and novel-booking performance | `metric_view` |
 | D-18 | Unweighted classes | Keeps probabilities near the base rate | `METHODS-AND-CHOICES.md` |
 | D-19 | Threshold-based business trade-off | Handles FN/FP costs without distorting training | `run.py sweep` |
 | D-20 | No SMOTE | Moderate imbalance and real rows make synthetic data unnecessary | Methods report |
 | D-21 | No target encoding | Keeps every preprocessing step unsupervised and leakage-free | `features.py` |
-| D-22 | Missing separate from other | Preserves different business meanings | `RareCategoryGrouper` |
-| D-23 | Per-fold learned state | No vocabulary or scaling leakage | Pipeline tests |
-| D-24 | Native cats for boosters | Efficient, accurate handling of high cardinality | `features.py` |
-| D-25 | OHE plus scaling for dense models | Interpretable and well-conditioned | `features.py` |
-| D-26 | Signed log1p plus robust scaling | Handles money/duration tails for linear models | `SignedLog1pTransformer` |
-| D-27 | Eight focused engineered features | Each has a clear job; less correlated dimensionality | `features.py` |
+| D-22 | Missing separate from other | Preserves direct-booking vs rare-agency distinction | `RareCategoryGrouper` |
+| D-23 | Per-fold learned state | No vocabulary or scaling leakage | `test_preprocessing.py` |
+| D-24 | Native cats for boosters | Efficient, accurate handling of high-cardinality `Agent` | `features.py` |
+| D-25 | OHE plus scaling for dense models | Interpretable and well-conditioned (`326` features) | `features.py` |
+| D-26 | Top-level `FunctionTransformer` + `.set_output(transform="pandas")` | Clean pickling, DataFrame column preservation, and `signed_log1p` on `LeadTime`, `ADR`, `TotalStayCost` | `features.py` (`CodeFix.md` refactor) |
+| D-27 | Six focused engineered features (22 model columns) | Stay totals, circular month, `ArrivalDayOfWeek`, and `Agent_MarketSegment` | `features.py` |
 | D-28 | Four model families, eight variants | Covers three paradigms and two preprocessing branches | `models.py` |
-| D-29 | Optuna multivariate TPE | Proposes correlated configurations efficiently | `run.py tune` |
+| D-29 | Optuna multivariate TPE | Proposes correlated configurations efficiently (`175` trials) | `run.py tune` |
 | D-30 | Median pruner | Spends trials on promising configurations | `run.py tune` |
 | D-31 | Fingerprinted SQLite | Keeps tuning reproducible and resumable | `run.py tune` |
 | D-32 | Freeze tuned parameters | Makes the reported model exactly the served model | `TUNED_PARAMS` |
-| D-33 | Paired block bootstrap | Honest uncertainty for dependent bookings | `block_bootstrap_ci` |
-| D-34 | Exact OOF F1 threshold | No arbitrary grid around the operating point | `find_f1_threshold` |
+| D-33 | Paired block bootstrap | Honest uncertainty for dependent bookings (`2,000` draws) | `block_bootstrap_ci` |
+| D-34 | Exact OOF F1 threshold | No arbitrary grid around the operating point (`0.366686`) | `find_f1_threshold` |
 | D-35 | Cost thresholds 1:2 and 1:3 | Reflects asymmetric hotel costs | `run.py sweep` |
-| D-36 | Calibration metrics | Ranking quality alone is incomplete | `run.py sweep` |
-| D-37 | PCA/LDA diagnostic plus dense control | Separates rotation effect from encoding effect; keeps deployment representation | `run.py dimreduce` |
-| D-40 | Permutation importance | Model-agnostic, raw-field explanation | `run.py audit` |
-| D-41 | Full pipeline artifact plus manifest | Eliminates train/serve skew and records provenance | `serve.py`, `export.py` |
-| D-42 | Registry-driven app loading | New exported models appear without backend changes | `predictor.py` |
-| D-43 | Single-use audit command | Prevents repeated holdout looks | `run.py audit` |
+| D-36 | Calibration metrics | Ranking quality alone is incomplete (`ECE_10 = 0.0130`) | `run.py sweep` |
+| D-37 | PCA/LDA diagnostic | Separates rotation effect from encoding effect; confirms raw features win | `run.py dimreduce` |
+| D-40 | Permutation importance | Model-agnostic, raw-field explanation on holdout | `run.py audit` |
+| D-41 | Full pipeline artifact plus manifest | Eliminates train/serve skew and records provenance on `sklearn 1.7.2` | `serve.py`, `export.py` |
+| D-42 | Registry-driven app loading | Separates `"cv"` / `"validation"` from `"test"` (`"locked_holdout"`) | `export.py`, `predictor.py` |
+| D-43 | Single-use audit command | Enforces one-time locked holdout read (`final_audit.json`) | `run.py audit --confirm-final` |
 
 ## 21. Model and feature dispositions
 
@@ -708,24 +727,18 @@ The artifact manifest records scikit-learn 1.7.2, while some serialized estimato
 | --- | --- | --- |
 | Logistic Regression | Kept | Interpretable linear reference and calibrated baseline |
 | Random Forest | Kept | Bagging diversity and nonlinear interactions |
-| LightGBM | Kept, served | Fast native-categorical boosting with strong tuning path |
-| XGBoost | Kept | Complementary depth-wise boosting and ensemble partner |
-| HistGradientBoosting | Historical champion | Strong phase-1 evidence; set aside for a smaller native-cat portfolio |
-| CatBoost | Research evidence | Excellent categorical booster; set aside for one artifact/dependency profile |
-| MLP | Research evidence | Paradigm diversity; set aside because trees fill the tabular role more directly |
-| RBF SVM | Research evidence | Strong nonlinear boundary; set aside for compute budget |
-| ExtraTrees / calibrated / kernel variants | Research evidence | Broad coverage; canonical registry keeps four families |
-| Stacking / voting | Appendix option | Diversity without required meta-parameters; simple OOF blend remains available |
+| LightGBM | Kept, served | Fast native-categorical boosting; CV champion (`0.8407`) & holdout (`0.85008`) |
+| XGBoost | Kept | Complementary depth-wise boosting (`0.8406` CV) |
+| HistGradientBoosting | Historical champion | Strong phase-1 evidence (`0.8854` historical holdout); set aside for a smaller native-cat portfolio |
+| CatBoost / MLP / RBF SVM / ExtraTrees | Research evidence | Broad phase-1 coverage; set aside for unified `joblib` serving and compute budget |
+| 7 indirect/PMS-artifact fields | Banned (`schema.BANNED`) | `RequiredCarParkingSpaces`, `DepositType`, `TotalOfSpecialRequests`, `Country`, `PreviousCancellations`, `IsRepeatedGuest`, `PreviousBookingsNotCanceled` |
+| `ArrivalDateYear` | Input-only (`PREBOOKING_COLUMNS`) | Used only to derive `ArrivalDayOfWeek` and `coarse_group_key()`, then dropped from model inputs |
 | Raw `Company` | Replaced | `IsCompany` captures the stable presence signal |
-| Raw week number | Excluded | Replaced by reliable date parts and cyclical month |
-| Target encoding | Set aside | Fully unsupervised preprocessing, no twin leakage, honest PCA |
-| Broad 51-feature set | Set aside | Focused eight retain clear jobs with less correlation |
-| `TotalGuests` | Set aside | Components allow the model to learn its own weighting |
-| Frequency encoding | Future work | Rare grouping already handles the tail; needs paired evidence |
-| Anomaly flags | Historical | Trees can split raw values; flags remain in research history |
+| Raw week number | Excluded | Disagrees with actual date in 53.8% of rows |
+| Target encoding | Set aside | Fully unsupervised preprocessing, no twin leakage, honest PCA/LDA |
+| `TotalGuests` & anomaly flags | Set aside | Raw components allow trees to split directly |
 | SMOTE / class weights | Set aside | Moderate imbalance; threshold handles operational cost |
-| Random CV | Not used | Grouped CV reflects reservation dependence |
-| Row bootstrap | Not used | Coarse-block bootstrap reflects group structure |
+| Random CV & row bootstrap | Not used | Coarse-grouped CV and block bootstrap reflect reservation dependence |
 
 ---
 
@@ -733,30 +746,28 @@ The artifact manifest records scikit-learn 1.7.2, while some serialized estimato
 
 ## 22. What we learned
 
-1. **Prediction-point discipline is the highest-leverage decision.** It simplifies every later choice.
-2. **Duplicate structure must be seen, not deleted by reflex.** Keep the operational stream, group the evaluation, and use dedup as a sensitivity analysis.
-3. **Coarse reservation grouping closes a leakage channel that exact-row grouping misses.** Sibling rooms share outcomes.
-4. **Triple views are more informative than one flattering number.** Row, block, and singleton answer different questions.
-5. **Target-free preprocessing buys trust.** No target encoding means PCA/LDA diagnostics are honest and fold leakage risk is lower.
-6. **Two preprocessing branches are enough.** Native categoricals for trees; scaled one-hot for linear/bagging.
-7. **A focused feature set can be stronger than a broad one.** Eight features with clear jobs plus raw columns give the models the useful structure without correlated clutter.
-8. **Calibration and threshold are separate from ranking.** A model can rank well and still need a decision policy.
-9. **Paired grouped comparison beats one unpaired mean.** Seeds and folds are cheap compared with an unsupported claim.
-10. **A holdout is a scarce resource.** Lock it, read it once, and record the result.
+1. **Prediction-point discipline is the highest-leverage decision.** Removing the 7 indirect/PMS-artifact columns and dropping `ArrivalDateYear` from model inputs lowered scores honestly while making the pipeline defensible at Book Now.
+2. **Duplicate structure must be seen, not deleted by reflex.** Keep the operational stream (`79,160` clean rows), group the evaluation, and inspect triple views.
+3. **Coarse reservation grouping closes a leakage channel that exact-row grouping misses.** `2,526` coarse groups span fine-only splits.
+4. **Triple views are more informative than one flattering number.** Row (`0.85008`), block (`0.76356`), and singleton (`0.75455`) holdout views answer different operational and generalization questions.
+5. **Target-free preprocessing buys trust.** Zero target encoding keeps fold leakage low and PCA/LDA diagnostics honest.
+6. **Two preprocessing branches are enough.** Plain top-level DataFrame `FunctionTransformer`s + `.set_output(transform="pandas")` + `RareCategoryGrouper` keep both `native_cat` and `scaled_ohe` clean and picklable.
+7. **Original features outperform PCA/LDA rotations.** Tree models rely on axis-aligned splits (`LeadTime`, `Agent`, `CustomerType`); 34 PCA components or 1 LDA projection lose 0.03–0.08 ROC-AUC.
+8. **Calibration and threshold are separate from ranking.** `lgbm_tuned` reaches `ECE_10 = 0.0130` unweighted, and tuning the threshold to `0.366686` lifts holdout F1 from `0.68862` (`@0.50`) to `0.72824`.
+9. **Paired grouped comparison beats one unpaired mean.** 15 paired folds confirm consistent gains across all four families.
+10. **A holdout is a scarce resource.** Locked via SHA-256 (`5b5f59b2ec90...`), read once via `--confirm-final`, and verified (`lock_verified: true`).
 
 ## 23. Limits and future work
 
 | Area | Current state | Future step |
 | --- | --- | --- |
-| Final holdout | Not read in canonical branch | Run `run.py audit --confirm-final` after the champion is frozen |
+| Final holdout | **Completed once** (`final_audit.json`, `ROC-AUC = 0.85008`) | Holdout is now spent; any new model iteration requires fresh post-2017 data |
 | Nested CV | Documented gap | Add outer/inner evaluation for an unbiased check on tuning |
-| Calibration | Measured; no separate calibrator in pipeline | Compare isotonic/sigmoid calibration on paired folds |
-| Ensemble | Optional OOF proof | Test mean-prob/mean-logit against the served model with paired bootstrap |
+| Calibration | Measured (`ECE_10 = 0.0130`, no post-hoc calibrator) | Compare isotonic/sigmoid calibration on paired folds |
+| Ensemble | Not deployed (`lgbm_tuned` served alone) | Evaluate `lgbm_tuned` + `xgboost_tuned` OOF blend with paired block bootstrap on new data |
 | Count/frequency encoding | Research idea | Compare under the same grouped protocol |
-| Country provenance | Research idea | Run the planned ablation |
-| Threshold policy | F1 and cost tables | Agree an explicit hotel cost matrix with stakeholders |
-| Temporal validation | Implemented check | Repeat across multiple forward windows |
-| Compute | CPU-focused | GPU/Colab only for foundation-model research if it changes the decision |
+| Threshold policy | F1 (`0.366686`) and cost tables (`1:2`, `1:3`) | Agree an explicit hotel cost matrix with stakeholders |
+| Temporal validation | Grouped random split (`2015-2017`) | Evaluate forward-in-time rolling splits on multi-year logs |
 | Deployment | Local app demo | Add auth, persistence, and drift monitoring if it leaves the laptop |
 
 ## 24. Evidence index
@@ -765,22 +776,16 @@ The artifact manifest records scikit-learn 1.7.2, while some serialized estimato
 - `classification/ALL-CODE.md`
 - `classification/CLASSIFICATION-REPORT.md`
 - `classification/artifacts/manifest.json`
+- `classification/experiments/results/taskb/matrix_manifest.json`, `trials.jsonl`
+- `classification/experiments/results/taskb/tuning/*_optuna.json`
+- `classification/experiments/results/taskb/dimreduce/dimreduce_summary.json`, `dimreduce_comparison.csv`, `pca-variance.csv`
+- `classification/experiments/results/taskb/sweep/calibration.json`, `threshold_sweep.json`, `threshold_sweep.md`
+- `classification/experiments/results/taskb/final_audit/final_audit.json`, `permutation_importance.csv`
+- `data/processed/clean_report.json`, `leakage_audit.json`, `holdout.lock.json`, `pipeline_spec.json`, `run_manifest.json`
 - `application/models/classification/registry.json`, `input_schema.json`
 - `application/backend/core/predictor.py`, `application/backend/server.py`
 - `application/frontend/js/pages/classification.js`
-- `application/tests/test_app.py`
-- `classification/tests/`
-- `docs/METHODS-AND-CHOICES.md`
-- `docs/ARCHITECTURE.md`
-- `docs/CURRENT-DECISIONS-AND-REPORT.md`
-- `docs/DECISIONS-EXPLAINED.md`
-- `docs/BRANCH-COMPARISON.md`
-- `docs/DATA-REPORT.md`
-- `docs/classification-report.md` (historical)
-- `docs/PROJECT-REPORT.md` (historical)
-- `docs/CODE-REPORT.md`
-- `results/leaderboard.md`
-- `results/dimreduce/REPORT.md`
+- `application/tests/test_app.py`, `classification/tests/`
 
 ## 25. Commit milestones
 
@@ -794,13 +799,15 @@ The artifact manifest records scikit-learn 1.7.2, while some serialized estimato
 | `0b88a74` | Single-source schema, coarse-grouped CV, triple-view metrics |
 | `585bae2` | CatBoost/XGBoost, OOF ensemble, paired bootstrap, pruned TPE, exact F1 |
 | `9aa978e` | Two unsupervised preprocessors, four models |
-| `b1f1176` | Eight focused engineered features |
+| `b1f1176` | Focused feature design and dimreduce restoration |
 | `e3e2edd` | Full matrix, sweep, dimreduce, served LightGBM artifact |
 | `2928338` | Per-task app structure |
 | `5d48b80` | Classification page and live API |
 | `115777a` | Legacy banned-decision reasons removed |
 | `7f61e5b` | Dead code and duplicate helpers removed |
 | `d3b5880` | Code report added |
+| `66a0ea4` | 16-column leakage firewall enforced, `ArrivalDayOfWeek` added, `ArrivalDateYear` excluded from model inputs, `coarse_group_key()` updated, audit/export/report fixed |
+| `dd664ee` | `CodeFix.md` refactor of `features.py` to plain DataFrames, 175-trial re-tuning, 15-fold matrix, dimreduce, sweep, single final holdout audit (`ROC-AUC = 0.85008`), and `sklearn 1.7.2` export |
 
 ## Appendix A - Metrics glossary
 
@@ -812,28 +819,28 @@ The artifact manifest records scikit-learn 1.7.2, while some serialized estimato
 - **Log loss:** negative log likelihood of the true labels.
 - **ECE:** expected calibration error across probability bins.
 - **OOF:** out-of-fold prediction from the model that did not train on that row.
-- **Fine group:** exact pre-booking profile hash.
-- **Coarse group:** reservation-event hash that keeps sibling rooms together.
+- **Fine group:** exact 17-column pre-booking profile hash.
+- **Coarse group:** reservation-event hash `(agent, arrival, booking, segment)` that keeps sibling rooms together.
 - **Row-weighted:** every booking counts once.
 - **Block-uniform:** each row weighted by `1 / fine_block_size`.
 - **Singleton-only:** only bookings without an exact twin.
 - **TPE:** Tree-structured Parzen Estimator.
 - **Median pruner:** stops trials below the running median.
-- **Paired block bootstrap:** resample whole groups and compare two models on identical draws.
-- **Dense control:** one-hot representation without PCA, isolating encoding from rotation.
+- **Paired block bootstrap:** resample whole coarse blocks and compare metrics on identical draws.
 
-## Appendix B - Snapshot reconciliation
+## Appendix B - Ground-truth data & metric summary
 
-| Quantity | Values found | Interpretation |
+| Quantity | Value | Source |
 | --- | --- | --- |
-| Valid classification rows | 79,160 after 170 glitches | Consistent with 79,330 raw minus impossible rows |
-| Fine groups | 51,734 / 51,888 | Different preparation snapshots; both are large multi-row structures |
-| Coarse groups | 45,633 / 45,749 | Same design, slightly different snapshot |
-| Coarse blocks protected | 1,737 / 1,694 | Both show substantial sibling-room protection |
-| Classification train/holdout | 63,328/15,832 and 63,026/16,134 | Different export/preparation snapshots; registry is authoritative for served rows |
-| Served features | 24 raw fields; 32 model columns | Registry counts raw inputs; the pipeline expands internally |
-| Historical champion | `histgb_plain` 0.8875 dev / 0.8854 holdout | Deduplicated phase-1 era; holdout spent |
-| Current served model | `lgbm_tuned` CV 0.93649 | Keep-all CV evidence recorded with the artifact; not a holdout claim |
+| Raw / clean rows | 79,330 / 79,160 (170 glitches dropped) | `clean_report.json` |
+| Fine / coarse groups (clean) | 48,898 / 39,397 (2,526 spanning) | `clean_report.json` |
+| Train / locked holdout rows | 63,073 / 16,087 (0 group overlaps) | `holdout.lock.json` |
+| Raw / engineered / model columns | 17 raw / 6 engineered / 22 model (`13` num + `9` cat) | `schema.py`, `features.py` |
+| Banned columns (`schema.BANNED`) | 16 (9 direct/post-booking + 7 indirect/PMS-artifact) | `schema.py` |
+| 15-fold CV champion | `lgbm_tuned` (ROC-AUC `0.8407 ± 0.0075`, PR-AUC `0.8282`) | `trials.jsonl` |
+| OOF calibration & threshold | Brier `0.1519`, Log Loss `0.4594`, ECE `0.0130`, threshold `0.366686` | `calibration.json`, `threshold_sweep.json` |
+| Served artifact CV (`serve.py`) | ROC-AUC `0.84229`, F1 `0.72133`, `sklearn 1.7.2` | `manifest.json`, `registry.json` |
+| Final locked holdout audit | ROC-AUC `0.85008`, PR-AUC `0.84303`, F1 `0.72824` (`@0.366686`) | `final_audit.json` |
 
 ## Appendix C - Reproduction commands
 
@@ -848,9 +855,13 @@ python classification/run.py dimreduce
 python classification/run.py sweep --champion lgbm_tuned
 
 # Serving and export
-python classification/serve.py train --variant lgbm_tuned --threshold 0.38416
+python classification/serve.py train --variant lgbm_tuned --threshold 0.366686
 python classification/serve.py predict --input bookings.csv
 python classification/export.py
+python classification/report.py write-report
+
+# Single-use final holdout audit (already executed; requires --force-overwrite to re-run)
+python classification/run.py audit --confirm-final --variant lgbm_tuned --threshold 0.366686
 
 # Application
 python application/main.py models --task classification
@@ -862,107 +873,37 @@ python application/main.py serve --port 8000
 & 'C:\Program Files\Python310\python.exe' -m ruff check classification application --select F401,F821,RUF046
 ```
 
-The final holdout audit is intentionally not listed as a routine command. It is a one-time, confirmed action:
+## Appendix D - Historical model landscape (phase-1 reference)
 
-```powershell
-python classification/run.py audit --confirm-final --variant lgbm_tuned --threshold 0.38416
-```
+Earlier broad exploration ranked 35 complete variants from 7 families on an older deduplicated dataset before the 16-column leakage firewall was enforced. Boosting led (`histgb_plain` 0.8875 dev / 0.8854 historical holdout; `lgbm_leaf15_unweighted` 0.8838; `catboost_tuned` 0.8834), followed by bagging (`rf_250_entropy` 0.8822) and linear models (~0.805–0.809). Those historical runs motivated the canonical four-family portfolio and are not comparable to the current leak-free `0.8407` CV / `0.85008` holdout figures.
 
-## Appendix D - Historical model landscape
+## Appendix E - Statistical details
 
-The broad phase ranked 35 complete variants from 7 families. The top ten on the historical deduplicated development set were:
+### E.1 Triple-view weights
 
-| Rank | Variant | Family | ROC-AUC | PR-AUC | Brier |
-| ---: | --- | --- | ---: | ---: | ---: |
-| 1 | `histgb_plain` | boosting | 0.8875 | 0.7807 | 0.1227 |
-| 2 | `histgb_class_weighted` | boosting | 0.8867 | 0.7779 | 0.1381 |
-| 3 | `calibrated_histgb_sigmoid` | calibration | 0.8852 | 0.7759 | 0.1241 |
-| 4 | `lgbm_leaf15_unweighted` | boosting | 0.8838 | 0.7739 | 0.1250 |
-| 5 | `catboost_tuned` | boosting | 0.8834 | 0.7745 | 0.1373 |
-| 6 | `rf_250_entropy` | bagging | 0.8822 | 0.7690 | 0.1340 |
-| 7 | `ensemble_stacking` | ensemble | 0.8822 | 0.7745 | 0.1406 |
-| 8 | `rf_250_balanced` | bagging | 0.8815 | 0.7666 | 0.1345 |
-| 9 | `xgb_tuned` | boosting | 0.8812 | 0.7715 | 0.1349 |
-| 10 | `catboost_baseline` | boosting | 0.8810 | 0.7710 | 0.1408 |
+For a fine block with size `n_b`, the row-weighted view gives each row weight `1`. The block-uniform view gives each row weight `1/n_b`, so each unique profile contributes one unit in total. The singleton view keeps only rows with `n_b = 1`.
 
-The family ranges tell the same story more compactly: linear models sat around 0.805-0.809, calibrated variants 0.807-0.885, bagging 0.867-0.882, boosting 0.874-0.892, deep models 0.861-0.863, kernel models 0.806-0.811, and ensembles 0.874-0.890. Boosting led the ranking, but every family contributed a distinct view: linear models exposed the additive ceiling, bagging tested variance reduction, calibration tested probability quality, deep models tested a different function class, and ensembles tested error diversity. That broad map is why the canonical four-family portfolio is credible rather than arbitrary.
-
-## Appendix E - Paired tuning evidence (historical)
-
-The historical 3-seed x 5-fold paired comparison recorded positive mean deltas for every tuned family:
-
-| Family | Baseline ROC-AUC | Tuned ROC-AUC | Paired delta | Delta std | Fold wins |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| HistGradientBoosting | 0.8875 | 0.8888 | +0.0014 | 0.0009 | 13/15 |
-| LightGBM | 0.8881 | 0.8917 | +0.0036 | 0.0009 | 15/15 |
-| XGBoost | 0.8792 | 0.8889 | +0.0097 | 0.0016 | 15/15 |
-| CatBoost | 0.8875 | 0.8912 | +0.0037 | 0.0015 | 15/15 |
-
-A separate Optuna session on the deduplicated development set recorded four 5-fold baseline/tuned pairs, all winning on every fold: HistGB +0.0015, LightGBM +0.0036, XGBoost +0.0105, CatBoost +0.0042. These are historical results from different searches and data eras; they are presented as evidence that paired evaluation is informative, not as current artifact scores. The canonical branch repeats the same paired protocol with its frozen 175-trial configuration.
-
-## Appendix F - Statistical details
-
-### F.1 Triple-view weights
-
-For a fine block with size `n_b`, the row-weighted view gives each row weight `1`. The block-uniform view gives each row weight `1/n_b`, so each unique profile contributes one unit in total. The singleton view keeps only rows with `n_b = 1`. ROC-AUC and the other metrics are then computed on the weighted labels and scores. This is why the three views differ so much when duplicates are concentrated in the positive class.
-
-### F.2 Core formulas
+### E.2 Core formulas
 
 - **Brier:** `mean((p - y)^2)`.
 - **Log loss:** `-mean(y log(p) + (1-y) log(1-p))`.
 - **ECE:** `sum_b (n_b / n) * |accuracy_b - confidence_b|` over ten probability bins.
 - **F1:** `2TP / (2TP + FP + FN)`.
-- **Bayes threshold:** `t* = C_FP / (C_FP + C_FN)`, which gives 2/3 for FN:FP = 1:2 and 3/4 for 1:3.
+- **Bayes threshold:** `t* = C_FP / (C_FP + C_FN)`, giving `2/3` for FN:FP = 1:2 and `3/4` for 1:3.
 
-### F.3 Out-of-fold predictions
+### E.3 Out-of-fold predictions & paired coarse-block bootstrap
 
-Every development row is predicted by the fold model that did not train on it. The pooled OOF vector is the only valid input for threshold selection, calibration analysis, ensemble training, and paired tests. Using in-fold predictions for any of those steps would let the model see the answer it is being judged on.
+Every development row is predicted by the fold model that did not train on it. The pooled OOF vector drives threshold selection (`0.366686`), calibration analysis, and paired comparisons. The 2,000-draw coarse-block bootstrap resamples whole coarse reservation blocks with replacement so within-reservation correlation is preserved.
 
-### F.4 Paired coarse-block bootstrap
+## Appendix F - Model family deep dives
 
-The algorithm is:
-
-1. Assign every development row to its coarse reservation block.
-2. Draw `B = 2,000` bootstrap samples of whole blocks with replacement.
-3. For each draw, concatenate all rows of the drawn blocks.
-4. Score model A and model B on the exact same draw.
-5. Record `delta_b = metric(A) - metric(B)`.
-6. Report the 2.5th and 97.5th percentiles as the 95% interval and the share of draws on each side of zero as `p_direction`.
-
-Block resampling preserves within-reservation dependence; pairing removes shared sample difficulty. Both choices make the interval more honest than an unpaired row bootstrap.
-
-### F.5 Paired folds
-
-The 15 seed/fold pairs are compared within each pair rather than as two independent mean scores. The paired delta and its standard deviation show whether a gain is consistent across folds. A small positive mean with a large spread is not the same claim as a small positive mean with a tiny spread.
-
-## Appendix G - Model family deep dives
-
-**Logistic Regression.** The linear model estimates log-odds as a weighted sum of scaled one-hot and numeric inputs. Its value is not that it wins the leaderboard; it is that it makes the additive baseline explicit, produces calibrated probabilities, and reveals what the engineered interactions buy. If a tree beats it, the gain is evidence of nonlinearity or interactions rather than tuning luck.
-
-**Random Forest.** Bagged decision trees reduce variance by averaging many high-variance learners. The forest captures interactions without boosting, handles mixed feature types after one-hot encoding, and provides a useful contrast to the boosters. Its feature-importance and tree-path explanations are also the basis of the app's forest explanation view.
-
-**LightGBM.** Leaf-wise histogram boosting grows the leaves with the greatest loss reduction. Native categorical splits handle Agent and Country without an OHE explosion, and the small tuned leaves/regularization produce a strong, fast model. It is the served default because it pairs competitive discrimination with a manageable artifact and a complete preprocessing graph.
-
-**XGBoost.** Depth-wise boosting with explicit regularization follows a different inductive bias: it grows balanced trees and penalizes complexity directly. That makes it a valuable ensemble partner and a check that the result is not unique to one boosting strategy.
-
-Each family has a baseline and a tuned variant. The pair separates "the algorithm's default behavior" from "what tuning can add," and the paired matrix ensures both members see identical data and folds.
-
-## Appendix H - Research frontier considered
-
-The project researched modern tabular methods and kept the practical portfolio local:
-
-- **TabDPT:** the only foundation-style tabular model that ran at roughly 42k CPU rows in the study; its measured 0.8695 was below the strong HGB reference and its runtime was higher. It is a promising GPU-scale candidate, not a reason to replace the validated pipeline.
-- **TabPFN:** capped at about 5,000 CPU rows, so it could not represent the full development set without subsampling.
-- **TabICLv2 and Kumo:** hours per fold on this CPU, outside the project's compute budget.
-- **Shortlisted but not registered:** xRFM, GRANDE, RuleFit, ModernNCA, EBM, RealMLP, and interaction-constrained HGB. They remain documented candidates for a future round with a common artifact and grouped protocol.
-- **Future feature experiments:** count/frequency encoding of Agent and Country, Country provenance ablation, and additional seasonality features.
-
-The result is a complete map of what was tested now and what is deliberately reserved for later, rather than a claim that the model landscape has been exhausted.
+- **Logistic Regression (`scaled_ohe`):** Estimates log-odds as a linear combination of 326 scaled one-hot and numeric inputs. Makes the additive baseline explicit (`0.8005` ROC-AUC) and reveals how much nonlinear interactions add (+0.0402 ROC-AUC).
+- **Random Forest (`scaled_ohe`):** Bagged decision trees (`313` trees, `max_depth=16`, `max_features=0.3`) reduce variance and capture nonlinear interactions (`0.8347` ROC-AUC) without boosting.
+- **LightGBM (`native_cat`):** Leaf-wise histogram boosting (`1044` estimators, `num_leaves=45`) handles high-cardinality `Agent` and `Agent_MarketSegment` natively via pandas `category` dtypes without OHE explosion. Achieves the top 15-fold CV ROC-AUC (`0.8407 ± 0.0075`), lowest Brier/Log Loss/ECE, and `0.85008` locked holdout ROC-AUC.
+- **XGBoost (`native_cat`):** Depth-wise histogram boosting (`400` estimators, `max_depth=8`, `enable_categorical=True`) provides a complementary tree inductive bias (`0.8406 ± 0.0070` ROC-AUC).
 
 ---
 
 ## Closing statement
 
-The classification project moved from a broad exploration of the tabular model landscape to a compact, defensible pipeline: 24 raw fields, 8 purposeful engineered features, 2 unsupervised preprocessing branches, 4 model families, 8 registered variants, grouped and paired evaluation, calibration-aware thresholds, and a self-contained served artifact. The choices that were set aside remain documented as evidence. The choices that were kept have a reason, a test, and a path to the application.
-
-The result is not just a model score. It is a measured argument about how to build a cancellation model that a hotel, a teaching assistant, and a future maintainer can all inspect.
+The canonical classification pipeline enforces a strict Book Now prediction-point contract: **17 raw pre-booking fields** (`16` banned columns enforced by `schema.BANNED`, `ArrivalDateYear` excluded after deriving `ArrivalDayOfWeek` and `coarse_group_key()`), **6 purposeful engineered features**, **22 model columns**, **2 unsupervised preprocessing branches** built with plain DataFrame `FunctionTransformer`s and `RareCategoryGrouper`, **4 model families / 8 variants**, **15-fold coarse-grouped paired evaluation**, **calibration-aware thresholding (`0.366686`)**, **one verified single-use holdout audit (`ROC-AUC = 0.85008`, `F1 = 0.72824`)**, and **one self-contained `scikit-learn 1.7.2` served pipeline** in the Overbook application.

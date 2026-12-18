@@ -1,11 +1,12 @@
 /* A classification model page: report scores, predictions for the uploaded file (probabilities, flagged
    bookings, accuracy against the file's IsCanceled), and a live single-booking form generated from the schema. */
 import { ICONS, api, barChart, dataset, dec, esc, explain, head, int, kpi, loading, modelIcon, pct, svg, uploadFirst, view } from "../core.js";
-import { getPredictions, isoWeek, MONTHS } from "./model.js";
+import { getPredictions, MONTHS } from "./model.js";
 
-const DATE_FIELDS = ["ArrivalDateYear", "ArrivalDateMonth", "ArrivalDateWeekNumber", "ArrivalDateDayOfMonth"];
+const DATE_FIELDS = ["ArrivalDateYear", "ArrivalDateMonth", "ArrivalDayOfWeek", "ArrivalDateDayOfMonth"];
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const LABELS = {
-  ArrivalDateYear: "Arrival year", ArrivalDateMonth: "Arrival month", ArrivalDateWeekNumber: "Arrival week",
+  ArrivalDateYear: "Arrival year", ArrivalDateMonth: "Arrival month", ArrivalDayOfWeek: "Arrival day of week",
   ArrivalDateDayOfMonth: "Arrival day", StaysInWeekendNights: "Weekend nights", StaysInWeekNights: "Week nights",
   Adults: "Adults", Children: "Children", Babies: "Babies", Meal: "Meal plan",
   MarketSegment: "Market segment", DistributionChannel: "Channel", ReservedRoomType: "Room type",
@@ -19,21 +20,25 @@ const GROUPS = [
   ["Booking", ["ReservedRoomType", "Meal", "MarketSegment", "DistributionChannel", "Agent", "ADR"]],
 ];
 const state = JSON.parse(sessionStorage.getItem("clf-booking") || "null") || {};
-let date = sessionStorage.getItem("clf-date") || "2017-07-14";
+let date = /^\d{4}-\d{2}-\d{2}$/.test(sessionStorage.getItem("clf-date") || "") ? sessionStorage.getItem("clf-date") : "2017-07-14";
 const ui = { timer: null, seq: 0, shown: null };
 
 const label = (c) => LABELS[c] || c.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (s) => s.toUpperCase());
 
 function fromDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const [y, m, d] = value.split("-").map(Number);
-  if (!y || !m || !d) return null;
-  return { ArrivalDateYear: y, ArrivalDateMonth: MONTHS[m - 1], ArrivalDateWeekNumber: isoWeek(y, m - 1, d), ArrivalDateDayOfMonth: d };
+  if (!y || m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  return { ArrivalDateYear: y, ArrivalDateMonth: MONTHS[m - 1], ArrivalDayOfWeek: DAYS[dt.getUTCDay()], ArrivalDateDayOfMonth: d };
 }
 
 function formBooking(sch) {
+  const parsed = fromDate(date);
   const out = {};
   for (const c of sch.features) {
-    if (DATE_FIELDS.includes(c)) out[c] = fromDate(date)[c];
+    if (DATE_FIELDS.includes(c)) out[c] = parsed ? parsed[c] : sch.columns[c]?.default;
     else out[c] = state[c] ?? sch.columns[c].default;
   }
   return out;
@@ -132,7 +137,7 @@ export async function renderClfFile(task, m, box) {
   const h = p.hist, hl = h.labels.map((l) => `${Math.round(Number(l) * 100)}–${Math.round(Number(l) * 100 + 5)}%`);
   const charts = [`<div class="card"><div class="card-head"><div><h2>Predicted cancellation risk</h2><div class="muted">Bookings per 5-point probability band</div></div></div>
     ${barChart({ labels: hl, series: [{ values: h.values, cls: "bar-warm" }], labelEvery: 2, tip: (i) => `Risk ${hl[i]}: ${int(h.values[i])} bookings` })}
-    ${explain(`Bars to the right of the dashed threshold (${pct(thr, 1)}) are bookings the model flags as likely to cancel.`)}</div>`];
+    ${explain(`Bookings at or above the threshold (${pct(thr, 1)}) are flagged as likely to cancel.`)}</div>`];
   if (p.calibration && p.calibration.length) {
     charts.push(`<div class="card"><div class="card-head"><div><h2>Calibration</h2><div class="muted">When the model says X%, how often did the booking really cancel?</div></div></div>
       ${calibrationChart(p.calibration)}
@@ -145,7 +150,7 @@ export async function renderClfFile(task, m, box) {
     <div class="table-wrap"><table class="nowrap"><thead><tr>${cols.map((c) => `<th>${esc(c === "ReservedRoomType" ? "Room" : c === "MarketSegment" ? "Segment" : c === "LeadTime" ? "Lead time" : c === "StaysInWeekNights" ? "Week nights" : c === "StaysInWeekendNights" ? "Weekend nights" : c)}</th>`).join("")}
       <th class="num">Risk</th><th>Predicted</th>${hasActual ? "<th>Actual</th>" : ""}</tr></thead>
     <tbody>${p.preview.rows.map((r) => `<tr>${cols.map((c) => `<td>${esc(r[c])}</td>`).join("")}
-      <td class="num"><b>${pct(r.Predicted, 1)}</b></td><td>${r.Predicted >= thr ? '<span class="pill warm">Canceled</span>' : '<span class="pill">Not canceled</span>'}</td>
+      <td class="num"><b>${pct(r.Predicted, 1)}</b></td><td>${(r.PredictedLabel != null ? (r.PredictedLabel === 1 || r.PredictedLabel === "Canceled") : r.Predicted >= thr) ? '<span class="pill warm">Canceled</span>' : '<span class="pill">Not canceled</span>'}</td>
       ${hasActual ? `<td>${r.Actual == null ? '<span class="pill">not scored</span>' : r.Actual ? "Canceled" : "Not canceled"}</td>` : ""}</tr>`).join("")}</tbody></table></div></div>`;
 
   box.innerHTML = `<div class="result-head"><div><b>${esc(name)}</b> <span class="muted">· ${int(p.rows)} bookings scored in ${p.seconds} s</span></div>
@@ -187,7 +192,7 @@ async function renderClfSingle(m, box) {
   const paintDerived = () => {
     const d = fromDate(date);
     const el = document.getElementById("clf-derived");
-    if (el) el.innerHTML = d ? `Week ${d.ArrivalDateWeekNumber} · ${d.ArrivalDateMonth} ${d.ArrivalDateYear}` +
+    if (el) el.innerHTML = d ? `${d.ArrivalDayOfWeek} · ${d.ArrivalDateMonth} ${d.ArrivalDateYear}` +
       (d.ArrivalDateYear >= 2015 && d.ArrivalDateYear <= 2017 ? "" : ' <span class="pill warm" title="The training data covers 2015–2017 only">outside 2015–2017</span>') : "";
   };
   const read = () => {
@@ -206,7 +211,15 @@ async function renderClfSingle(m, box) {
     schedule(m);
   };
   form.addEventListener("input", (e) => {
-    if (e.target.id === "f-clf-date") { date = e.target.value; sessionStorage.setItem("clf-date", date); paintDerived(); schedule(m); return; }
+    if (e.target.id === "f-clf-date") {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) {
+        date = e.target.value;
+        sessionStorage.setItem("clf-date", date);
+        paintDerived();
+        schedule(m);
+      }
+      return;
+    }
     read();
   });
   paintDerived();
@@ -344,7 +357,7 @@ export async function pageClassification(id) {
           <tr><td>Exported</td><td class="num">${esc(m.exported_at)}</td></tr>
         </tbody></table>
         <div class="note" style="margin-top:12px">${svg(ICONS.check, 16)}<div>${esc(m.threshold_note || "Threshold chosen without the test set.")}</div></div>
-        <div class="note" style="margin-top:10px">${svg(ICONS.check, 16)}<div>The saved model reproduces the classification script's probabilities exactly (verified on 300 holdout bookings).</div></div>
+        <div class="note" style="margin-top:10px">${svg(ICONS.check, 16)}<div>The saved model reproduces the classification script's probabilities exactly (locked holdout audit: 16,087 bookings, <code>lock_verified: true</code>).</div></div>
       </div>
       <div class="card"><h2>What the model is used for</h2>
         <p class="sub">Score a booking the moment it is made and flag the risky ones for an earlier confirmation call or overbooking planning. The model ranks bookings by cancellation risk; it does not decide policy — the cut-off (${pct(m.threshold, 1)}) balances catching cancellations against false alarms.</p>

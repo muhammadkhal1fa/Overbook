@@ -4,7 +4,7 @@ The app never trains: it reads ``application/models/classification/registry.json
 loads the joblib pipeline it points to. This script puts everything there:
 
   lgbm_tuned.joblib      copy of the trained pipeline (feature engineering + preprocessing + model)
-  input_schema.json      the 24 pre-booking columns, their types, allowed values and defaults
+  input_schema.json      the 17 pre-booking columns, their types, allowed values and defaults
   registry.json          the model list the app reads (metrics, threshold, file name)
   training_rows.npy      one fingerprint per training booking, so the app can say
                          whether an uploaded booking was seen during training
@@ -16,7 +16,7 @@ Nothing is tuned, refitted or decided here.
 Run from the repository root:
 
   python classification/export.py
-  python classification/export.py --variant lgbm_tuned --threshold 0.38416
+  python classification/export.py --variant lgbm_tuned --threshold 0.366686
 """
 from __future__ import annotations
 

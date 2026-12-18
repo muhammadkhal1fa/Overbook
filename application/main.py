@@ -60,10 +60,16 @@ def cmd_models(args):
             entries = []
         print(f"{task}: {len(entries)} saved model(s)")
         for m in entries:
-            t = m.get("test", {})
+            t = m.get("test") or {}
             if task == "classification":
-                print(f"  {m['id']:20s} {m['name']} ({m['variant']})  test ROC-AUC {t.get('roc_auc', float('nan')):.3f}  "
-                      f"F1 {t.get('f1', float('nan')):.3f}  Brier {t.get('brier', float('nan')):.3f}  "
+                has_test = t.get("roc_auc") is not None and t.get("status") != "pending_final_audit"
+                metrics = t if has_test else (m.get("cv") or {})
+                split_label = "test" if has_test else "cv"
+                roc = f"{metrics['roc_auc']:.3f}" if metrics.get("roc_auc") is not None else "n/a"
+                f1 = f"{metrics['f1']:.3f}" if metrics.get("f1") is not None else "n/a"
+                brier = f"{metrics['brier']:.3f}" if metrics.get("brier") is not None else "n/a"
+                print(f"  {m['id']:20s} {m['name']} ({m['variant']})  {split_label} ROC-AUC {roc}  "
+                      f"F1 {f1}  Brier {brier}  "
                       f"threshold {m.get('threshold', 0.5):.3f}")
             else:
                 print(f"  {m['id']:20s} {m['name']} ({m['variant']})  test MAE €{t.get('MAE', float('nan')):.2f}  "
@@ -98,7 +104,8 @@ def _predict_classification(args):
     if target in data.columns:
         s = predictor.classification_scores(pd.to_numeric(data[target], errors="coerce"), prob, thr)
         if s.get("rows"):
-            print(f"Against the file's {target} column ({s['rows']:,} rows): ROC-AUC {s['ROC_AUC']}  F1 {s['F1']:.3f}  "
+            roc_auc = f"{s['ROC_AUC']:.3f}" if s.get("ROC_AUC") is not None else "n/a"
+            print(f"Against the file's {target} column ({s['rows']:,} rows): ROC-AUC {roc_auc}  F1 {s['F1']:.3f}  "
                   f"precision {s['Precision']:.3f}  recall {s['Recall']:.3f}  Brier {s['Brier']:.3f}")
     print(f"Written: {output}")
 

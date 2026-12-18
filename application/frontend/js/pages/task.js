@@ -33,7 +33,7 @@ export async function pageTask(task) {
   let body;
   if (!d.models.length) {
     body = task === "classification"
-      ? empty("classification", "No classification models yet", "Cancellation models appear here as soon as they are exported and registered in <span class=\"code\">models/registry.json</span>.")
+      ? empty("classification", "No classification models yet", "Cancellation models appear here as soon as they are exported and registered in <span class=\"code\">models/classification/registry.json</span>.")
       : empty(task, "No saved models yet", `${esc(d.message || "")}`);
   } else {
     body = `<div class="grid models">${d.models.map((m) => modelCard(task, m)).join("")}</div>

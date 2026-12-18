@@ -323,7 +323,8 @@ def predict_dataset(dataset_id: str, task: str, model_id: str):
     seen = pd.Series(p["seen"] if p["seen"] is not None else False, index=df.index)
     arrival = arrival_dates(df)
     out = {"rows": len(pred), "seconds": round(p["seconds"], 2), "unknown": p["unknown"],
-           "model": {"id": info["id"], "name": info["name"], "variant": info["variant"], "test": info["test"]},
+           "model": {"id": info["id"], "name": info["name"], "variant": info["variant"],
+                     "test": info["test"], "cv": info.get("cv"), "test_source": info.get("test_source")},
            "stats": {"mean": float(pred.mean()), "median": float(np.median(pred)), "min": float(pred.min()),
                      "max": float(pred.max())},
            "download": f"/api/datasets/{dataset_id}/predictions/{task}/{model_id}.csv"}
