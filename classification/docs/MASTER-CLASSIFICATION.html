@@ -1,0 +1,1680 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Master Classification Defense Hub — Overbook Task B (City Hotel H2)</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-2: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --navy: #1b2a4a;
+      --text: #0f172a;
+      --text-2: #334155;
+      --muted: #64748b;
+      --teal: #00796b;
+      --teal-soft: #f0fdfa;
+      --teal-border: #99f6e4;
+      --blue: #3b6ea5;
+      --blue-soft: #eff6ff;
+      --blue-border: #bfdbfe;
+      --orange: #c85a28;
+      --orange-soft: #fff7ed;
+      --orange-border: #fed7aa;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --mono: ui-monospace, "Cascadia Code", "Fira Code", Consolas, monospace;
+      --radius: 12px;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+      --sidebar-w: 272px;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.58;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--blue); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code {
+      font-family: var(--mono);
+      font-size: 12.2px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 1px 5px;
+      border-radius: 5px;
+      color: var(--navy);
+    }
+
+    /* Layout Shell */
+    .shell {
+      display: flex;
+      min-height: 100vh;
+    }
+
+    /* Sticky Left Sidebar */
+    .sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      width: var(--sidebar-w);
+      flex-shrink: 0;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 20px 16px;
+      overflow-y: auto;
+      z-index: 30;
+    }
+    .sb-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+    .sb-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: var(--teal);
+      box-shadow: 0 0 0 4px var(--teal-soft);
+      flex-shrink: 0;
+    }
+    .sb-title {
+      font-weight: 800;
+      font-size: 14px;
+      color: var(--navy);
+      line-height: 1.25;
+    }
+    .sb-sub {
+      font-size: 11px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .sb-status {
+      background: var(--teal-soft);
+      border: 1px solid var(--teal-border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin-bottom: 16px;
+      font-size: 11.5px;
+      color: #115e59;
+    }
+    .sb-status strong { color: var(--teal); display: block; font-size: 12px; }
+    .sb-group-label {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin: 10px 8px 6px;
+    }
+    .sb-nav {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .sb-link {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      color: var(--text-2);
+      font-size: 12.8px;
+      font-weight: 600;
+      transition: background 0.15s, color 0.15s;
+    }
+    .sb-link:hover {
+      background: var(--surface-2);
+      color: var(--navy);
+      text-decoration: none;
+    }
+    .sb-link.active {
+      background: var(--teal-soft);
+      color: var(--teal);
+      border: 1px solid var(--teal-border);
+    }
+    .sb-num {
+      width: 20px;
+      height: 20px;
+      border-radius: 6px;
+      background: var(--surface-2);
+      color: var(--navy);
+      font-size: 11px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .sb-link.active .sb-num {
+      background: var(--teal);
+      color: #ffffff;
+    }
+    .sb-companions {
+      margin-top: auto;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .sb-ext {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 10px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-2);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .sb-ext:hover {
+      border-color: var(--blue);
+      color: var(--blue);
+      text-decoration: none;
+    }
+
+    /* Mobile Topbar */
+    .mobile-bar {
+      display: none;
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 16px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .mobile-jump {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      max-width: 100%;
+      padding-bottom: 2px;
+    }
+    .mobile-pill {
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--text-2);
+      border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    /* Main Content */
+    .main {
+      flex: 1;
+      min-width: 0;
+      padding: 26px 28px 64px;
+      max-width: 1180px;
+      margin: 0 auto;
+    }
+
+    /* Hero Banner */
+    .hero {
+      background: linear-gradient(135deg, #1b2a4a 0%, #243b61 55%, #005b50 100%);
+      color: #f8fafc;
+      border-radius: 16px;
+      padding: 28px 30px;
+      margin-bottom: 22px;
+      box-shadow: 0 10px 24px -12px rgba(27, 42, 74, 0.4);
+    }
+    .hero-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .eyebrow {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: #99f6e4;
+      background: rgba(0, 121, 107, 0.28);
+      border: 1px solid rgba(153, 246, 228, 0.35);
+      padding: 3px 10px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    .hero h1 {
+      margin: 0 0 8px;
+      font-size: 27px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1.18;
+    }
+    .hero p {
+      margin: 0;
+      color: #cbd5e1;
+      max-width: 780px;
+      font-size: 14px;
+    }
+    .hero code {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.22);
+      color: #ffffff;
+    }
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 16px;
+    }
+    .hero-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 700;
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      transition: background 0.15s;
+    }
+    .hero-btn:hover { background: rgba(255, 255, 255, 0.22); text-decoration: none; }
+    .hero-btn.primary { background: var(--teal); border-color: #2dd4bf; }
+
+    /* KPI Strip */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+      gap: 12px;
+      margin-top: 20px;
+    }
+    .kpi {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .kpi-label {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #94a3b8;
+    }
+    .kpi-val {
+      font-size: 22px;
+      font-weight: 800;
+      color: #ffffff;
+      margin: 2px 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .kpi-note { font-size: 11.5px; color: #cbd5e1; }
+
+    /* Cards & Sections */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px 24px;
+      margin-bottom: 22px;
+      box-shadow: var(--shadow);
+      scroll-margin-top: 18px;
+    }
+    .sec-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .sec-title { display: flex; align-items: center; gap: 11px; }
+    .sec-num {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: var(--navy);
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 13.5px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    h2 {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 800;
+      color: var(--navy);
+      letter-spacing: -0.015em;
+    }
+    h3 {
+      margin: 18px 0 8px;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--navy);
+    }
+
+    /* Badges & Pills */
+    .badges { display: flex; flex-wrap: wrap; gap: 7px; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+    .badge-teal { background: var(--teal-soft); color: var(--teal); border: 1px solid var(--teal-border); }
+    .badge-blue { background: var(--blue-soft); color: var(--blue); border: 1px solid var(--blue-border); }
+    .badge-orange { background: var(--orange-soft); color: var(--orange); border: 1px solid var(--orange-border); }
+
+    /* Grids */
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    @media (max-width: 960px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+
+    .fig-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      background: #ffffff;
+    }
+    .fig-card.full { margin-bottom: 16px; }
+    .fig-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--navy);
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .fig-card img {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 6px;
+    }
+    .fig-cap {
+      margin: 8px 0 0;
+      font-size: 12.2px;
+      color: var(--text-2);
+    }
+
+    /* Callouts */
+    .callout {
+      border-radius: 10px;
+      padding: 12px 15px;
+      font-size: 13px;
+      margin-top: 14px;
+    }
+    .callout-teal { background: var(--teal-soft); border: 1px solid var(--teal-border); color: #134e4a; }
+    .callout-blue { background: var(--blue-soft); border: 1px solid var(--blue-border); color: #1e3a5f; }
+    .callout-orange { background: var(--orange-soft); border: 1px solid var(--orange-border); color: #7c2d12; }
+    .takeaway {
+      margin-top: 14px;
+      background: var(--surface-2);
+      border-left: 4px solid var(--navy);
+      border-radius: 0 8px 8px 0;
+      padding: 11px 15px;
+      font-size: 13px;
+      color: var(--text-2);
+    }
+    .takeaway strong { color: var(--navy); }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; margin-top: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { border-bottom: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; }
+    th {
+      background: var(--surface-2);
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    tr.champ-row td { background: var(--teal-soft); }
+    tr.hidden-row { display: none; }
+
+    /* Archify Level Tabs */
+    .tab-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      background: var(--surface-2);
+      padding: 5px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      margin-bottom: 16px;
+    }
+    .tab-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-2);
+      font-family: var(--sans);
+      font-size: 12.5px;
+      font-weight: 700;
+      padding: 7px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+    }
+    .tab-btn:hover { background: #e2e8f0; color: var(--navy); }
+    .tab-btn.active {
+      background: var(--surface);
+      color: var(--teal);
+      border-color: var(--teal-border);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    }
+
+    .arch-panel { display: none; }
+    .arch-panel.active { display: block; }
+    .arch-layout {
+      display: grid;
+      grid-template-columns: 1.55fr 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 960px) { .arch-layout { grid-template-columns: 1fr; } }
+    .arch-svg-frame {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #ffffff;
+      padding: 10px;
+      overflow: hidden;
+    }
+    .arch-svg-frame img {
+      width: 100%;
+      height: auto;
+      max-height: 520px;
+      object-fit: contain;
+      display: block;
+    }
+    .ta-guide {
+      border: 1px solid var(--blue-border);
+      background: var(--blue-soft);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .ta-guide-eyebrow {
+      font-size: 10.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--blue);
+      margin-bottom: 4px;
+    }
+    .ta-guide h3 { margin: 0 0 10px; font-size: 15.5px; color: var(--navy); }
+    .ta-guide ul {
+      margin: 0 0 14px;
+      padding-left: 18px;
+      color: var(--text-2);
+      font-size: 13px;
+    }
+    .ta-guide li { margin-bottom: 7px; }
+    .open-arch-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      width: 100%;
+      padding: 9px 14px;
+      border-radius: 8px;
+      background: var(--navy);
+      color: #ffffff;
+      font-size: 12.8px;
+      font-weight: 700;
+      transition: background 0.15s;
+    }
+    .open-arch-btn:hover { background: var(--teal); text-decoration: none; }
+
+    /* Filter Pills for 16-col table */
+    .filter-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+    }
+    .filter-btn {
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text-2);
+      font-family: var(--sans);
+      font-size: 11.8px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .filter-btn.active {
+      background: var(--navy);
+      color: #ffffff;
+      border-color: var(--navy);
+    }
+
+    /* Confusion Matrix */
+    .cm-wrap { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; align-items: center; margin-top: 14px; }
+    @media (max-width: 820px) { .cm-wrap { grid-template-columns: 1fr; } }
+    .cm-grid { display: grid; grid-template-columns: 92px 1fr 1fr; gap: 8px; align-items: stretch; }
+    .cm-hdr {
+      font-size: 11px; font-weight: 700; color: var(--muted);
+      display: flex; align-items: center; justify-content: center; text-align: center; padding: 6px;
+    }
+    .cm-cell { border-radius: 10px; padding: 14px 12px; text-align: center; border: 1px solid transparent; }
+    .cm-tn { background: #ecfdf5; border-color: #6ee7b7; color: #065f46; }
+    .cm-tp { background: var(--teal-soft); border-color: var(--teal-border); color: #115e59; }
+    .cm-fp { background: var(--orange-soft); border-color: var(--orange-border); color: #9a3412; }
+    .cm-fn { background: #fef2f2; border-color: #fca5a5; color: #991b1b; }
+    .cm-tag { font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; }
+    .cm-val { font-size: 22px; font-weight: 800; margin: 2px 0; font-variant-numeric: tabular-nums; }
+    .cm-pct { font-size: 11.5px; font-weight: 600; }
+
+    .mini-stats {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      background: var(--surface-2);
+    }
+    .mini-stats h4 { margin: 0 0 8px; font-size: 13px; color: var(--navy); }
+    .stat-line {
+      display: flex;
+      justify-content: space-between;
+      padding: 5px 0;
+      border-bottom: 1px dashed var(--border-strong);
+      font-size: 12.5px;
+    }
+    .stat-line:last-child { border-bottom: none; }
+    .stat-line span:last-child { font-weight: 700; font-variant-numeric: tabular-nums; }
+
+    footer {
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 28px;
+    }
+
+    @media (max-width: 1060px) {
+      .sidebar { display: none; }
+      .mobile-bar { display: flex; }
+      .main { padding: 18px 16px 48px; }
+    }
+  </style>
+</head>
+<body>
+
+<header class="mobile-bar">
+  <div style="display:flex;align-items:center;gap:8px;font-weight:800;color:var(--navy);font-size:13.5px;">
+    <span class="sb-dot"></span>
+    <span>Overbook · Task B Defense Hub</span>
+  </div>
+  <nav class="mobile-jump" aria-label="Section quick links">
+    <a class="mobile-pill" href="#sec-1">1. Overview</a>
+    <a class="mobile-pill" href="#sec-2">2. Archify L0–L4</a>
+    <a class="mobile-pill" href="#sec-3">3. 16 Leaks</a>
+    <a class="mobile-pill" href="#sec-4">4. Grouping &amp; Features</a>
+    <a class="mobile-pill" href="#sec-5">5. Optuna &amp; 15-CV</a>
+    <a class="mobile-pill" href="#sec-6">6. PCA &amp; LDA</a>
+    <a class="mobile-pill" href="#sec-7">7. Holdout &amp; App</a>
+  </nav>
+</header>
+
+<div class="shell">
+  <aside class="sidebar" aria-label="Defense navigation">
+    <div class="sb-brand">
+      <span class="sb-dot"></span>
+      <div>
+        <div class="sb-title">Master Defense Hub</div>
+        <div class="sb-sub">CSE382 · Task B Classification</div>
+      </div>
+    </div>
+
+    <div class="sb-status">
+      <strong>Champion: <code>lgbm_tuned</code></strong>
+      Holdout AUC 0.8501 · F1 0.7282 @ 0.367<br>
+      Lock verified · 50/50 tests pass
+    </div>
+
+    <div class="sb-group-label">Defense Storyline</div>
+    <nav class="sb-nav" id="sidebar-nav">
+      <a class="sb-link active" href="#sec-1"><span class="sb-num">1</span>Executive &amp; Rubric</a>
+      <a class="sb-link" href="#sec-2"><span class="sb-num">2</span>Archify L0 &rarr; L4</a>
+      <a class="sb-link" href="#sec-3"><span class="sb-num">3</span>Why 16 Cols Dropped</a>
+      <a class="sb-link" href="#sec-4"><span class="sb-num">4</span>Duplicates &amp; Features</a>
+      <a class="sb-link" href="#sec-5"><span class="sb-num">5</span>Optuna &amp; 15-Fold CV</a>
+      <a class="sb-link" href="#sec-6"><span class="sb-num">6</span>PCA &amp; LDA Check</a>
+      <a class="sb-link" href="#sec-7"><span class="sb-num">7</span>Holdout &amp; Live App</a>
+    </nav>
+
+    <div class="sb-companions">
+      <div class="sb-group-label" style="margin:0 0 4px;">Offline Companion Docs</div>
+      <a class="sb-ext" href="PROJECT-MAP.html"><span>Project Map</span><span>&nearr;</span></a>
+      <a class="sb-ext" href="DATA-EVIDENCE.html"><span>Data Evidence</span><span>&nearr;</span></a>
+      <a class="sb-ext" href="CLASSIFICATION-REPORT.pdf"><span>Technical Report (PDF)</span><span>&nearr;</span></a>
+      <a class="sb-ext" href="CLASSIFICATION-REPORT.md"><span>Report Source (.md)</span><span>&nearr;</span></a>
+    </div>
+  </aside>
+
+  <main class="main">
+
+    <!-- HERO -->
+    <section class="hero" id="top">
+      <div class="hero-top">
+        <div>
+          <span class="eyebrow">CSE382 Task B &middot; City Hotel (H2) Cancellation Prediction &middot; 100% Offline</span>
+          <h1>Overbook Classification: Master Defense &amp; Evidence Hub</h1>
+          <p>
+            Predicting <code>IsCanceled</code> (Canceled or No-Show vs. Check-Out) at the exact instant the guest clicks
+            <strong>Book Now</strong>. Built on <code>data/H2.csv</code> (<code>79,330</code> raw &rarr; <code>79,160</code> clean
+            &rarr; <code>63,073</code> dev / <code>16,087</code> SHA-256 locked holdout) with a strict 16-column leakage firewall,
+            coarse reservation-event grouping, 175 Optuna trials, and 8 exported pipelines in the live FastAPI + browser app.
+          </p>
+        </div>
+      </div>
+
+      <div class="hero-actions">
+        <a class="hero-btn primary" href="#sec-2">Walk Through Architecture (L0&ndash;L4)</a>
+        <a class="hero-btn" href="#sec-3">Show Leak Proofs</a>
+        <a class="hero-btn" href="PROJECT-MAP.html">Project Map &nearr;</a>
+        <a class="hero-btn" href="DATA-EVIDENCE.html">Interactive Data Evidence &nearr;</a>
+        <a class="hero-btn" href="CLASSIFICATION-REPORT.pdf">Full Report PDF &nearr;</a>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-label">Locked Holdout ROC-AUC</div>
+          <div class="kpi-val">0.8501</div>
+          <div class="kpi-note">lgbm_tuned &middot; 16,087 locked rows</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Locked Holdout PR-AUC</div>
+          <div class="kpi-val">0.8430</div>
+          <div class="kpi-note">Brier 0.1481 &middot; Log Loss 0.4473</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Holdout F1 (@ 0.367)</div>
+          <div class="kpi-val">0.7282</div>
+          <div class="kpi-note">Threshold 0.366686 &middot; Recall 80.8%</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Leaks Banned</div>
+          <div class="kpi-val">16 Cols</div>
+          <div class="kpi-note">17 raw &rarr; 16 + 6 = 22 model cols</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Models in Live App</div>
+          <div class="kpi-val">8 Models</div>
+          <div class="kpi-note">4 families &times; tuned &amp; baseline</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Automated Tests</div>
+          <div class="kpi-val">50 Passing</div>
+          <div class="kpi-note">30 classification + 20 app tests</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 1: EXECUTIVE OVERVIEW & RUBRIC -->
+    <section class="card" id="sec-1">
+      <div class="sec-head">
+        <div class="sec-title">
+          <span class="sec-num">1</span>
+          <h2>Executive Overview &amp; CSE382 Rubric Checklist</h2>
+        </div>
+        <div class="badges">
+          <span class="badge badge-teal">Zero Retraining &amp; Zero Holdout Reuse</span>
+          <span class="badge badge-blue">Prediction Point: Book Now</span>
+        </div>
+      </div>
+
+      <p style="margin-top:0;color:var(--text-2);">
+        Every design choice in Task B follows one operational rule: <strong>only predict using attributes genuinely known at the instant a guest submits a reservation at City Hotel (H2)</strong>. Removing 16 direct, post-booking, regime-flip, and structural columns drops apparent CV ROC-AUC from a leaky <code>0.9365</code> to an honest <code>0.8407 &plusmn; 0.0075</code> (<code>0.8501</code> on the single-use locked holdout), while coarse reservation-event grouping ensures twin rooms booked together never leak across training and evaluation folds.
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>CSE382 Task B Requirement</th>
+              <th>Our Implementation &amp; Evidence</th>
+              <th>Verified Ground Truth</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. Prediction Point &amp; Single-Hotel Target</strong></td>
+              <td><code>IsCanceled</code> (Canceled + No-Show) at <em>Book Now</em> on City Hotel (<code>H2.csv</code>, 79,330 rows, 41.73% base cancel rate) without cross-hotel mixing.</td>
+              <td><code>data/processed/clean_report.json</code></td>
+              <td><span class="badge badge-teal">Verified</span></td>
+            </tr>
+            <tr>
+              <td><strong>2. Conservative Glitch Cleaning</strong></td>
+              <td>Drops only 170 physically impossible PMS rows (<code>0.21%</code>: 167 zero-guest, 2 <code>Babies &gt; 4</code>, 1 <code>ADR &gt; 1000</code>), preserving valid <code>ADR == 0</code> and <code>Adults == 0</code> family rooms.</td>
+              <td><code>79,160</code> clean rows (<code>41.79%</code> pos.)</td>
+              <td><span class="badge badge-teal">Verified</span></td>
+            </tr>
+            <tr>
+              <td><strong>3. Leakage Firewall (16 Cols + Year)</strong></td>
+              <td>Enforces <code>step1_schema.BANNED</code> (16 cols: 9 direct/ID/corrupt + 7 indirect PMS/regime leaks) and drops <code>ArrivalDateYear</code> after deriving <code>ArrivalDayOfWeek</code> &amp; group keys.</td>
+              <td><code>assert_no_leakage()</code> at 4 gates</td>
+              <td><span class="badge badge-teal">Verified</span></td>
+            </tr>
+            <tr>
+              <td><strong>4. Duplicate Preservation &amp; Coarse Split</strong></td>
+              <td>Keeps all <code>79,160</code> valid rows (avoiding 41.8% &rarr; 30% prior shift) and splits via <code>StratifiedGroupKFold</code> on <code>coarse_group_key()</code> (<code>39,397</code> coarse groups).</td>
+              <td><code>0</code> coarse &amp; <code>0</code> fine overlaps</td>
+              <td><span class="badge badge-teal">Verified</span></td>
+            </tr>
+            <tr>
+              <td><strong>5. Feature Engineering &amp; Unsupervised Prep</strong></td>
+              <td>6 engineered features (<code>33.26%</code> LGBM split gain share) + 22 model cols fed into <code>native_cat</code> / <code>scaled_ohe</code> with <code>RareCategoryGrouper(10)</code> &amp; zero target encoding.</td>
+              <td><code>step3_features.py</code> inside <code>.joblib</code></td>
+              <td><span class="badge badge-teal">Verified</span></td>
+            </tr>
+            <tr>
+              <td><strong>6. Multi-Family Tuning &amp; 15-Fold Paired CV</strong></td>
+              <td>4 families (LogReg, RF, LightGBM, XGBoost) &times; baseline/tuned = 8 variants; 175 Optuna trials + <code>3&times;5 = 15</code> paired folds (<code>120/120</code> OK).</td>
+              <td><code>lgbm_tuned</code> wins CV (<code>0.8407</code>)</td>
+              <td><span class="badge badge-teal">Verified</span></td>
+            </tr>
+            <tr>
+              <td><strong>7. Dimensionality Reduction Check</strong></td>
+              <td>Evaluated 5-fold PCA (95% var = <code>34</code> comps avg; <code>50</code> grid) and LDA (<code>1</code> axis) against raw <code>326</code> OHE columns; raw wins every family &amp; view.</td>
+              <td><code>dimreduce_summary.json</code></td>
+              <td><span class="badge badge-teal">Verified</span></td>
+            </tr>
+            <tr>
+              <td><strong>8. Calibration &amp; Threshold Optimization</strong></td>
+              <td>5-fold OOF calibration check (<code>ECE_10 = 0.0130</code>, Brier <code>0.1519</code>) and PR-curve exact F1 cutoff <code>0.366686</code> + cost-matrix analysis.</td>
+              <td><code>calibration.json</code>, <code>threshold_sweep.json</code></td>
+              <td><span class="badge badge-teal">Verified</span></td>
+            </tr>
+            <tr>
+              <td><strong>9. Single-Use SHA-256 Locked Holdout Audit</strong></td>
+              <td>Read-only <code>holdout.csv</code> (<code>16,087</code> rows) verified via SHA-256 and audited once for CV champion <code>lgbm_tuned</code> with 2,000-draw block bootstrap CIs.</td>
+              <td><code>0.8501</code> AUC &middot; <code>0.7282</code> F1</td>
+              <td><span class="badge badge-teal">Verified</span></td>
+            </tr>
+            <tr>
+              <td><strong>10. Live App Serving &amp; Verification</strong></td>
+              <td>All 8 pipelines exported with SHA-256 manifest, train-only UI schema, <code>training_rows.npy</code> duplicate check, SVG tree/SHAP/odds explanations, and <code>50</code> passing tests.</td>
+              <td><code>pytest</code>: <code>50 passed</code></td>
+              <td><span class="badge badge-teal">Verified</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- SECTION 2: ARCHIFY L0 -> L4 -->
+    <section class="card" id="sec-2">
+      <div class="sec-head">
+        <div class="sec-title">
+          <span class="sec-num">2</span>
+          <h2>Architecture Walkthrough &mdash; Going Down by Level (L0 &rarr; L4)</h2>
+        </div>
+        <div class="badges">
+          <span class="badge badge-blue">5 Interactive Archify Levels</span>
+          <span class="badge badge-teal">Zero Train/Serve Skew</span>
+        </div>
+      </div>
+
+      <p style="margin-top:0;color:var(--text-2);">
+        Select any Archify abstraction level below to inspect the architecture diagram, read the 3-point TA defense script, or launch the full zoomable interactive diagram.
+      </p>
+
+      <div class="tab-bar" role="tablist" aria-label="Archify architecture levels">
+        <button class="tab-btn active" role="tab" aria-selected="true" data-level="L0">L0: Files &amp; Modules</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-level="L1">L1: System Boundary</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-level="L2">L2: Data &amp; Features</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-level="L3">L3: Tuning &amp; Holdout</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-level="L4">L4: Live Serving</button>
+      </div>
+
+      <!-- L0 -->
+      <div class="arch-panel active" id="panel-L0">
+        <div class="arch-layout">
+          <div class="arch-svg-frame">
+            <img src="arch-L0-files.svg" alt="Archify Level 0 Complete File and Module Map" />
+          </div>
+          <div class="ta-guide">
+            <div class="ta-guide-eyebrow">Level 0 &middot; Repository &amp; Package Layout</div>
+            <h3>What to explain to the TA</h3>
+            <ul>
+              <li><strong>Linear 8-step package:</strong> Everything in <code>classification/src/</code> executes in numbered order from <code>step1_schema.py</code> (contract &amp; firewall) through <code>step8_report.py</code>, routed via one CLI (<code>classification/main.py</code>).</li>
+              <li><strong>Clean artifact separation:</strong> Research artifacts live in <code>classification/artifacts/</code> while runtime models, <code>registry.json</code>, <code>input_schema.json</code>, and <code>training_rows.npy</code> are exported to <code>application/models/classification/</code>.</li>
+              <li><strong>Self-contained documentation:</strong> All reports, evidence dashboards, figures, and L0&ndash;L4 Archify diagrams reside offline inside <code>classification/docs/</code>.</li>
+            </ul>
+            <a class="open-arch-btn" href="arch-L0-files.html" target="_blank" rel="noopener">Open Full Interactive Archify Diagram &nearr;</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- L1 -->
+      <div class="arch-panel" id="panel-L1">
+        <div class="arch-layout">
+          <div class="arch-svg-frame">
+            <img src="arch-L1-system.svg" alt="Archify Level 1 System and App Boundary" />
+          </div>
+          <div class="ta-guide">
+            <div class="ta-guide-eyebrow">Level 1 &middot; Offline Training vs. Live Serving Boundary</div>
+            <h3>What to explain to the TA</h3>
+            <ul>
+              <li><strong>Hard offline/online wall:</strong> The live web app (<code>application/</code>) never trains, never tunes, and never touches <code>holdout.csv</code>; it only loads frozen <code>.joblib</code> pipelines exported by <code>step7_export.py</code>.</li>
+              <li><strong>Shared preprocessing contract:</strong> <code>normalise_frame</code>, <code>add_features</code>, and <code>RareCategoryGrouper</code> are pickled inside every <code>.joblib</code> pipeline, guaranteeing zero train/serve skew.</li>
+              <li><strong>SHA-256 verified handoff:</strong> <code>step7_export.py</code> verifies checksums against <code>manifest.json</code> and isolates <code>cv</code> metrics from <code>locked_holdout</code> metrics in <code>registry.json</code>.</li>
+            </ul>
+            <a class="open-arch-btn" href="arch-L1-system.html" target="_blank" rel="noopener">Open Full Interactive Archify Diagram &nearr;</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- L2 -->
+      <div class="arch-panel" id="panel-L2">
+        <div class="arch-layout">
+          <div class="arch-svg-frame">
+            <img src="arch-L2-data-features.svg" alt="Archify Level 2 Data, Leakage Firewall and Features" />
+          </div>
+          <div class="ta-guide">
+            <div class="ta-guide-eyebrow">Level 2 &middot; Data Cleaning, Firewall &amp; Dual Branches</div>
+            <h3>What to explain to the TA</h3>
+            <ul>
+              <li><strong>Book Now firewall first:</strong> 16 columns are banned in <code>step1_schema.BANNED</code> and checked by <code>assert_no_leakage()</code>; <code>ArrivalDateYear</code> is used only for grouping and <code>ArrivalDayOfWeek</code>, then dropped.</li>
+              <li><strong>Keep All, Group Coarsely:</strong> All <code>79,160</code> clean rows are retained so the <code>41.79%</code> prior stays intact, while <code>StratifiedGroupKFold</code> keeps <code>39,397</code> coarse booking groups intact across splits.</li>
+              <li><strong>6 features, 2 branches, 0 target encoding:</strong> <code>native_cat</code> preserves <code>pd.Categorical</code> for LightGBM/XGBoost; <code>scaled_ohe</code> applies <code>signed_log1p</code> + <code>RobustScaler</code>/<code>StandardScaler</code> + OHE (326 cols) for LogReg/RF.</li>
+            </ul>
+            <a class="open-arch-btn" href="arch-L2-data-features.html" target="_blank" rel="noopener">Open Full Interactive Archify Diagram &nearr;</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- L3 -->
+      <div class="arch-panel" id="panel-L3">
+        <div class="arch-layout">
+          <div class="arch-svg-frame">
+            <img src="arch-L3-training-eval.svg" alt="Archify Level 3 Tuning, CV, PCA/LDA, Threshold and Holdout Gate" />
+          </div>
+          <div class="ta-guide">
+            <div class="ta-guide-eyebrow">Level 3 &middot; Model Selection &amp; Locked Holdout Gate</div>
+            <h3>What to explain to the TA</h3>
+            <ul>
+              <li><strong>Strict dev-only selection:</strong> 175 Optuna trials + 15-fold paired CV (3 seeds &times; 5 coarse folds = 120 runs) + PCA/LDA check + threshold sweep (<code>0.366686</code>) all run solely on <code>train.csv</code> (<code>63,073</code> rows).</li>
+              <li><strong>Triple-view honesty:</strong> Every run is scored Row-Weighted (<code>0.8407</code>), Block-Uniform (<code>0.7610</code>), and Singleton-Only (<code>0.7503</code>) so multi-room agency volume cannot hide weak single-booking generalization.</li>
+              <li><strong>One-shot SHA-256 holdout gate:</strong> <code>holdout.csv</code> (<code>16,087</code> rows) was verified against <code>holdout.lock.json</code> and audited once for champion <code>lgbm_tuned</code> (<code>0.8501</code> ROC-AUC, <code>0.7282</code> F1).</li>
+            </ul>
+            <a class="open-arch-btn" href="arch-L3-training-eval.html" target="_blank" rel="noopener">Open Full Interactive Archify Diagram &nearr;</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- L4 -->
+      <div class="arch-panel" id="panel-L4">
+        <div class="arch-layout">
+          <div class="arch-svg-frame">
+            <img src="arch-L4-live-serving.svg" alt="Archify Level 4 Live Inference and App Serving Flow" />
+          </div>
+          <div class="ta-guide">
+            <div class="ta-guide-eyebrow">Level 4 &middot; FastAPI, CLI &amp; Browser Serving</div>
+            <h3>What to explain to the TA</h3>
+            <ul>
+              <li><strong>8-model live switcher:</strong> FastAPI (<code>server.py</code>) + <code>predictor.py</code> expose all 8 exported pipelines (<code>lgbm_tuned</code> default + 7 challengers/baselines) for single-booking JSON, batch CSV upload, and CLI inference.</li>
+              <li><strong>Raw H2 upload &amp; fair-test check:</strong> Uploaded raw H2 CSVs auto-derive <code>IsCompany</code> from <code>Company</code>, drop banned columns, and flag seen rows via <code>training_rows.npy</code> hashes so evaluation shows a clean "fair test" score.</li>
+              <li><strong>Built-in model explainability:</strong> Every live prediction includes SVG decision-tree paths + exact SHAP log-odds (LightGBM/XGBoost), tree-vote distributions (RF), or log-odds multipliers (LogReg).</li>
+            </ul>
+            <a class="open-arch-btn" href="arch-L4-live-serving.html" target="_blank" rel="noopener">Open Full Interactive Archify Diagram &nearr;</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 3: WHY WE DROPPED 16 COLUMNS -->
+    <section class="card" id="sec-3">
+      <div class="sec-head">
+        <div class="sec-title">
+          <span class="sec-num">3</span>
+          <h2>Why We Dropped 16 Columns (Smoking-Gun &amp; Temporal Proofs)</h2>
+        </div>
+        <div class="badges">
+          <span class="badge badge-orange">Phantom Lift Removed: 0.9365 &rarr; 0.8407</span>
+          <span class="badge badge-teal">16 Banned + Year Excluded</span>
+        </div>
+      </div>
+
+      <div class="fig-card full">
+        <div class="fig-title">
+          <span>1-Glance Summary: Smoking-Gun Separation &amp; Prior-History Regime Inversion (<code>data/H2.csv</code>, 79,330 rows)</span>
+          <span class="badge badge-orange">Direct Visual Proof</span>
+        </div>
+        <img src="figures/proof_leaks_2panel.png" alt="Compact 2-panel proof of why we banned leaks on H2.csv" />
+        <p class="fig-cap">
+          <strong>Left:</strong> Bookings with <code>RequiredCarParkingSpaces &gt; 0</code> cancel at <strong>0.0%</strong> (<code>n = 1,926</code>) and reassigned rooms (<code>AssignedRoomType != ReservedRoomType</code>) cancel at <strong>5.8%</strong> (<code>n = 7,192</code>) vs. the <strong>41.7%</strong> base rate, while <code>DepositType == Non Refund</code> sits at <strong>99.8%</strong> (<code>n = 12,868</code>).
+          <strong>Right:</strong> <code>PreviousCancellations &gt; 0</code> flips from <strong>99.1%</strong> canceled (2015) to <strong>15.6%</strong> (2016) and <strong>13.3%</strong> (2017), crossing <code>PreviousCancellations == 0</code> in an X-shape because the export reflects cumulative PMS snapshots rather than point-in-time booking state.
+        </p>
+      </div>
+
+      <div class="grid-2">
+        <div class="fig-card">
+          <div class="fig-title">Post-Booking &amp; Check-In Leaks (4 Panels)</div>
+          <img src="figures/proof_postbooking_leaks.png" alt="Four-panel post-booking leakage proof" />
+          <p class="fig-cap">Parking requests (<strong>0.0%</strong>), room reassignments (<strong>5.8%</strong>), booking changes (<strong>13.7%</strong> at 1 edit), and special requests logged (<strong>20.5%&ndash;22.0%</strong>) leak post-submission survival.</p>
+        </div>
+        <div class="fig-card">
+          <div class="fig-title">Indirect PMS &amp; Regime-Flip Proofs (3 Panels)</div>
+          <img src="figures/proof_indirect_regime.png" alt="Indirect PMS and regime-flip proof across booking years" />
+          <p class="fig-cap"><code>Non Refund</code> stays locked at <strong>99.5%&ndash;100.0%</strong>, <code>Country</code> shifts from 100% <code>PRT</code> in 2014 to multi-country batching in 2015&ndash;17, and prior cancellation history inverts completely between 2015 and 2016.</p>
+        </div>
+      </div>
+
+      <div class="fig-card full" style="margin-top:16px;">
+        <div class="fig-title">Leakage Firewall Impact &amp; Triple-View Generalization</div>
+        <img src="figures/leakage_grouping.png" alt="Leakage firewall before and after ROC-AUC and triple-view comparison" />
+        <p class="fig-cap">Stripping the 7 indirect PMS/regime leaks alongside the 9 direct/post-booking/ID columns drops apparent CV ROC-AUC from an inflated <strong>0.9365</strong> to an honest <strong>0.8407</strong> (15-fold CV) and <strong>0.8501</strong> (locked holdout).</p>
+      </div>
+
+      <h3>Complete Catalog of All 16 Banned Columns (<code>step1_schema.BANNED</code>)</h3>
+      <div class="filter-row" id="ban-filters">
+        <button class="filter-btn active" data-cat="all">All (16)</button>
+        <button class="filter-btn" data-cat="direct">Direct Leaks (2)</button>
+        <button class="filter-btn" data-cat="post">Post-Booking / PMS (3)</button>
+        <button class="filter-btn" data-cat="indirect">Indirect / Regime-Flip (7)</button>
+        <button class="filter-btn" data-cat="struct">Structural / IDs (4)</button>
+      </div>
+
+      <div class="table-wrap">
+        <table id="banned-table">
+          <thead>
+            <tr>
+              <th>Column</th>
+              <th>Category</th>
+              <th>Empirical Smoking Gun / Reason for Ban</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr data-cat="direct"><td><code>ReservationStatus</code></td><td><span class="badge badge-orange">Direct Leak</span></td><td>Post-stay final status (<code>Check-Out</code>, <code>Canceled</code>, <code>No-Show</code>); directly encodes target <code>IsCanceled</code>.</td></tr>
+            <tr data-cat="direct"><td><code>ReservationStatusDate</code></td><td><span class="badge badge-orange">Direct Leak</span></td><td>Timestamp when final status was recorded (checkout or cancellation date); unavailable at Book Now.</td></tr>
+            <tr data-cat="post"><td><code>AssignedRoomType</code></td><td><span class="badge badge-orange">Post-Booking / Check-In</span></td><td>Updated at check-in; <code>Assigned != Reserved</code> cancels at only <strong>5.8%</strong> (<code>n = 7,192</code>) vs. <code>41.7%</code> base rate.</td></tr>
+            <tr data-cat="post"><td><code>BookingChanges</code></td><td><span class="badge badge-orange">Post-Booking / PMS</span></td><td>Cumulative post-submission amendments; 1 modification cancels at <strong>13.7%</strong> (<code>n = 7,232</code>) because guests who cancel early rarely amend.</td></tr>
+            <tr data-cat="post"><td><code>DaysInWaitingList</code></td><td><span class="badge badge-orange">Post-Booking / PMS</span></td><td>Populated only after booking enters/clears waitlist confirmation workflow post-submission.</td></tr>
+            <tr data-cat="indirect"><td><code>RequiredCarParkingSpaces</code></td><td><span class="badge badge-blue">Indirect PMS Leak</span></td><td>Often logged at arrival/check-in: <strong>0.0%</strong> cancellation across all <code>1,926</code> rows with parking &gt; 0.</td></tr>
+            <tr data-cat="indirect"><td><code>DepositType</code></td><td><span class="badge badge-blue">Indirect Policy Regime</span></td><td><code>Non Refund</code> cancels at <strong>99.8%</strong> (<code>n = 12,868</code>) across 2014&ndash;2017 due to historical PMS batching/policy artifacts.</td></tr>
+            <tr data-cat="indirect"><td><code>TotalOfSpecialRequests</code></td><td><span class="badge badge-blue">Indirect Post-Booking</span></td><td>Frequently added pre-arrival/check-in; bookings with 1 or 2+ requests drop to <strong>22.0% / 20.5%</strong> cancel rate.</td></tr>
+            <tr data-cat="indirect"><td><code>Country</code></td><td><span class="badge badge-blue">Indirect Batching Regime</span></td><td>100% <code>PRT</code> in 2014 before multi-country PMS batching in 2015&ndash;17; acts as historical export/agency proxy.</td></tr>
+            <tr data-cat="indirect"><td><code>PreviousCancellations</code></td><td><span class="badge badge-blue">Indirect Snapshot Flip</span></td><td>Cumulative PMS counter across window: inverts from <strong>99.1%</strong> (2015) to <strong>15.6%</strong> (2016) and <strong>13.3%</strong> (2017).</td></tr>
+            <tr data-cat="indirect"><td><code>IsRepeatedGuest</code></td><td><span class="badge badge-blue">Indirect Snapshot</span></td><td>Dataset-window repeat flag computed retrospectively rather than strictly prior to booking timestamp.</td></tr>
+            <tr data-cat="indirect"><td><code>PreviousBookingsNotCanceled</code></td><td><span class="badge badge-blue">Indirect Snapshot</span></td><td>Cumulative PMS counter reflecting bookings across the full historical log, leaking future stay survival.</td></tr>
+            <tr data-cat="struct"><td><code>ArrivalDateWeekNumber</code></td><td><span class="badge badge-teal">Corrupt Calendar</span></td><td>Disagrees with the true ISO week of the arrival date in <strong>53.8%</strong> of rows.</td></tr>
+            <tr data-cat="struct"><td><code>Company</code></td><td><span class="badge badge-teal">95% Sparse ID</span></td><td>Missing in ~95% of rows; converted into clean binary indicator <code>IsCompany</code> before raw ID is banned.</td></tr>
+            <tr data-cat="struct"><td><code>IsCanceled</code></td><td><span class="badge badge-teal">Target Variable</span></td><td>Allowed strictly as target vector <code>y</code>; blocked from all feature columns by <code>assert_no_leakage()</code>.</td></tr>
+            <tr data-cat="struct"><td><code>SourceRowNumber</code></td><td><span class="badge badge-teal">Row Order Index</span></td><td>Synthetic CSV row order index disallowed from ever entering modeling features.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="grid-2" style="margin-top:14px;">
+        <div class="callout callout-blue" style="margin-top:0;">
+          <strong>Why <code>ArrivalDateYear</code> is excluded from model inputs:</strong><br>
+          <code>ArrivalDateYear</code> (2015&ndash;2017) enters in the 17 raw pre-booking inputs <em>only</em> to derive <code>coarse_group_key()</code> and the 3-letter weekday <code>ArrivalDayOfWeek</code> (<code>"Mon".."Sun"</code>). <code>add_features()</code> then drops <code>ArrivalDateYear</code> before modeling so classifiers cannot memorize historical calendar-year base-rate shifts that do not generalize to future bookings.
+        </div>
+        <div class="callout callout-orange" style="margin-top:0;">
+          <strong>Why <code>GroupRooms</code> was rejected (Train/Serve Skew):</strong><br>
+          Computing a cross-row block count (<code>GroupRooms</code>) from the dataset would create severe <strong>train/serve skew</strong>: historical batch CSVs contain multi-room blocks of up to <code>180</code> rooms, whereas at live <em>Book Now</em> inference in the FastAPI/web app each booking arrives as a single JSON payload where <code>GroupRooms</code> would always collapse to <code>1</code>.
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 4: DUPLICATES, COARSE GROUPING & 6 ENGINEERED FEATURES -->
+    <section class="card" id="sec-4">
+      <div class="sec-head">
+        <div class="sec-title">
+          <span class="sec-num">4</span>
+          <h2>Why We Kept Duplicates, Grouped Coarsely &amp; Engineered 6 Features</h2>
+        </div>
+        <div class="badges">
+          <span class="badge badge-teal">79,160 Clean Rows Retained</span>
+          <span class="badge badge-teal">33.26% Split Gain from Engineered Features</span>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="fig-card">
+          <div class="fig-title">Multi-Room Blocks, Deduplication Bias &amp; Pre-Booking Signals</div>
+          <img src="figures/proof_duplicates_signals.png" alt="Proof of multi-room blocks, deduplication distortion, and valid pre-booking signals" />
+          <p class="fig-cap">Cancel rate rises from <strong>30.0%</strong> (singletons) to <strong>69.5%&ndash;71.3%</strong> (10+ room blocks). Deleting duplicates drops the prior (<strong>41.8% &rarr; 31.7%</strong>) and collapses <code>Groups</code> share (<strong>17.6% &rarr; 3.3%</strong>); missing <code>Agent</code> (<strong>32.6%</strong>) and <code>IsCompany=1</code> (<strong>19.0%</strong>) remain legitimate Book Now signals.</p>
+        </div>
+        <div class="fig-card">
+          <div class="fig-title">LeadTime Horizon &amp; Derived Arrival Weekday Signal</div>
+          <img src="figures/distributions.png" alt="LeadTime distribution and cancellation rate by arrival weekday" />
+          <p class="fig-cap"><code>LeadTime</code> peaks at 31&ndash;180 days, while derived <code>ArrivalDayOfWeek</code> separates Thursday peak risk (<strong>48.0%</strong>) from Sunday arrivals (<strong>33.9%</strong>) without exposing raw <code>ArrivalDateYear</code>.</p>
+        </div>
+      </div>
+
+      <div class="fig-card full" style="margin-top:16px;">
+        <div class="fig-title">
+          <span>LightGBM Split Gain Share: 5 of 6 Engineered Features Rank in Top 12 (Zero-Retrain Model Inspection)</span>
+          <span class="badge badge-teal">33.26% Total Split Share</span>
+        </div>
+        <img src="figures/proof_engineered_gain.png" alt="Top 12 LightGBM features by split gain share" />
+        <p class="fig-cap"><code>Agent_MarketSegment</code> leads the entire model at <strong>19.98% (#1 overall)</strong>, followed by <code>TotalStayCost</code> at <strong>7.41% (#6)</strong>, <code>ArrivalDayOfWeek</code> (<strong>1.65%</strong>), <code>ArrivalMonthCos</code> (<strong>1.56%</strong>), and <code>TotalNights</code> (<strong>1.45%</strong>) &mdash; contributing <strong>33.26%</strong> of total split gain in <code>lgbm_tuned</code>.</p>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <h3>6 Engineered Features (17 Raw &rarr; 22 Model Columns)</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Feature</th><th>Type</th><th>Formula &amp; Domain Rationale</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>TotalNights</code></td><td>Numeric</td><td><code>StaysInWeekendNights + StaysInWeekNights</code> (stay duration).</td></tr>
+                <tr><td><code>TotalStayCost</code></td><td>Numeric</td><td><code>ADR &times; TotalNights</code> (total financial commitment; 7.41% gain).</td></tr>
+                <tr><td><code>ArrivalMonthSin</code></td><td>Numeric</td><td><code>sin(2&pi;(month-1)/12)</code> (circular winter boundary Dec &harr; Jan).</td></tr>
+                <tr><td><code>ArrivalMonthCos</code></td><td>Numeric</td><td><code>cos(2&pi;(month-1)/12)</code> (paired circular seasonality coordinate).</td></tr>
+                <tr><td><code>ArrivalDayOfWeek</code></td><td>Categorical</td><td>3-letter weekday <code>"Mon".."Sun"</code>; <code>ArrivalDateYear</code> dropped after.</td></tr>
+                <tr><td><code>Agent_MarketSegment</code></td><td>Categorical</td><td><code>Agent + "_" + MarketSegment</code> (19.98% split gain #1 overall).</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <h3>Keep All, Group Coarsely &amp; Dual Branches</h3>
+          <div class="callout callout-teal" style="margin-top:8px;">
+            <strong>Keep All, Group Coarsely (<code>step2_data.py</code>):</strong><br>
+            All <code>79,160</code> clean rows are retained (keeping the true <code>41.79%</code> prior). For agencies/commercial segments (<code>Groups</code>, <code>Offline TA/TO</code>, <code>Online TA</code>, <code>Corporate</code>) or non-null <code>Agent</code>, <code>coarse_group_key()</code> hashes <code>(agent, arrival_date, booking_date, segment)</code>, collapsing <code>48,898</code> fine profiles into <strong>39,397 coarse groups</strong> and catching <code>2,526</code> multi-room blocks that would straddle fine-only splits.
+          </div>
+          <div class="callout callout-blue">
+            <strong>Zero Target Encoding &amp; <code>RareCategoryGrouper(min_frequency=10)</code>:</strong><br>
+            <code>native_cat</code> (LightGBM/XGBoost) uses median imputation + indicator + native <code>pd.Categorical</code>. <code>scaled_ohe</code> (LogReg/RF) adds <code>signed_log1p</code> + <code>RobustScaler</code> on skewed columns (<code>LeadTime</code>, <code>ADR</code>, <code>TotalStayCost</code>) + <code>StandardScaler</code> + OHE (<strong>326</strong> dense features). Both keep <code>"Missing"</code> strictly separate from <code>"__OTHER__"</code>.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 5: MODEL FAMILIES, OPTUNA TUNING & 15-FOLD CV -->
+    <section class="card" id="sec-5">
+      <div class="sec-head">
+        <div class="sec-title">
+          <span class="sec-num">5</span>
+          <h2>Model Families, Optuna Tuning (175 Trials) &amp; 15-Fold CV</h2>
+        </div>
+        <div class="badges">
+          <span class="badge badge-teal">175 Optuna Trials (TPESampler + MedianPruner)</span>
+          <span class="badge badge-blue">120 / 120 Paired CV Trials OK</span>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="fig-card">
+          <div class="fig-title">Optuna Tuning Convergence (175 Total Trials, 5-Fold Seed=42)</div>
+          <img src="figures/optuna.png" alt="Optuna optimization curves across 4 model families" />
+          <p class="fig-cap">Multivariate TPE sampler + MedianPruner maximizing 5-fold row-weighted ROC-AUC strictly on <code>train.csv</code> (<code>63,073</code> rows).</p>
+        </div>
+        <div class="fig-card">
+          <div class="fig-title">15-Fold Paired CV Comparison (All 8 Variants)</div>
+          <img src="figures/models.png" alt="8 model variants 15-fold CV performance comparison" />
+          <p class="fig-cap">Every tuned variant improves over its baseline on 12&ndash;13 of 15 paired folds; <code>lgbm_tuned</code> leads on ROC-AUC, Brier, Log Loss, Block-Uniform, and Singleton views.</p>
+        </div>
+      </div>
+
+      <h3>Optuna Search Space &amp; Frozen Tuned Configurations (<code>step5_experiments.py</code> &rarr; <code>step4_models.py</code>)</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Family</th>
+              <th class="num">Trials (Pruned)</th>
+              <th class="num">Best 5-Fold AUC</th>
+              <th>Optuna Search Space</th>
+              <th>Frozen <code>TUNED_PARAMS</code></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong><code>logreg</code></strong> (<code>scaled_ohe</code>)</td>
+              <td class="num">40 (4)</td>
+              <td class="num">0.7999</td>
+              <td><code>C</code> [1e-3, 100] log; <code>penalty</code> &isin; {<code>l2</code>, <code>l1</code>}; <code>solver</code> (lbfgs/liblinear)</td>
+              <td><code>C=0.22103</code>, <code>penalty="l2"</code>, <code>solver="lbfgs"</code>, <code>max_iter=2000</code></td>
+            </tr>
+            <tr>
+              <td><strong><code>rf</code></strong> (<code>scaled_ohe</code>)</td>
+              <td class="num">25 (0)</td>
+              <td class="num">0.8356</td>
+              <td><code>n_estimators</code> [200, 500]; <code>max_depth</code> [10, 30]; <code>min_samples_leaf</code> [5, 50]; <code>max_features</code> &isin; {<code>sqrt</code>, 0.3, 0.5}; <code>criterion</code> &isin; {gini, entropy}</td>
+              <td><code>n_estimators=313</code>, <code>max_depth=16</code>, <code>min_samples_leaf=5</code>, <code>max_features=0.3</code>, <code>criterion="gini"</code></td>
+            </tr>
+            <tr>
+              <td><strong><code>lgbm</code></strong> (<code>native_cat</code>)</td>
+              <td class="num">60 (1)</td>
+              <td class="num">0.8423</td>
+              <td><code>n_estimators</code> [150, 1200]; <code>lr</code> [0.01, 0.15] log; <code>num_leaves</code> [15, 127]; <code>min_child_samples</code> [20, 200]; <code>subsample</code>/<code>colsample</code>; <code>reg_alpha</code>/<code>lambda</code>; <code>min_data_per_group</code> [50, 300]; <code>cat_smooth</code> [5, 80]</td>
+              <td><code>n_estimators=1044</code>, <code>lr=0.01288</code>, <code>num_leaves=45</code>, <code>min_child_samples=29</code>, <code>subsample=0.7825</code>, <code>colsample=0.6252</code>, <code>reg_alpha=0.00325</code>, <code>reg_lambda=0.5717</code>, <code>min_data_per_group=86</code>, <code>cat_smooth=23.08</code></td>
+            </tr>
+            <tr>
+              <td><strong><code>xgboost</code></strong> (<code>native_cat</code>)</td>
+              <td class="num">50 (0)</td>
+              <td class="num">0.8427</td>
+              <td><code>n_estimators</code> [300, 1200] step 100; <code>lr</code> [0.02, 0.15] log; <code>max_depth</code> [3, 8]; <code>min_child_weight</code> [1, 30] log; <code>subsample</code>/<code>colsample</code>; <code>reg_lambda</code>/<code>alpha</code>; <code>gamma</code> [0, 3]</td>
+              <td><code>n_estimators=400</code>, <code>lr=0.02684</code>, <code>max_depth=8</code>, <code>min_child_weight=8.806</code>, <code>subsample=0.7109</code>, <code>colsample=0.9937</code>, <code>reg_lambda=0.1897</code>, <code>reg_alpha=0.7232</code>, <code>gamma=1.8390</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Full 8-Variant 15-Fold Paired CV Table (<code>3 seeds &times; 5 coarse folds</code>, metrics at default 0.50 cutoff)</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Variant</th>
+              <th class="num">ROC-AUC (&plusmn; std)</th>
+              <th class="num">PR-AUC</th>
+              <th class="num">F1 (@0.5)</th>
+              <th class="num">Acc</th>
+              <th class="num">Prec</th>
+              <th class="num">Rec</th>
+              <th class="num">Brier (&darr;)</th>
+              <th class="num">Log Loss (&darr;)</th>
+              <th class="num">Block-Unif</th>
+              <th class="num">Singleton</th>
+              <th class="num">Wins / &Delta;AUC</th>
+              <th class="num">Wall (s)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="champ-row">
+              <td><strong><code>lgbm_tuned</code></strong> <span class="badge badge-teal">Champion</span></td>
+              <td class="num"><strong>0.8407 &plusmn; 0.0075</strong></td>
+              <td class="num">0.8282</td>
+              <td class="num">0.6738</td>
+              <td class="num">0.7646</td>
+              <td class="num">0.7941</td>
+              <td class="num">0.5853</td>
+              <td class="num"><strong>0.1525</strong></td>
+              <td class="num"><strong>0.4611</strong></td>
+              <td class="num"><strong>0.7610</strong></td>
+              <td class="num"><strong>0.7503</strong></td>
+              <td class="num">13/15 (+0.0043)</td>
+              <td class="num">9.93</td>
+            </tr>
+            <tr>
+              <td><code>xgboost_tuned</code></td>
+              <td class="num">0.8406 &plusmn; 0.0070</td>
+              <td class="num"><strong>0.8286</strong></td>
+              <td class="num"><strong>0.6778</strong></td>
+              <td class="num"><strong>0.7667</strong></td>
+              <td class="num">0.7954</td>
+              <td class="num">0.5908</td>
+              <td class="num">0.1526</td>
+              <td class="num">0.4612</td>
+              <td class="num">0.7582</td>
+              <td class="num">0.7478</td>
+              <td class="num">12/15 (+0.0028)</td>
+              <td class="num">8.36</td>
+            </tr>
+            <tr>
+              <td><code>xgboost_baseline</code></td>
+              <td class="num">0.8378 &plusmn; 0.0068</td>
+              <td class="num">0.8252</td>
+              <td class="num">0.6773</td>
+              <td class="num">0.7624</td>
+              <td class="num">0.7774</td>
+              <td class="num"><strong>0.6003</strong></td>
+              <td class="num">0.1545</td>
+              <td class="num">0.4686</td>
+              <td class="num">0.7570</td>
+              <td class="num">0.7467</td>
+              <td class="num">&mdash;</td>
+              <td class="num">10.02</td>
+            </tr>
+            <tr>
+              <td><code>lgbm_baseline</code></td>
+              <td class="num">0.8364 &plusmn; 0.0077</td>
+              <td class="num">0.8235</td>
+              <td class="num">0.6673</td>
+              <td class="num">0.7620</td>
+              <td class="num">0.7958</td>
+              <td class="num">0.5746</td>
+              <td class="num">0.1545</td>
+              <td class="num">0.4660</td>
+              <td class="num">0.7575</td>
+              <td class="num">0.7471</td>
+              <td class="num">&mdash;</td>
+              <td class="num">6.63</td>
+            </tr>
+            <tr>
+              <td><code>rf_tuned</code></td>
+              <td class="num">0.8347 &plusmn; 0.0072</td>
+              <td class="num">0.8212</td>
+              <td class="num">0.6433</td>
+              <td class="num">0.7600</td>
+              <td class="num"><strong>0.8408</strong></td>
+              <td class="num">0.5211</td>
+              <td class="num">0.1570</td>
+              <td class="num">0.4737</td>
+              <td class="num">0.7568</td>
+              <td class="num">0.7471</td>
+              <td class="num">13/15 (+0.0034)</td>
+              <td class="num">21.48</td>
+            </tr>
+            <tr>
+              <td><code>rf_baseline</code></td>
+              <td class="num">0.8313 &plusmn; 0.0069</td>
+              <td class="num">0.8202</td>
+              <td class="num">0.6495</td>
+              <td class="num">0.7591</td>
+              <td class="num">0.8217</td>
+              <td class="num">0.5372</td>
+              <td class="num">0.1616</td>
+              <td class="num">0.4915</td>
+              <td class="num">0.7539</td>
+              <td class="num">0.7444</td>
+              <td class="num">&mdash;</td>
+              <td class="num">12.14</td>
+            </tr>
+            <tr>
+              <td><code>logreg_tuned</code></td>
+              <td class="num">0.8005 &plusmn; 0.0075</td>
+              <td class="num">0.7850</td>
+              <td class="num">0.6494</td>
+              <td class="num">0.7346</td>
+              <td class="num">0.7203</td>
+              <td class="num">0.5915</td>
+              <td class="num">0.1720</td>
+              <td class="num">0.5174</td>
+              <td class="num">0.7317</td>
+              <td class="num">0.7235</td>
+              <td class="num">12/15 (+0.0006)</td>
+              <td class="num">8.33</td>
+            </tr>
+            <tr>
+              <td><code>logreg_baseline</code></td>
+              <td class="num">0.7998 &plusmn; 0.0075</td>
+              <td class="num">0.7829</td>
+              <td class="num">0.6496</td>
+              <td class="num">0.7341</td>
+              <td class="num">0.7183</td>
+              <td class="num">0.5932</td>
+              <td class="num">0.1727</td>
+              <td class="num">0.5197</td>
+              <td class="num">0.7316</td>
+              <td class="num">0.7236</td>
+              <td class="num">&mdash;</td>
+              <td class="num">9.31</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="takeaway">
+        <strong>Why <code>lgbm_tuned</code> was chosen strictly on CV:</strong> Although <code>lgbm_tuned</code> and <code>xgboost_tuned</code> tie closely on row-weighted ROC-AUC (<code>0.8407</code> vs. <code>0.8406</code>), <code>lgbm_tuned</code> achieves the lowest probability error (Brier <code>0.1525</code>, Log Loss <code>0.4611</code>, 10-bin ECE <code>0.0130</code>), the largest paired tuning gain (<code>+0.0043</code>), and the highest Block-Uniform (<code>0.7610</code>) &amp; Singleton-Only (<code>0.7503</code>) generalization scores.
+      </div>
+    </section>
+
+    <!-- SECTION 6: PCA & LDA DIMENSIONALITY REDUCTION -->
+    <section class="card" id="sec-6">
+      <div class="sec-head">
+        <div class="sec-title">
+          <span class="sec-num">6</span>
+          <h2>PCA &amp; LDA Dimensionality Reduction (Why Raw Features Win)</h2>
+        </div>
+        <div class="badges">
+          <span class="badge badge-teal">Raw 326 OHE Wins Every Model</span>
+          <span class="badge badge-orange">PCA (34) &amp; LDA (1) Degrade Trees</span>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="fig-card">
+          <div class="fig-title">PCA Cumulative Explained Variance Curve (5-Fold Fits)</div>
+          <img src="figures/pca_variance.png" alt="PCA cumulative explained variance curve marking 95% threshold" />
+          <p class="fig-cap">Over the <code>326</code> <code>scaled_ohe</code> features, <code>PCA(n_components=0.95)</code> retains an average of <strong>34</strong> components per fold (and crosses 95% at grid point <strong>n=50</strong> with <strong>97.8%</strong> variance).</p>
+        </div>
+        <div class="fig-card">
+          <div class="fig-title">Raw (326) vs. PCA (34) vs. LDA (1) ROC-AUC</div>
+          <img src="figures/dimreduce.png" alt="Dimensionality reduction impact across 4 baseline models" />
+          <p class="fig-cap">Original raw/engineered coordinates beat PCA and LDA across all 4 families and all 3 evaluation views (<code>dimreduce_summary.json</code>).</p>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Baseline Model</th>
+              <th class="num">Raw (326) AUC</th>
+              <th class="num">PCA (34) AUC</th>
+              <th class="num">LDA (1) AUC</th>
+              <th class="num">Raw PR-AUC</th>
+              <th class="num">PCA PR-AUC</th>
+              <th class="num">LDA PR-AUC</th>
+              <th class="num">Block-Uniform (Raw / PCA / LDA)</th>
+              <th class="num">Singleton (Raw / PCA / LDA)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>xgboost_baseline</code></td>
+              <td class="num"><strong>0.8400</strong></td>
+              <td class="num">0.8059</td>
+              <td class="num">0.7923</td>
+              <td class="num"><strong>0.8271</strong></td>
+              <td class="num">0.7890</td>
+              <td class="num">0.7700</td>
+              <td class="num"><strong>0.7592</strong> / 0.7418 / 0.7194</td>
+              <td class="num"><strong>0.7491</strong> / 0.7333 / 0.7105</td>
+            </tr>
+            <tr>
+              <td><code>lgbm_baseline</code></td>
+              <td class="num"><strong>0.8365</strong></td>
+              <td class="num">0.8042</td>
+              <td class="num">0.7926</td>
+              <td class="num"><strong>0.8245</strong></td>
+              <td class="num">0.7884</td>
+              <td class="num">0.7703</td>
+              <td class="num"><strong>0.7565</strong> / 0.7400 / 0.7194</td>
+              <td class="num"><strong>0.7462</strong> / 0.7316 / 0.7102</td>
+            </tr>
+            <tr>
+              <td><code>rf_baseline</code></td>
+              <td class="num"><strong>0.8312</strong></td>
+              <td class="num">0.7876</td>
+              <td class="num">0.7531</td>
+              <td class="num"><strong>0.8198</strong></td>
+              <td class="num">0.7609</td>
+              <td class="num">0.7303</td>
+              <td class="num"><strong>0.7541</strong> / 0.7327 / 0.6689</td>
+              <td class="num"><strong>0.7447</strong> / 0.7258 / 0.6581</td>
+            </tr>
+            <tr>
+              <td><code>logreg_baseline</code></td>
+              <td class="num"><strong>0.7999</strong></td>
+              <td class="num">0.7727</td>
+              <td class="num">0.7989</td>
+              <td class="num"><strong>0.7836</strong></td>
+              <td class="num">0.7575</td>
+              <td class="num">0.7799</td>
+              <td class="num"><strong>0.7319</strong> / 0.6893 / 0.7312</td>
+              <td class="num"><strong>0.7239</strong> / 0.6784 / 0.7232</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="takeaway">
+        <strong>Why Raw Features Win:</strong> Decision trees rely on <strong>axis-aligned splits</strong> along sharp thresholds of <code>LeadTime</code>, <code>CustomerType</code>, <code>Agent</code>, and <code>ADR</code>. Rotating 326 features into dense PCA combinations smears those discrete boundaries, dropping tree ROC-AUC by <strong>-0.032 to -0.044</strong> (and LDA by <strong>-0.044 to -0.078</strong>). Only linear <code>logreg_baseline</code> nearly matches on 1-D LDA (<code>0.7989</code> vs. <code>0.7999</code>) because both solve a single linear hyperplane. Therefore, PCA and LDA are retained purely as quantitative diagnostics while deployment uses the original 22 engineered columns.
+      </div>
+    </section>
+
+    <!-- SECTION 7: CALIBRATION, THRESHOLD, LOCKED HOLDOUT & LIVE APP -->
+    <section class="card" id="sec-7">
+      <div class="sec-head">
+        <div class="sec-title">
+          <span class="sec-num">7</span>
+          <h2>Calibration, Threshold (0.366686), Locked Holdout Audit &amp; Live App</h2>
+        </div>
+        <div class="badges">
+          <span class="badge badge-teal">ECE_10 = 0.0130</span>
+          <span class="badge badge-teal">Holdout Lock Verified (SHA-256)</span>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="fig-card">
+          <div class="fig-title">OOF Reliability Curve &amp; Threshold Sweep (63,073 Dev Rows)</div>
+          <img src="figures/calibration_threshold.png" alt="OOF calibration curve and F1 threshold sweep at 0.367" />
+          <p class="fig-cap">Unweighted OOF calibration tracks the diagonal closely (<code>ECE_10 = 0.0130</code>, Brier <code>0.1519</code>). Lowering the decision cutoff from <code>0.50</code> to exact F1-optimum <strong>0.366686</strong> boosts OOF F1 from <code>0.6752</code> to <code>0.7214</code>.</p>
+        </div>
+        <div class="fig-card">
+          <div class="fig-title">Locked Holdout Confusion Matrix &amp; Top 10 Importances</div>
+          <img src="figures/holdout_summary.png" alt="Holdout confusion matrix and top 10 permutation importances" />
+          <p class="fig-cap">On the 16,087 locked holdout bookings, <code>lgbm_tuned</code> catches <strong>80.8%</strong> of cancellations (<code>5,527 / 6,840</code>), driven by legitimate Book Now signals: <code>CustomerType</code> (+0.104), <code>LeadTime</code> (+0.083), and <code>Agent</code> (+0.075).</p>
+        </div>
+      </div>
+
+      <div class="cm-wrap">
+        <div class="cm-grid" role="group" aria-label="Locked holdout confusion matrix at threshold 0.366686">
+          <div></div>
+          <div class="cm-hdr">Pred: Check-Out (0)</div>
+          <div class="cm-hdr">Pred: Canceled (1)</div>
+
+          <div class="cm-hdr">Actual: Check-Out<br>(9,247)</div>
+          <div class="cm-cell cm-tn">
+            <div class="cm-tag">True Negative</div>
+            <div class="cm-val">6,435</div>
+            <div class="cm-pct">69.60% specificity</div>
+          </div>
+          <div class="cm-cell cm-fp">
+            <div class="cm-tag">False Positive</div>
+            <div class="cm-val">2,812</div>
+            <div class="cm-pct">30.40% false alarm</div>
+          </div>
+
+          <div class="cm-hdr">Actual: Canceled<br>(6,840)</div>
+          <div class="cm-cell cm-fn">
+            <div class="cm-tag">False Negative</div>
+            <div class="cm-val">1,313</div>
+            <div class="cm-pct">19.20% missed</div>
+          </div>
+          <div class="cm-cell cm-tp">
+            <div class="cm-tag">True Positive</div>
+            <div class="cm-val">5,527</div>
+            <div class="cm-pct">80.80% recall</div>
+          </div>
+        </div>
+
+        <div class="mini-stats">
+          <h4>Locked Holdout Triple-View &amp; Bootstrap CIs (2,000 Draws)</h4>
+          <div class="stat-line"><span>Row-Weighted AUC (16,087 rows)</span><span>0.8501 [0.8291, 0.8690]</span></div>
+          <div class="stat-line"><span>Block-Uniform AUC (8,003 blocks)</span><span>0.7636 [0.7527, 0.7740]</span></div>
+          <div class="stat-line"><span>Singleton-Only AUC (8,511 rows)</span><span>0.7546 (73.5% recall)</span></div>
+          <div class="stat-line"><span>Holdout PR-AUC / F1 (@0.366686)</span><span>0.8430 / 0.7282</span></div>
+          <div class="stat-line"><span>Holdout Precision / Recall (@0.366686)</span><span>0.6628 / 0.8080</span></div>
+          <div class="stat-line"><span>Holdout Brier / Log Loss</span><span>0.1481 / 0.4473</span></div>
+          <div class="stat-line"><span>vs. Default @0.50 Cutoff</span><span>+1,429 TPs recovered</span></div>
+        </div>
+      </div>
+
+      <h3>All 8 Exported Models in the Live Web App (<code>application/models/classification/</code>)</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Model ID</th>
+              <th>Algorithm</th>
+              <th>Branch</th>
+              <th class="num">Threshold</th>
+              <th class="num">5-Fold CV AUC</th>
+              <th class="num">CV F1</th>
+              <th>Evaluation Source</th>
+              <th>Live App Explanation Mode (<code>explain.py</code>)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="champ-row">
+              <td><strong><code>lgbm_tuned</code></strong> <span class="badge badge-teal">Default</span></td>
+              <td><code>LGBMClassifier</code></td>
+              <td><code>native_cat</code></td>
+              <td class="num">0.366686</td>
+              <td class="num">0.8396</td>
+              <td class="num">0.7169</td>
+              <td><strong><code>locked_holdout</code></strong> (0.8501)</td>
+              <td>Interactive SVG tree path + most influential tree + exact SHAP log-odds</td>
+            </tr>
+            <tr>
+              <td><code>lgbm_baseline</code></td>
+              <td><code>LGBMClassifier</code></td>
+              <td><code>native_cat</code></td>
+              <td class="num">0.3514</td>
+              <td class="num">0.8364</td>
+              <td class="num">0.7170</td>
+              <td><code>cv_only</code></td>
+              <td>Interactive SVG tree path + most influential tree + exact SHAP log-odds</td>
+            </tr>
+            <tr>
+              <td><code>xgboost_tuned</code></td>
+              <td><code>XGBClassifier</code></td>
+              <td><code>native_cat</code></td>
+              <td class="num">0.3108</td>
+              <td class="num">0.8372</td>
+              <td class="num">0.7161</td>
+              <td><code>cv_only</code></td>
+              <td>Interactive SVG tree path + most influential tree + exact SHAP log-odds</td>
+            </tr>
+            <tr>
+              <td><code>xgboost_baseline</code></td>
+              <td><code>XGBClassifier</code></td>
+              <td><code>native_cat</code></td>
+              <td class="num">0.3458</td>
+              <td class="num">0.8354</td>
+              <td class="num">0.7163</td>
+              <td><code>cv_only</code></td>
+              <td>Interactive SVG tree path + most influential tree + exact SHAP log-odds</td>
+            </tr>
+            <tr>
+              <td><code>rf_tuned</code></td>
+              <td><code>RandomForestClassifier</code></td>
+              <td><code>scaled_ohe</code></td>
+              <td class="num">0.3838</td>
+              <td class="num">0.8326</td>
+              <td class="num">0.7116</td>
+              <td><code>cv_only</code></td>
+              <td>Per-tree probability votes + interactive SVG tree drawing &amp; leaf path</td>
+            </tr>
+            <tr>
+              <td><code>rf_baseline</code></td>
+              <td><code>RandomForestClassifier</code></td>
+              <td><code>scaled_ohe</code></td>
+              <td class="num">0.3613</td>
+              <td class="num">0.8285</td>
+              <td class="num">0.7100</td>
+              <td><code>cv_only</code></td>
+              <td>Per-tree probability votes + interactive SVG tree drawing &amp; leaf path</td>
+            </tr>
+            <tr>
+              <td><code>logreg_tuned</code></td>
+              <td><code>LogisticRegression</code></td>
+              <td><code>scaled_ohe</code></td>
+              <td class="num">0.3716</td>
+              <td class="num">0.7963</td>
+              <td class="num">0.6822</td>
+              <td><code>cv_only</code></td>
+              <td>Exact per-feature log-odds shift &amp; odds multiplier (<code>exp(&Delta;)</code>)</td>
+            </tr>
+            <tr>
+              <td><code>logreg_baseline</code></td>
+              <td><code>LogisticRegression</code></td>
+              <td><code>scaled_ohe</code></td>
+              <td class="num">0.3510</td>
+              <td class="num">0.7958</td>
+              <td class="num">0.6830</td>
+              <td><code>cv_only</code></td>
+              <td>Exact per-feature log-odds shift &amp; odds multiplier (<code>exp(&Delta;)</code>)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout callout-teal">
+        <strong>Live Serving Contract &amp; Fair-Test Safeguards:</strong>
+        The FastAPI server (<code>application/backend/server.py</code>), browser UI (<code>classification.js</code>), and CLI (<code>application/main.py</code>) load the 8 <code>scikit-learn 1.8.0</code> pipelines through <code>predictor.py</code>. Uploaded CSVs automatically map <code>Company &rarr; IsCompany</code>, check <code>training_rows.npy</code> (63,073 row hashes) to report both all-row and fair-test (never-seen) scores, plot live calibration curves, and render interactive SVG tree paths, exact SHAP log-odds contributions, or logistic odds multipliers per booking.
+      </div>
+    </section>
+
+    <footer>
+      Overbook &middot; CSE382 Task B (City Hotel H2) &middot; Offline Master Defense Hub &middot; Zero External CDNs
+    </footer>
+
+  </main>
+</div>
+
+<script>
+  (function () {
+    // 1. Archify Level Tabs
+    var tabBtns = document.querySelectorAll(".tab-btn[data-level]");
+    var panels = document.querySelectorAll(".arch-panel");
+    tabBtns.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var lvl = btn.getAttribute("data-level");
+        tabBtns.forEach(function (b) {
+          var active = b === btn;
+          b.classList.toggle("active", active);
+          b.setAttribute("aria-selected", active ? "true" : "false");
+        });
+        panels.forEach(function (p) {
+          p.classList.toggle("active", p.id === "panel-" + lvl);
+        });
+      });
+    });
+
+    // 2. Banned Columns Category Filter
+    var filterBtns = document.querySelectorAll("#ban-filters .filter-btn");
+    var banRows = document.querySelectorAll("#banned-table tbody tr");
+    filterBtns.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var cat = btn.getAttribute("data-cat");
+        filterBtns.forEach(function (b) { b.classList.toggle("active", b === btn); });
+        banRows.forEach(function (row) {
+          var show = cat === "all" || row.getAttribute("data-cat") === cat;
+          row.classList.toggle("hidden-row", !show);
+        });
+      });
+    });
+
+    // 3. Sidebar Scroll-Spy
+    var navLinks = document.querySelectorAll("#sidebar-nav .sb-link");
+    var sections = Array.from(navLinks).map(function (link) {
+      var id = link.getAttribute("href").slice(1);
+      return document.getElementById(id);
+    }).filter(Boolean);
+
+    function updateActiveNav() {
+      var scrollPos = window.scrollY + 140;
+      var currentId = sections[0] ? sections[0].id : "";
+      for (var i = 0; i < sections.length; i++) {
+        if (sections[i].offsetTop <= scrollPos) {
+          currentId = sections[i].id;
+        }
+      }
+      navLinks.forEach(function (link) {
+        link.classList.toggle("active", link.getAttribute("href") === "#" + currentId);
+      });
+    }
+
+    window.addEventListener("scroll", updateActiveNav, { passive: true });
+    updateActiveNav();
+  })();
+</script>
+</body>
+</html>

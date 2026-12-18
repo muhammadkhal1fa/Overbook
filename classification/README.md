@@ -18,6 +18,7 @@ classification/
 │   ├── step7_export.py          SHA-256 verified export to application/models/classification/
 │   └── step8_report.py          render pipeline markdown summary from disk results
 ├── docs/                        visual project map, reports, interactive evidence, and diagrams
+│   ├── MASTER-CLASSIFICATION.html  complete interactive defense & explanation hub (start here)
 │   ├── PROJECT-MAP.html         offline visual map of classification/ + application/
 │   ├── CLASSIFICATION-REPORT.pdf
 │   ├── CLASSIFICATION-REPORT.md
@@ -79,6 +80,7 @@ Only the CV-selected champion (`lgbm_tuned`) was evaluated on the single-use loc
 
 ## Documentation & Diagrams
 
+- **Master Classification Defense Hub (Start Here):** [`docs/MASTER-CLASSIFICATION.html`](docs/MASTER-CLASSIFICATION.html) — complete interactive defense guide (rubric checklist, L0–L4 Archify switcher, leak proofs, Optuna, PCA/LDA, holdout audit, and live app)
 - **Offline Visual Project Map:** [`docs/PROJECT-MAP.html`](docs/PROJECT-MAP.html)
 - **Technical Report (PDF):** [`docs/CLASSIFICATION-REPORT.pdf`](docs/CLASSIFICATION-REPORT.pdf) (Markdown source: [`docs/CLASSIFICATION-REPORT.md`](docs/CLASSIFICATION-REPORT.md))
 - **Interactive Evidence Dashboard:** [`docs/DATA-EVIDENCE.html`](docs/DATA-EVIDENCE.html)
