@@ -2,8 +2,7 @@
 
 \usepackage[margin=1in]{geometry}
 \usepackage{booktabs}
-\usepackage{amsmath}
-\usepackage{amssymb}
+\usepackage{textcomp}
 \usepackage{graphicx}
 \usepackage{xcolor}
 \usepackage{hyperref}
@@ -72,7 +71,7 @@
 \thispagestyle{empty}
 
 \begin{abstract}
-This technical report documents the system architecture, methodological decisions, empirical evaluations, and single-use locked holdout audit for the Overbook Task B binary classification system on the City Hotel booking dataset. The operational objective is to predict whether an incoming room reservation will ultimately be canceled or result in a no-show ($\texttt{IsCanceled} = 1$) versus checking out ($\texttt{IsCanceled} = 0$) at the exact instant a guest clicks ``Book Now'', strictly prior to room assignment, check-in, or post-booking Property Management System (PMS) updates. Enforcing a 16-column leakage firewall and excluding calendar year from model inputs leaves 17 pre-booking raw fields, which are transformed into 22 clean model columns (13 numeric and 9 categorical) through two strictly unsupervised preprocessing branches with zero target encoding. Across 79,330 raw records, conservative glitch filtering drops 170 physically impossible entries, yielding 79,160 valid bookings (41.79\% canceled). Using coarse reservation-event grouping to eliminate multi-room block leakage, a stratified 5-fold outer split produces 63,073 development rows and a SHA-256-locked 16,087-row holdout partition with zero group overlap. Following 175 Optuna tuning trials and 15-fold paired cross-validation across eight model variants spanning four algorithmic families, tuned LightGBM (\texttt{lgbm\_tuned}) is selected strictly on cross-validation with a mean ROC-AUC of $0.8407 \pm 0.0075$, PR-AUC of $0.8282$, Brier score of $0.1525$, Log Loss of $0.4611$, and out-of-fold $\mathrm{ECE}_{10}$ of $0.0130$. At the pre-registered out-of-fold $F_1$-optimal decision threshold of $0.366686$, the single-use locked holdout audit achieves $\text{ROC-AUC} = 0.85008$, $\text{PR-AUC} = 0.84303$, $F_1 = 0.72824$, $\text{Accuracy} = 0.74358$, $\text{Precision} = 0.66279$, $\text{Recall} = 0.80804$, $\text{Brier} = 0.14814$, and $\text{Log Loss} = 0.44732$. All eight model variants (four tuned and four baseline) are exported within immutable serving pipelines to guarantee zero train--serve skew in the live web and command-line application.
+This technical report documents the system architecture, methodological decisions, empirical evaluations, and single-use locked holdout audit for the Overbook Task B binary classification system on the City Hotel booking dataset. The operational objective is to predict whether an incoming room reservation will ultimately be canceled or result in a no-show (\texttt{IsCanceled} = 1) versus checking out (\texttt{IsCanceled} = 0) at the exact instant a guest clicks ``Book Now'', strictly prior to room assignment, check-in, or post-booking Property Management System (PMS) updates. Enforcing a 16-column leakage firewall and excluding calendar year from model inputs leaves 17 pre-booking raw fields, which are transformed into 22 clean model columns (13 numeric and 9 categorical) through two strictly unsupervised preprocessing branches with zero target encoding. Across 79,330 raw records, conservative glitch filtering drops 170 physically impossible entries, yielding 79,160 valid bookings (41.79\% canceled). Using coarse reservation-event grouping to eliminate multi-room block leakage, a stratified 5-fold outer split produces 63,073 development rows and a SHA-256-locked 16,087-row holdout partition with zero group overlap. Following 175 Optuna tuning trials and 15-fold paired cross-validation across eight model variants spanning four algorithmic families, tuned LightGBM (\texttt{lgbm\_tuned}) is selected strictly on cross-validation with a mean ROC-AUC of 0.8407 \textpm{} 0.0075, PR-AUC of 0.8282, Brier score of 0.1525, Log Loss of 0.4611, and out-of-fold 10-bin Expected Calibration Error (ECE) of 0.0130. At the pre-registered out-of-fold F1-optimal decision threshold of 0.366686, the single-use locked holdout audit achieves ROC-AUC = 0.85008, PR-AUC = 0.84303, F1 = 0.72824, Accuracy = 0.74358, Precision = 0.66279, Recall = 0.80804, Brier = 0.14814, and Log Loss = 0.44732. All eight model variants (four tuned and four baseline) are exported within immutable serving pipelines to guarantee zero train--serve skew in the live web and command-line application.
 \end{abstract}
 
 \tableofcontents
@@ -82,7 +81,7 @@ This technical report documents the system architecture, methodological decision
 \section{Executive Summary \& Problem Definition}
 \label{sec:exec}
 
-Overbook Task B addresses pre-booking cancellation risk estimation for the City Hotel property. Let $y_i \in \{0, 1\}$ denote the binary outcome \texttt{IsCanceled} for reservation $i$, where $y_i = 1$ combines explicit cancellations and guest no-shows, and $y_i = 0$ corresponds to completed check-outs. Combining cancellations and no-shows into a single positive class reflects the operational reality of hotel revenue management: both outcomes leave a committed room unoccupied on the night of arrival.
+Overbook Task B addresses pre-booking cancellation risk estimation for the City Hotel property. Each reservation carries a binary outcome \texttt{IsCanceled}: positive (1) combines explicit cancellations and guest no-shows, while negative (0) corresponds to completed check-outs. Combining cancellations and no-shows into a single positive class reflects the operational reality of hotel revenue management: both outcomes leave a committed room unoccupied on the night of arrival.
 
 Every modeling decision in this project is governed by a single product boundary: predictions must be generated at the exact instant the guest clicks \textbf{Book Now}. At that moment, downstream Property Management System (PMS) events---such as room assignment, booking modifications, waitlist duration, parking allocation, special requests logged before arrival, and final reservation status---have not occurred or cannot be trusted as point-in-time signals.
 
@@ -99,12 +98,12 @@ Table~\ref{tab:executive-summary} summarizes the end-to-end milestones and verif
 \toprule
 \textbf{Pipeline Stage} & \textbf{Scope} & \textbf{Key Result / Verified Metric} \\
 \midrule
-Raw \& Clean Dataset & City Hotel (31 source cols) & 79,330 raw $\to$ 170 glitches removed $\to$ 79,160 clean (41.79\% canceled) \\
-Coarse-Grouped Split & Stratified 5-fold ($s=42$) & 63,073 dev (41.60\% pos.) and 16,087 locked holdout (42.52\% pos.), 0 overlaps \\
-Leakage Firewall & Strict Book Now contract & 16 banned cols; 17 raw $\to$ 6 engineered $\to$ 22 model cols (13 num., 9 cat.) \\
-15-Fold CV Champion & \texttt{lgbm\_tuned} ($3 \times 5$ folds) & ROC-AUC $0.8407 \pm 0.0075$, PR-AUC $0.8282$, Brier $0.1525$, Log Loss $0.4611$ \\
-OOF Calibration & \texttt{lgbm\_tuned} (5 folds, $s=42$) & $\mathrm{ECE}_{10} = 0.0130$, Brier $0.1519$, threshold $0.366686$ ($F_1 = 0.721377$) \\
-Locked Holdout Audit & 16,087 rows (lock verified) & ROC-AUC $0.85008$, PR-AUC $0.84303$, $F_1 = 0.72824$ at $0.366686$ \\
+Raw \& Clean Dataset & City Hotel (31 source cols) & 79,330 raw \textrightarrow{} 170 glitches removed \textrightarrow{} 79,160 clean (41.79\% canceled) \\
+Coarse-Grouped Split & Stratified 5-fold (seed 42) & 63,073 dev (41.60\% pos.) and 16,087 locked holdout (42.52\% pos.), 0 overlaps \\
+Leakage Firewall & Strict Book Now contract & 16 banned cols; 17 raw \textrightarrow{} 6 engineered \textrightarrow{} 22 model cols (13 num., 9 cat.) \\
+15-Fold CV Champion & \texttt{lgbm\_tuned} (3 \texttimes{} 5 folds) & ROC-AUC 0.8407 \textpm{} 0.0075, PR-AUC 0.8282, Brier 0.1525, Log Loss 0.4611 \\
+OOF Calibration & \texttt{lgbm\_tuned} (5 folds, seed 42) & 10-bin ECE 0.0130, Brier 0.1519, threshold 0.366686 (F1 = 0.721377) \\
+Locked Holdout Audit & 16,087 rows (lock verified) & ROC-AUC 0.85008, PR-AUC 0.84303, F1 = 0.72824 at 0.366686 \\
 Served App Bundle & Live web \& CLI registry & 8 exported models (\texttt{lgbm\_tuned} default, 2,300,102 B), 49 passing tests \\
 \bottomrule
 \end{tabularx}
@@ -137,40 +136,40 @@ As illustrated in Figure~\ref{fig:arch-l1}, the architecture is organized across
 
 \subsection{Single-Hotel Scope and Operational Target}
 
-Modeling focuses exclusively on the City Hotel booking stream rather than pooling City Hotel and Resort Hotel records together. A single-property scope prevents cross-property regime mixing across room taxonomies, deposit practices, corporate contracting mixes, and baseline cancellation rates. Across the 79,330 raw City Hotel rows and 31 source columns, the raw target rate is $0.417270$ (41.73\%). Because over two-fifths of incoming bookings belong to the positive class, raw accuracy is insufficient as a primary criterion; model evaluation instead centers on ranking discrimination (ROC-AUC and PR-AUC), probability calibration (Brier score, Log Loss, and 10-bin Expected Calibration Error), and thresholded $F_1$.
+Modeling focuses exclusively on the City Hotel booking stream rather than pooling City Hotel and Resort Hotel records together. A single-property scope prevents cross-property regime mixing across room taxonomies, deposit practices, corporate contracting mixes, and baseline cancellation rates. Across the 79,330 raw City Hotel rows and 31 source columns, the raw target rate is 0.417270 (41.73\%). Because over two-fifths of incoming bookings belong to the positive class, raw accuracy is insufficient as a primary criterion; model evaluation instead centers on ranking discrimination (ROC-AUC and PR-AUC), probability calibration (Brier score, Log Loss, and 10-bin Expected Calibration Error), and thresholded F1.
 
 \subsection{Conservative PMS Glitch Filtering}
 
-Aggressive outlier pruning risks discarding genuine hotel operations---for instance, complimentary or package bookings with $\texttt{ADR} = 0$, or adjoining family rooms booked under $\texttt{Adults} = 0$ with $\texttt{Children} + \texttt{Babies} > 0$. Accordingly, the data cleaning stage removes only physically impossible PMS glitches, dropping exactly 170 of 79,330 rows (0.21\%):
+Aggressive outlier pruning risks discarding genuine hotel operations---for instance, complimentary or package bookings with a nightly rate of zero (\texttt{ADR} = 0), or adjoining family rooms booked under zero adults (\texttt{Adults} = 0) with children or babies present. Accordingly, the data cleaning stage removes only physically impossible PMS glitches, dropping exactly 170 of 79,330 rows (0.21\%):
 \begin{itemize}
-  \item \textbf{167 rows} with zero total occupants ($\texttt{Adults} + \texttt{Children} + \texttt{Babies} \le 0$);
-  \item \textbf{2 rows} with anomalous infant counts ($\texttt{Babies} > 4$, specifically 9 and 10);
-  \item \textbf{1 row} with an extreme nightly rate entry error ($\texttt{ADR} > 1000$, specifically 5,400);
-  \item \textbf{0 rows} with negative rates ($\texttt{ADR} < 0$).
+  \item \textbf{167 rows} with zero total occupants (sum of adults, children, and babies at most zero);
+  \item \textbf{2 rows} with anomalous infant counts (more than 4 babies, specifically 9 and 10);
+  \item \textbf{1 row} with an extreme nightly rate entry error (\texttt{ADR} above 1,000, specifically 5,400);
+  \item \textbf{0 rows} with negative nightly rates (\texttt{ADR} below 0).
 \end{itemize}
 
-This conservative filter preserves 79,160 clean bookings with a target rate of $0.417863$ (41.79\%). Standardizing raw values trims surrounding whitespace across all columns, maps textual missingness sentinels (\texttt{NULL}, \texttt{N/A}, \texttt{NA}, \texttt{NAN}, \texttt{NONE}, \texttt{?}, \texttt{-}, and empty strings) to missing values, strips float-coerced \texttt{.0} suffixes from numeric travel-agent identifiers, and converts the 95\%-missing \texttt{Company} identifier into a binary indicator \texttt{IsCompany} ($1$ if present, $0$ otherwise) prior to banning the raw identifier.
+This conservative filter preserves 79,160 clean bookings with a target rate of 0.417863 (41.79\%). Standardizing raw values trims surrounding whitespace across all columns, maps textual missingness sentinels (\texttt{NULL}, \texttt{N/A}, \texttt{NA}, \texttt{NAN}, \texttt{NONE}, \texttt{?}, \texttt{-}, and empty strings) to missing values, strips float-coerced \texttt{.0} suffixes from numeric travel-agent identifiers, and converts the 95\%-missing \texttt{Company} identifier into a binary indicator \texttt{IsCompany} (1 if present, 0 otherwise) prior to banning the raw identifier.
 
 \subsection{Multi-Room Block Structure and Coarse Reservation Grouping}
 
 The City Hotel booking stream contains substantial multi-room block structure driven by travel agencies, tour operators, and corporate accounts whose rooms share a common reservation fate. Across the 79,160 clean rows, exact matching on all 17 pre-booking fields yields 48,898 fine booking profiles:
 \begin{itemize}
-  \item \textbf{42,013 fine singletons} ($\text{fine block size} = 1$), exhibiting a \textbf{29.99\%} cancellation rate;
-  \item \textbf{37,147 rows in multi-row fine blocks} ($\text{fine block size} > 1$, up to a maximum block size of 180 rooms), exhibiting a \textbf{55.13\%} cancellation rate.
+  \item \textbf{42,013 fine singletons} (fine block size equal to 1), exhibiting a \textbf{29.99\%} cancellation rate;
+  \item \textbf{37,147 rows in multi-row fine blocks} (fine block size greater than 1, up to a maximum block size of 180 rooms), exhibiting a \textbf{55.13\%} cancellation rate.
 \end{itemize}
 
-Deduplicating multi-room rows to enforce statistical independence would depress the training base rate from 41.79\% down toward $\approx 30\%$, severely under-predicting cancellation probabilities on the live booking stream. Conversely, naive random row splitting would scatter twin rooms from the same group booking across both training and validation folds, allowing models to memorize block identities rather than generalizable cancellation behavior.
+Deduplicating multi-room rows to enforce statistical independence would depress the training base rate from 41.79\% down toward roughly 30\%, severely under-predicting cancellation probabilities on the live booking stream. Conversely, naive random row splitting would scatter twin rooms from the same group booking across both training and validation folds, allowing models to memorize block identities rather than generalizable cancellation behavior.
 
 To solve both problems simultaneously, the pipeline adopts a \textbf{Keep All, Group Coarsely} strategy:
 \begin{enumerate}
   \item All 79,160 valid room bookings are retained so empirical priors and predicted risk probabilities match the operational City Hotel stream.
-  \item Whenever an \texttt{Agent} identifier is present or \texttt{MarketSegment} belongs to $\{\text{Groups}, \text{Offline TA/TO}, \text{Online TA}, \text{Corporate}\}$, rows are assigned a coarse reservation-event key defined by the 4-tuple $(\text{agent}, \text{arrival\_date}, \text{booking\_date}, \text{segment})$, where $\text{booking\_date} = \text{arrival\_date} - \text{LeadTime}$. This links sibling rooms from the same agency booking event even when room types, guest counts, or rates differ across rooms. Direct individual bookings fall back to the fine 17-field profile so unrelated walk-in guests are not merged.
+  \item Whenever an \texttt{Agent} identifier is present or \texttt{MarketSegment} belongs to Groups, Offline TA/TO, Online TA, or Corporate, rows are assigned a coarse reservation-event key built from four attributes: travel agent, arrival date, implied booking date (computed by subtracting lead time from arrival date), and market segment. This links sibling rooms from the same agency booking event even when room types, guest counts, or rates differ across rooms. Direct individual bookings fall back to the fine 17-field profile so unrelated walk-in guests are not merged.
   \item Collapsing fine profiles into reservation events reduces 48,898 fine groups to \textbf{39,397 coarse groups}, capturing \textbf{2,526 coarse agency blocks} that would otherwise straddle a fine-only split.
 \end{enumerate}
 
 \subsection{Stratified Coarse-Grouped Split and SHA-256 Lock}
 
-The outer split applies 5-fold \texttt{StratifiedGroupKFold} ($\text{seed} = 42$) keyed by the coarse reservation-event identifier. Fold 0 forms the single-use locked holdout partition (16,087 rows), while Folds 1--4 form the development partition (63,073 rows). Automated assertions verify \textbf{0 coarse-group overlaps} and \textbf{0 fine-group overlaps} between development and holdout. Upon creation, the holdout partition is locked read-only and recorded under a cryptographic SHA-256 fingerprint. Table~\ref{tab:dataset-splits} summarizes the partition statistics.
+The outer split applies 5-fold \texttt{StratifiedGroupKFold} (seed 42) keyed by the coarse reservation-event identifier. Fold 0 forms the single-use locked holdout partition (16,087 rows), while Folds 1--4 form the development partition (63,073 rows). Automated assertions verify \textbf{0 coarse-group overlaps} and \textbf{0 fine-group overlaps} between development and holdout. Upon creation, the holdout partition is locked read-only and recorded under a cryptographic SHA-256 fingerprint. Table~\ref{tab:dataset-splits} summarizes the partition statistics.
 
 \begin{table}[H]
 \centering
@@ -215,7 +214,7 @@ Strict compliance with the Book Now boundary requires banning not only explicit 
 \toprule
 \textbf{Leakage Category} & \textbf{Excluded Columns} & \textbf{Technical Justification} \\
 \midrule
-Direct Leaks (CSE382 \S~16) & \texttt{ReservationStatus}, \texttt{ReservationStatusDate} & Post-outcome stay/cancellation status and final status timestamp; directly reveal the target. \\
+Direct Leaks (CSE382 Sec.\ 16) & \texttt{ReservationStatus}, \texttt{ReservationStatusDate} & Post-outcome stay/cancellation status and final status timestamp; directly reveal the target. \\
 Post-Booking PMS & \texttt{AssignedRoomType}, \texttt{BookingChanges}, \texttt{DaysInWaitingList} & Determined after initial submission via room allocation, reservation amendments, or waitlist processing. \\
 Corrupt Calendar & \texttt{ArrivalDateWeekNumber} & Disagrees with the true calendar arrival date in 53.8\% of dataset rows. \\
 ID / Target / Index & \texttt{Company}, \texttt{IsCanceled}, \texttt{SourceRowNumber} & \texttt{Company} (95\% missing) converted to binary \texttt{IsCompany}; target excluded from inputs; row index barred. \\
@@ -223,6 +222,15 @@ Indirect / PMS Artifacts (7 columns) & \texttt{RequiredCarParkingSpaces}, \textt
 \bottomrule
 \end{tabularx}
 \end{table}
+
+Figure~\ref{fig:leakage-grouping} quantifies both integrity gates together: removing the seven indirect and PMS-snapshot columns eliminates 0.0958 of artificial ROC-AUC inflation (dropping apparent CV from 0.9365 to an honest 0.8407 CV and 0.8501 locked holdout), while triple-view scoring separates operational stream discrimination from block-uniform and novel-singleton generalization across multi-room agency blocks (55.1\% cancellation rate) versus singletons (30.0\%).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig2_leakage_grouping.png}
+\caption{Leakage firewall impact (left: removing 7 indirect PMS leaks drops apparent CV from 0.9365 to honest 0.8407 / 0.8501 holdout) and coarse-grouped triple-view generalization for tuned LightGBM (right: Row-Weighted 0.8407, Block-Uniform 0.7610, and Singleton-Only 0.7503).}
+\label{fig:leakage-grouping}
+\end{figure}
 
 \subsection{Key Modeling Exclusions and Retentions}
 
@@ -239,26 +247,26 @@ After converting \texttt{Company} to \texttt{IsCompany}, the 17 raw pre-booking 
 \begin{itemize}
   \item \textbf{9 Retained Raw Numeric Fields:} \texttt{LeadTime}, \texttt{ArrivalDateDayOfMonth}, \texttt{StaysInWeekendNights}, \texttt{StaysInWeekNights}, \texttt{Adults}, \texttt{Children}, \texttt{Babies}, \texttt{ADR}, and \texttt{IsCompany}.
   \item \textbf{7 Retained Raw Categorical Fields:} \texttt{ArrivalDateMonth}, \texttt{Meal}, \texttt{MarketSegment}, \texttt{DistributionChannel}, \texttt{ReservedRoomType}, \texttt{Agent}, and \texttt{CustomerType}.
-  \item \textbf{4 Engineered Numeric Features:} Stay duration $\texttt{TotalNights} = \texttt{StaysInWeekendNights} + \texttt{StaysInWeekNights}$, total booking value $\texttt{TotalStayCost} = \texttt{ADR} \times \texttt{TotalNights}$, and circular seasonality coordinates placing December adjacent to January:
-  \begin{equation}
-    \texttt{ArrivalMonthSin} = \sin\!\left(\frac{2\pi(m - 1)}{12}\right), \qquad
-    \texttt{ArrivalMonthCos} = \cos\!\left(\frac{2\pi(m - 1)}{12}\right),
-  \end{equation}
-  where $m \in \{1, \dots, 12\}$ is the integer calendar month mapped from \texttt{ArrivalDateMonth}.
+  \item \textbf{4 Engineered Numeric Features:} Stay duration \texttt{TotalNights} (sum of weekend and week nights), total booking value \texttt{TotalStayCost} (quoted nightly rate multiplied by total nights), and circular seasonality coordinates \texttt{ArrivalMonthSin} and \texttt{ArrivalMonthCos} obtained by mapping the calendar month onto a 12-month unit circle via sine and cosine waves so that December and January sit adjacent to one another without a boundary jump.
   \item \textbf{2 Engineered Categorical Features:} \texttt{ArrivalDayOfWeek} (\texttt{Mon}--\texttt{Sun}) capturing weekday versus weekend arrival behavior without exposing year, and \texttt{Agent\_MarketSegment} concatenating \texttt{Agent} and \texttt{MarketSegment} to provide linear models an explicit agency-by-channel interaction.
 \end{itemize}
 
 \subsection{Two Unsupervised Preprocessing Branches}
 
-All fold statistics (medians, scalers, and category vocabularies) are learned strictly inside each training fold with \textbf{zero target encoding}. Rare levels across all 9 categorical columns are handled by \texttt{RareCategoryGrouper} with a minimum training-fold frequency threshold of $\text{min\_frequency} = 10$. Crucially, \texttt{RareCategoryGrouper} keeps \texttt{Missing} (such as direct bookings with no travel agent) strictly separate from \texttt{\_\_OTHER\_\_} (rare or unseen travel agencies appearing fewer than 10 times in the training fold), locking fixed \texttt{Categorical} vocabularies across training and serving:
+All fold statistics (medians, scalers, and category vocabularies) are learned strictly inside each training fold with \textbf{zero target encoding}. Rare levels across all 9 categorical columns are handled by \texttt{RareCategoryGrouper} with a minimum training-fold frequency threshold of 10 occurrences. Crucially, \texttt{RareCategoryGrouper} keeps \texttt{Missing} (such as direct bookings with no travel agent) strictly separate from \texttt{\_\_OTHER\_\_} (rare or unseen travel agencies appearing fewer than 10 times in the training fold), locking fixed \texttt{Categorical} vocabularies across training and serving:
 \begin{itemize}
-  \item \textbf{\texttt{native\_cat} Branch (LightGBM, XGBoost):} Median imputation with binary missingness indicators on the 13 numeric columns, plus \texttt{RareCategoryGrouper} ($\text{min\_frequency} = 10$) on the 9 categorical columns, preserving named categorical dtypes for native tree splitting without one-hot dilution.
-  \item \textbf{\texttt{scaled\_ohe} Branch (Logistic Regression, Random Forest, PCA, LDA):} Median imputation with missingness indicators on all 13 numeric columns; heavy-tail compression via
-  \begin{equation}
-    \operatorname{signed\_log1p}(x) = \operatorname{sign}(x)\ln(1 + |x|)
-  \end{equation}
-  followed by \texttt{RobustScaler} on the three skewed monetary and duration columns (\texttt{LeadTime}, \texttt{ADR}, \texttt{TotalStayCost}); \texttt{StandardScaler} on the remaining 10 numeric columns; and \texttt{RareCategoryGrouper} ($\text{min\_frequency} = 10$) followed by dense one-hot encoding (\texttt{OneHotEncoder}) across the 9 categorical columns. On the 63,073-row development partition, \texttt{scaled\_ohe} expands the 22 model columns into \textbf{326 dense features}.
+  \item \textbf{\texttt{native\_cat} Branch (LightGBM, XGBoost):} Median imputation with binary missingness indicators on the 13 numeric columns, plus \texttt{RareCategoryGrouper} (minimum frequency 10) on the 9 categorical columns, preserving named categorical dtypes for native tree splitting without one-hot dilution.
+  \item \textbf{\texttt{scaled\_ohe} Branch (Logistic Regression, Random Forest, PCA, LDA):} Median imputation with missingness indicators on all 13 numeric columns; signed logarithmic compression (preserving sign while taking the logarithm of one plus magnitude) followed by \texttt{RobustScaler} on the three right-skewed monetary and duration columns (\texttt{LeadTime}, \texttt{ADR}, \texttt{TotalStayCost}); \texttt{StandardScaler} on the remaining 10 numeric columns; and \texttt{RareCategoryGrouper} (minimum frequency 10) followed by dense one-hot encoding (\texttt{OneHotEncoder}) across the 9 categorical columns. On the 63,073-row development partition, \texttt{scaled\_ohe} expands the 22 model columns into \textbf{326 dense features}.
 \end{itemize}
+
+Figure~\ref{fig:eda-features} provides the empirical justification on the 63,073 development bookings for both engineering choices: arrival weekday exhibits a 14.1 percentage-point cancellation spread (33.9\% on Sunday to 48.0\% on Thursday), while raw \texttt{LeadTime} is strongly right-skewed (skewness +1.41; median 49 days for completed stays versus 116 days for cancellations) and compresses cleanly under signed logarithmic transformation for linear and distance-sensitive models.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig1_eda_features.png}
+\caption{Development data exploration (63,073 bookings): cancellation rate variation across derived arrival weekdays (left) and right-skewed lead-time distributions before and after signed logarithmic compression (right).}
+\label{fig:eda-features}
+\end{figure}
 
 % ============================================================================
 \section{Model Selection, Hyperparameter Tuning \& 15-Fold CV Comparison}
@@ -277,13 +285,13 @@ All hyperparameter tuning, model comparison, dimensionality diagnostics, calibra
 
 To span complementary inductive biases while maintaining deterministic CPU reproducibility, four canonical model families---each paired with a default \texttt{baseline} and an Optuna \texttt{tuned} variant, yielding \textbf{8 registered variants}---were evaluated:
 \begin{enumerate}
-  \item \textbf{Linear Reference (\texttt{LogisticRegression} + \texttt{scaled\_ohe}):} Additive log-odds baseline over the 326 scaled and one-hot features ($\text{max\_iter} = 2000$).
+  \item \textbf{Linear Reference (\texttt{LogisticRegression} + \texttt{scaled\_ohe}):} Additive log-odds baseline over the 326 scaled and one-hot features (maximum 2,000 iterations).
   \item \textbf{Bagging Ensemble (\texttt{RandomForestClassifier} + \texttt{scaled\_ohe}):} Variance-reducing forest of randomized decision trees capturing nonlinear interactions without boosting.
   \item \textbf{Leaf-Wise Histogram Boosting (\texttt{LGBMClassifier} + \texttt{native\_cat}):} Native categorical splitting via locked pandas categories (\texttt{min\_data\_per\_group}, \texttt{cat\_smooth}), avoiding one-hot sparsity across high-cardinality \texttt{Agent} levels.
   \item \textbf{Depth-Wise Histogram Boosting (\texttt{XGBClassifier} + \texttt{native\_cat}):} Depth-wise histogram gradient boosting with native categorical partitioning (\texttt{tree\_method="hist"}, \texttt{enable\_categorical=True}, \texttt{max\_cat\_to\_onehot=8}).
 \end{enumerate}
 
-Bayesian hyperparameter optimization executed \textbf{175 completed Optuna trials} across the four families on 5-fold coarse-grouped CV ($\text{seed} = 42$) using a multivariate TPE sampler (\texttt{n\_startup\_trials=8}) and median pruning (\texttt{n\_startup\_trials=5}, \texttt{n\_warmup\_steps=3}) to maximize 5-fold mean row-weighted ROC-AUC. Table~\ref{tab:optuna-tuning} records the tuning summary and frozen optimal hyperparameters.
+Bayesian hyperparameter optimization executed \textbf{175 completed Optuna trials} across the four families on 5-fold coarse-grouped CV (seed 42) using a multivariate TPE sampler (8 startup trials) and median pruning (5 startup trials, 3 warmup steps) to maximize 5-fold mean row-weighted ROC-AUC. Table~\ref{tab:optuna-tuning} records the tuning summary and frozen optimal hyperparameters.
 
 \begin{table}[H]
 \centering
@@ -294,45 +302,45 @@ Bayesian hyperparameter optimization executed \textbf{175 completed Optuna trial
 \toprule
 \textbf{Family} & \textbf{Branch} & \textbf{Completed / Pruned} & \textbf{Best 5-Fold AUC} & \textbf{Frozen Tuned Hyperparameters} \\
 \midrule
-\texttt{logreg} & \texttt{scaled\_ohe} & 40 / 4 & 0.799892 & $C = 0.22103$, $L_2$ penalty, \texttt{lbfgs}, $\text{max\_iter}=2000$ \\
-\texttt{rf} & \texttt{scaled\_ohe} & 25 / 0 & 0.835592 & $\text{n\_estimators}=313$, $\text{max\_depth}=16$, $\text{min\_samples\_leaf}=5$, $\text{max\_features}=0.3$, Gini \\
-\texttt{lgbm} & \texttt{native\_cat} & 60 / 1 & 0.842343 & $\text{n\_estimators}=1044$, $\eta=0.01288$, $\text{num\_leaves}=45$, $\text{min\_child\_samples}=29$, $\text{subsample}=0.7825$ ($\text{freq}=1$), $\text{colsample\_bytree}=0.6252$, $\alpha=0.00325$, $\lambda=0.5717$, $\text{min\_data\_per\_group}=86$, $\text{cat\_smooth}=23.079$ \\
-\texttt{xgboost} & \texttt{native\_cat} & 50 / 0 & 0.842745 & $\text{n\_estimators}=400$, $\eta=0.02684$, $\text{max\_depth}=8$, $\text{min\_child\_weight}=8.806$, $\text{subsample}=0.7109$, $\text{colsample\_bytree}=0.9937$, $\lambda=0.1897$, $\alpha=0.7232$, $\gamma=1.8390$ \\
+\texttt{logreg} & \texttt{scaled\_ohe} & 40 / 4 & 0.799892 & C = 0.22103, L2 penalty, \texttt{lbfgs}, max iterations = 2000 \\
+\texttt{rf} & \texttt{scaled\_ohe} & 25 / 0 & 0.835592 & 313 trees, max depth = 16, min samples leaf = 5, max features = 0.3, Gini \\
+\texttt{lgbm} & \texttt{native\_cat} & 60 / 1 & 0.842343 & 1044 trees, learning rate = 0.01288, 45 leaves, min child samples = 29, subsample = 0.7825 (freq 1), colsample = 0.6252, L1 = 0.00325, L2 = 0.5717, min data per group = 86, cat smooth = 23.079 \\
+\texttt{xgboost} & \texttt{native\_cat} & 50 / 0 & 0.842745 & 400 trees, learning rate = 0.02684, max depth = 8, min child weight = 8.806, subsample = 0.7109, colsample = 0.9937, L2 = 0.1897, L1 = 0.7232, gamma = 1.8390 \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
 \subsection{15-Fold Paired Cross-Validation Matrix}
 
-Because a single 5-fold seed can exhibit split variance across large agency blocks, all eight variants were evaluated across \textbf{3 seeds $\times$ 5 folds = 15 paired coarse-grouped folds} (seeds 42, 7, and 2026; 120 of 120 fold evaluations completed with zero failures). Paired tuning gains over baselines were consistent across folds:
+Because a single 5-fold seed can exhibit split variance across large agency blocks, all eight variants were evaluated across \textbf{3 seeds \texttimes{} 5 folds = 15 paired coarse-grouped folds} (seeds 42, 7, and 2026; 120 of 120 fold evaluations completed with zero failures). Paired tuning gains over baselines were consistent across folds:
 \begin{itemize}
-  \item \texttt{logreg\_baseline} $\to$ \texttt{logreg\_tuned}: $+0.0006 \pm 0.0010$ ROC-AUC (12 of 15 fold wins);
-  \item \texttt{rf\_baseline} $\to$ \texttt{rf\_tuned}: $+0.0034 \pm 0.0042$ ROC-AUC (13 of 15 fold wins);
-  \item \texttt{lgbm\_baseline} $\to$ \texttt{lgbm\_tuned}: \textbf{$+0.0043 \pm 0.0048$} ROC-AUC (13 of 15 fold wins);
-  \item \texttt{xgboost\_baseline} $\to$ \texttt{xgboost\_tuned}: $+0.0028 \pm 0.0031$ ROC-AUC (12 of 15 fold wins).
+  \item \texttt{logreg\_baseline} \textrightarrow{} \texttt{logreg\_tuned}: +0.0006 \textpm{} 0.0010 ROC-AUC (12 of 15 fold wins);
+  \item \texttt{rf\_baseline} \textrightarrow{} \texttt{rf\_tuned}: +0.0034 \textpm{} 0.0042 ROC-AUC (13 of 15 fold wins);
+  \item \texttt{lgbm\_baseline} \textrightarrow{} \texttt{lgbm\_tuned}: \textbf{+0.0043 \textpm{} 0.0048} ROC-AUC (13 of 15 fold wins);
+  \item \texttt{xgboost\_baseline} \textrightarrow{} \texttt{xgboost\_tuned}: +0.0028 \textpm{} 0.0031 ROC-AUC (12 of 15 fold wins).
 \end{itemize}
 
-Table~\ref{tab:cv-matrix} presents the full 15-fold mean metrics for all eight variants. Note that thresholded metrics in this matrix use the standard $0.50$ reference cutoff prior to out-of-fold threshold optimization.
+Table~\ref{tab:cv-matrix} presents the full 15-fold mean metrics for all eight variants. Note that thresholded metrics in this matrix use the standard 0.50 reference cutoff prior to out-of-fold threshold optimization.
 
 \begin{table}[H]
 \centering
-\caption{Full 15-fold paired coarse-grouped cross-validation comparison across all 8 variants (thresholded metrics at default $0.50$).}
+\caption{Full 15-fold paired coarse-grouped cross-validation comparison across all 8 variants (thresholded metrics at default 0.50).}
 \label{tab:cv-matrix}
 \small
 \resizebox{\textwidth}{!}{%
 \setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}lrrrrrrrrrrr@{}}
 \toprule
-\textbf{Variant} & \textbf{ROC-AUC} & \textbf{PR-AUC} & \textbf{$F_1$} & \textbf{Acc.} & \textbf{Prec.} & \textbf{Rec.} & \textbf{Brier} & \textbf{Log Loss} & \textbf{Blk-Unif.} & \textbf{Single.} & \textbf{Wall (s)} \\
+\textbf{Variant} & \textbf{ROC-AUC} & \textbf{PR-AUC} & \textbf{F1} & \textbf{Acc.} & \textbf{Prec.} & \textbf{Rec.} & \textbf{Brier} & \textbf{Log Loss} & \textbf{Blk-Unif.} & \textbf{Single.} & \textbf{Wall (s)} \\
 \midrule
-\texttt{logreg\_baseline} & $0.7998 \pm 0.0075$ & 0.7829 & 0.6496 & 0.7341 & 0.7183 & 0.5932 & 0.1727 & 0.5197 & 0.7316 & 0.7236 & 9.31 \\
-\texttt{logreg\_tuned} & $0.8005 \pm 0.0075$ & 0.7850 & 0.6494 & 0.7346 & 0.7203 & 0.5915 & 0.1720 & 0.5174 & 0.7317 & 0.7235 & 8.33 \\
-\texttt{rf\_baseline} & $0.8313 \pm 0.0069$ & 0.8202 & 0.6495 & 0.7591 & 0.8217 & 0.5372 & 0.1616 & 0.4915 & 0.7539 & 0.7444 & 12.14 \\
-\texttt{rf\_tuned} & $0.8347 \pm 0.0072$ & 0.8212 & 0.6433 & 0.7600 & 0.8408 & 0.5211 & 0.1570 & 0.4737 & 0.7568 & 0.7471 & 21.48 \\
-\texttt{lgbm\_baseline} & $0.8364 \pm 0.0077$ & 0.8235 & 0.6673 & 0.7620 & 0.7958 & 0.5746 & 0.1545 & 0.4660 & 0.7575 & 0.7471 & 6.63 \\
-\textbf{\texttt{lgbm\_tuned}} & $\mathbf{0.8407 \pm 0.0075}$ & 0.8282 & 0.6738 & 0.7646 & 0.7941 & 0.5853 & \textbf{0.1525} & \textbf{0.4611} & \textbf{0.7610} & \textbf{0.7503} & 9.93 \\
-\texttt{xgboost\_baseline} & $0.8378 \pm 0.0068$ & 0.8252 & 0.6773 & 0.7624 & 0.7774 & 0.6003 & 0.1545 & 0.4686 & 0.7570 & 0.7467 & 10.02 \\
-\texttt{xgboost\_tuned} & $0.8406 \pm 0.0070$ & \textbf{0.8286} & \textbf{0.6778} & \textbf{0.7667} & 0.7954 & 0.5908 & 0.1526 & 0.4612 & 0.7582 & 0.7478 & 8.36 \\
+\texttt{logreg\_baseline} & 0.7998 \textpm{} 0.0075 & 0.7829 & 0.6496 & 0.7341 & 0.7183 & 0.5932 & 0.1727 & 0.5197 & 0.7316 & 0.7236 & 9.31 \\
+\texttt{logreg\_tuned} & 0.8005 \textpm{} 0.0075 & 0.7850 & 0.6494 & 0.7346 & 0.7203 & 0.5915 & 0.1720 & 0.5174 & 0.7317 & 0.7235 & 8.33 \\
+\texttt{rf\_baseline} & 0.8313 \textpm{} 0.0069 & 0.8202 & 0.6495 & 0.7591 & 0.8217 & 0.5372 & 0.1616 & 0.4915 & 0.7539 & 0.7444 & 12.14 \\
+\texttt{rf\_tuned} & 0.8347 \textpm{} 0.0072 & 0.8212 & 0.6433 & 0.7600 & 0.8408 & 0.5211 & 0.1570 & 0.4737 & 0.7568 & 0.7471 & 21.48 \\
+\texttt{lgbm\_baseline} & 0.8364 \textpm{} 0.0077 & 0.8235 & 0.6673 & 0.7620 & 0.7958 & 0.5746 & 0.1545 & 0.4660 & 0.7575 & 0.7471 & 6.63 \\
+\textbf{\texttt{lgbm\_tuned}} & \textbf{0.8407 \textpm{} 0.0075} & 0.8282 & 0.6738 & 0.7646 & 0.7941 & 0.5853 & \textbf{0.1525} & \textbf{0.4611} & \textbf{0.7610} & \textbf{0.7503} & 9.93 \\
+\texttt{xgboost\_baseline} & 0.8378 \textpm{} 0.0068 & 0.8252 & 0.6773 & 0.7624 & 0.7774 & 0.6003 & 0.1545 & 0.4686 & 0.7570 & 0.7467 & 10.02 \\
+\texttt{xgboost\_tuned} & 0.8406 \textpm{} 0.0070 & \textbf{0.8286} & \textbf{0.6778} & \textbf{0.7667} & 0.7954 & 0.5908 & 0.1526 & 0.4612 & 0.7582 & 0.7478 & 8.36 \\
 \bottomrule
 \end{tabular}%
 }
@@ -340,21 +348,28 @@ Table~\ref{tab:cv-matrix} presents the full 15-fold mean metrics for all eight v
 
 \subsection{Rationale for Selecting Tuned LightGBM Strictly on CV}
 
-Tuned LightGBM (\texttt{lgbm\_tuned}) was selected as the canonical champion strictly from the 15-fold CV results prior to touching the holdout partition. Although \texttt{lgbm\_tuned} and \texttt{xgboost\_tuned} are virtually tied on row-weighted ROC-AUC ($0.8407$ versus $0.8406$), \texttt{lgbm\_tuned} leads across every generalization and probability-calibration criterion:
+Tuned LightGBM (\texttt{lgbm\_tuned}) was selected as the canonical champion strictly from the 15-fold CV results prior to touching the holdout partition. Although \texttt{lgbm\_tuned} and \texttt{xgboost\_tuned} are virtually tied on row-weighted ROC-AUC (0.8407 versus 0.8406), \texttt{lgbm\_tuned} leads across every generalization and probability-calibration criterion:
 \begin{enumerate}
-  \item \textbf{Highest Row-Weighted Discrimination and Tuning Lift:} Leads 15-fold ROC-AUC ($0.8407 \pm 0.0075$) and achieves the largest paired tuning gain ($+0.0043$).
-  \item \textbf{Lowest Probability Error:} Achieves the lowest 15-fold Brier score ($0.1525$) and lowest Log Loss ($0.4611$) of all eight variants.
-  \item \textbf{Superior De-Blocked and Novel-Singleton Generalization:} Leads both Block-Uniform ROC-AUC ($0.7610$ versus $0.7582$ for \texttt{xgboost\_tuned}) and Singleton-Only ROC-AUC ($0.7503$ versus $0.7478$), demonstrating stronger generalization outside repeated agency blocks.
-  \item \textbf{Substantial Nonlinear Margin:} Outperforms \texttt{logreg\_tuned} ($0.8005$) by $+0.0402$ ROC-AUC, quantifying the predictive value of nonlinear interactions across lead time, nightly rate, customer type, and travel-agency segments.
+  \item \textbf{Highest Row-Weighted Discrimination and Tuning Lift:} Leads 15-fold ROC-AUC (0.8407 \textpm{} 0.0075) and achieves the largest paired tuning gain (+0.0043).
+  \item \textbf{Lowest Probability Error:} Achieves the lowest 15-fold Brier score (0.1525) and lowest Log Loss (0.4611) of all eight variants.
+  \item \textbf{Superior De-Blocked and Novel-Singleton Generalization:} Leads both Block-Uniform ROC-AUC (0.7610 versus 0.7582 for \texttt{xgboost\_tuned}) and Singleton-Only ROC-AUC (0.7503 versus 0.7478), demonstrating stronger generalization outside repeated agency blocks.
+  \item \textbf{Substantial Nonlinear Margin:} Outperforms \texttt{logreg\_tuned} (0.8005) by +0.0402 ROC-AUC, quantifying the predictive value of nonlinear interactions across lead time, nightly rate, customer type, and travel-agency segments.
 \end{enumerate}
 
 % ============================================================================
 \section{Dimensionality Reduction Decision (PCA vs.\ LDA)}
 \label{sec:dimreduce}
 
-To test whether compressing the 326-column \texttt{scaled\_ohe} representation improves generalization or removes redundancy, unsupervised Principal Component Analysis (PCA) and supervised Linear Discriminant Analysis (LDA) were evaluated inside 5 coarse-grouped CV folds ($\text{seed} = 42$) on the 63,073-row development partition across all four baseline model families.
+To test whether compressing the 326-column \texttt{scaled\_ohe} representation improves generalization or removes redundancy, unsupervised Principal Component Analysis (PCA) and supervised Linear Discriminant Analysis (LDA) were evaluated inside 5 coarse-grouped CV folds (seed 42) on the 63,073-row development partition across all four baseline model families.
 
-On the full development variance curve over \texttt{scaled\_ohe}, the 95\% cumulative variance target grid point is \texttt{retained\_n\_components} $= 50$ (achieving 46.05\% variance at 5 components, 70.29\% at 10, 88.23\% at 20, 93.66\% at 30, \textbf{97.82\%} at 50, 99.04\% at 75, \textbf{99.54\%} at 100, and \textbf{100.00\%} at 300 and 309 components). Inside the 5-fold cross-validation loop, $\text{PCA}(\text{n\_components}=0.95)$ retains an average of \textbf{34 principal components} per fold (down from 326 raw \texttt{scaled\_ohe} features), whereas binary \texttt{LinearDiscriminantAnalysis} projects onto \textbf{1 supervised discriminant axis}. Table~\ref{tab:dimreduce} summarizes the 5-fold comparison.
+On the full development variance curve over \texttt{scaled\_ohe}, the 95\% cumulative variance target grid point retains 50 components (achieving 46.05\% variance at 5 components, 70.29\% at 10, 88.23\% at 20, 93.66\% at 30, \textbf{97.82\%} at 50, 99.04\% at 75, \textbf{99.54\%} at 100, and \textbf{100.00\%} at 300 and 309 components). Inside the 5-fold cross-validation loop, 95\%-variance PCA retains an average of \textbf{34 principal components} per fold (down from 326 raw \texttt{scaled\_ohe} features), whereas binary \texttt{LinearDiscriminantAnalysis} projects onto \textbf{1 supervised discriminant axis}. Table~\ref{tab:dimreduce} and Figure~\ref{fig:models-dimreduce} compare all eight 15-fold model variants alongside the dimensionality-reduction diagnostics.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig3_models_dimreduce.png}
+\caption{Model comparison and dimensionality reduction: 15-fold paired CV ROC-AUC across all 8 variants highlighting tuned LightGBM as CV Champion (left), and 5-fold baseline ROC-AUC comparing raw 326 one-hot features against 34-component PCA and 1-axis LDA (right).}
+\label{fig:models-dimreduce}
+\end{figure}
 
 \begin{table}[H]
 \centering
@@ -379,7 +394,7 @@ On the full development variance curve over \texttt{scaled\_ohe}, the 95\% cumul
 \end{table}
 
 \paragraph{Why Raw Engineered Features Were Retained.}
-Original raw and engineered features outperform both PCA and LDA across every model family and every evaluation view. For tree-based ensembles (\texttt{rf}, \texttt{lgbm}, \texttt{xgboost}), PCA reduces ROC-AUC by $-0.032$ to $-0.044$ and LDA reduces ROC-AUC by $-0.044$ to $-0.078$. Decision trees partition feature space with axis-aligned splits along high-signal coordinates (\texttt{CustomerType}, \texttt{LeadTime}, \texttt{Agent}, \texttt{ADR}); orthogonal rotation via PCA blends dense continuous variables with sparse one-hot indicators, smearing crisp split thresholds into oblique stair-step approximations. Meanwhile, LDA nearly matches \texttt{logreg\_baseline} ($0.7989$ versus $0.7999$) because both seek a single linear discriminant hyperplane, losing the nonlinear interactions captured by gradient boosting. Consequently, the production pipeline retains the 22 clean engineered columns directly and preserves PCA and LDA purely as quantitative diagnostics.
+Original raw and engineered features outperform both PCA and LDA across every model family and every evaluation view. For tree-based ensembles (\texttt{rf}, \texttt{lgbm}, \texttt{xgboost}), PCA reduces ROC-AUC by -0.032 to -0.044 and LDA reduces ROC-AUC by -0.044 to -0.078. Decision trees partition feature space with axis-aligned splits along high-signal coordinates (\texttt{CustomerType}, \texttt{LeadTime}, \texttt{Agent}, \texttt{ADR}); orthogonal rotation via PCA blends dense continuous variables with sparse one-hot indicators, smearing crisp split thresholds into oblique stair-step approximations. Meanwhile, LDA nearly matches \texttt{logreg\_baseline} (0.7989 versus 0.7999) because both seek a single linear discriminant hyperplane, losing the nonlinear interactions captured by gradient boosting. Consequently, the production pipeline retains the 22 clean engineered columns directly and preserves PCA and LDA purely as quantitative diagnostics.
 
 % ============================================================================
 \section{Calibration \& Threshold Optimization Decision}
@@ -387,13 +402,20 @@ Original raw and engineered features outperform both PCA and LDA across every mo
 
 \subsection{Calibration Metrics and Out-of-Fold Evaluation}
 
-High ranking discrimination (ROC-AUC) does not guarantee well-calibrated risk probabilities $\hat{p}_i \in [0, 1]$. Using 5-fold out-of-fold (OOF) predictions on the 63,073 development rows ($\text{seed} = 42$) and 2,000 coarse-block bootstrap resamples over all 31,394 coarse development blocks, probability quality was evaluated via Brier score, Log Loss, and 10-bin Expected Calibration Error ($\mathrm{ECE}_{10}$):
-\begin{align}
-  \mathrm{Brier} &= \frac{1}{N} \sum_{i=1}^{N} (\hat{p}_i - y_i)^2, \\
-  \mathrm{LogLoss} &= -\frac{1}{N} \sum_{i=1}^{N} \Big[ y_i \ln(\hat{p}_i) + (1 - y_i)\ln(1 - \hat{p}_i) \Big], \\
-  \mathrm{ECE}_{10} &= \sum_{b=1}^{10} \frac{|B_b|}{N} \left| \operatorname{acc}(B_b) - \operatorname{conf}(B_b) \right|,
-\end{align}
-where $B_b$ indexes the $b$-th uniform probability bin on $[0, 1]$, $\operatorname{acc}(B_b)$ is the empirical cancellation rate in bin $B_b$, and $\operatorname{conf}(B_b)$ is the mean predicted probability in bin $B_b$. Table~\ref{tab:oof-calibration} reports the OOF calibration comparison across the four tuned model families.
+High ranking discrimination (ROC-AUC) does not guarantee well-calibrated risk probabilities. Using 5-fold out-of-fold (OOF) predictions on the 63,073 development rows (seed 42) and 2,000 coarse-block bootstrap resamples over all 31,394 coarse development blocks, probability quality was evaluated via three complementary calibration metrics:
+\begin{itemize}
+  \item \textbf{Brier Score:} Measures mean squared error between predicted cancellation probabilities and realized binary outcomes; lower values indicate sharper, better-calibrated probabilities.
+  \item \textbf{Log Loss:} Measures cross-entropy penalty across predicted probabilities, heavily penalizing overconfident wrong predictions.
+  \item \textbf{10-Bin Expected Calibration Error (ECE):} Partitions predicted probabilities into ten equal-width bins from 0.0 to 1.0 and computes the sample-weighted average absolute gap between each bin's empirical cancellation rate and its mean predicted probability.
+\end{itemize}
+Table~\ref{tab:oof-calibration} reports the OOF calibration comparison across the four tuned model families, and Figure~\ref{fig:calibration-threshold} displays the 10-bin reliability diagram alongside the threshold trade-off curves.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig4_calibration_threshold.png}
+\caption{Out-of-fold calibration and threshold selection for tuned LightGBM (63,073 development rows): 10-bin reliability curve tracking the perfect-calibration diagonal with ECE = 0.0130 (left), and Precision, Recall, and F1 trade-off comparing the optimal 0.367 cutoff against the default 0.50 cutoff (right).}
+\label{fig:calibration-threshold}
+\end{figure}
 
 \begin{table}[H]
 \centering
@@ -402,7 +424,7 @@ where $B_b$ indexes the $b$-th uniform probability bin on $[0, 1]$, $\operatorna
 \small
 \begin{tabular}{@{}lrrrrr@{}}
 \toprule
-\textbf{Tuned Model} & \textbf{Brier} & \textbf{Log Loss} & \textbf{$\mathrm{ECE}_{10}$} & \textbf{Row ROC-AUC (95\% CI)} & \textbf{Blk-Unif.\ AUC (95\% CI)} \\
+\textbf{Tuned Model} & \textbf{Brier} & \textbf{Log Loss} & \textbf{10-Bin ECE} & \textbf{Row ROC-AUC (95\% CI)} & \textbf{Blk-Unif.\ AUC (95\% CI)} \\
 \midrule
 \texttt{logreg\_tuned} & 0.1720 & 0.5169 & 0.0307 & 0.8001 [0.7849, 0.8138] & 0.7317 [0.7260, 0.7374] \\
 \texttt{rf\_tuned} & 0.1568 & 0.4731 & 0.0195 & 0.8349 [0.8226, 0.8460] & 0.7563 [0.7508, 0.7615] \\
@@ -412,15 +434,11 @@ where $B_b$ indexes the $b$-th uniform probability bin on $[0, 1]$, $\operatorna
 \end{tabular}
 \end{table}
 
-\texttt{lgbm\_tuned} achieves the lowest Brier score ($0.1519$), lowest Log Loss ($0.4594$), and lowest $\mathrm{ECE}_{10}$ (\textbf{0.0130}---an average bin calibration deviation of 1.3 percentage points) without any separate post-hoc Platt or isotonic wrapper. Preserving all valid multi-room bookings during unweighted training keeps the empirical base rate at 41.60\%, avoiding the prior-shift miscalibration that deduplication or synthetic resampling would induce.
+\texttt{lgbm\_tuned} achieves the lowest Brier score (0.1519), lowest Log Loss (0.4594), and lowest 10-bin ECE (\textbf{0.0130}---an average bin calibration deviation of 1.3 percentage points) without any separate post-hoc Platt or isotonic wrapper. Preserving all valid multi-room bookings during unweighted training keeps the empirical base rate at 41.60\%, avoiding the prior-shift miscalibration that deduplication or synthetic resampling would induce.
 
-\subsection{Out-of-Fold $F_1$-Optimal Threshold vs.\ Default $0.50$}
+\subsection{Out-of-Fold F1-Optimal Threshold vs.\ Default 0.50}
 
-Given binary precision $P(\tau)$ and recall $R(\tau)$ at probability threshold $\tau$, the $F_1$ score is
-\begin{equation}
-  F_1(\tau) = \frac{2 \, P(\tau) \, R(\tau)}{P(\tau) + R(\tau)} = \frac{2\,\mathrm{TP}(\tau)}{2\,\mathrm{TP}(\tau) + \mathrm{FP}(\tau) + \mathrm{FN}(\tau)}.
-\end{equation}
-At the 41.60\% development positive rate, the default $\tau = 0.50$ cutoff yields a conservative, precision-heavy operating point ($F_1 = 0.6752$, Precision $= 0.7952$, Recall $= 0.5867$). Sweeping the exact OOF precision--recall curve yields an optimal cutoff of $\tau^\star = \mathbf{0.366686}$ ($\text{best } F_1 = 0.721377$), compared to $0.35$ on a coarse $0.05$ grid ($F_1 = 0.719484$). Table~\ref{tab:threshold-sweep} summarizes the operational trade-offs normalized per 10,000 bookings, including asymmetric cost regimes where false-positive overbooking penalties cost $2\times$ or $3\times$ a missed cancellation.
+The F1 score summarizes the harmonic balance between Precision (the share of flagged bookings that actually cancel) and Recall (the share of true cancellations successfully caught before arrival) at a chosen probability threshold. At the 41.60\% development positive rate, the default 0.50 cutoff yields a conservative, precision-heavy operating point (F1 = 0.6752, Precision = 0.7952, Recall = 0.5867). Sweeping the exact OOF precision--recall curve (Figure~\ref{fig:calibration-threshold}, right) yields an optimal cutoff of \textbf{0.366686} (best F1 = 0.721377), compared to 0.35 on a coarse 0.05 grid (F1 = 0.719484). Table~\ref{tab:threshold-sweep} summarizes the operational trade-offs normalized per 10,000 bookings, including asymmetric cost regimes where false-positive overbooking penalties cost 2\texttimes{} or 3\texttimes{} a missed cancellation.
 
 \begin{table}[H]
 \centering
@@ -431,7 +449,7 @@ At the 41.60\% development positive rate, the default $\tau = 0.50$ cutoff yield
 \setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}rrrrrrrrrr@{}}
 \toprule
-\textbf{Threshold} & \textbf{Prec.} & \textbf{Rec.} & \textbf{$F_1$} & \textbf{Flagged} & \textbf{Caught} & \textbf{Missed} & \textbf{False Alm.} & \textbf{Cost (1:2)} & \textbf{Cost (1:3)} \\
+\textbf{Threshold} & \textbf{Prec.} & \textbf{Rec.} & \textbf{F1} & \textbf{Flagged} & \textbf{Caught} & \textbf{Missed} & \textbf{False Alm.} & \textbf{Cost (1:2)} & \textbf{Cost (1:3)} \\
 \midrule
 0.30 & 0.6210 & 0.8478 & 0.7169 & 5,679 & 3,527 & 633 & 2,152 & 4,938 & 7,090 \\
 0.35 & 0.6445 & 0.8142 & 0.7195 & 5,256 & 3,387 & 773 & 1,868 & 4,510 & 6,378 \\
@@ -446,17 +464,24 @@ At the 41.60\% development positive rate, the default $\tau = 0.50$ cutoff yield
 }
 \end{table}
 
-Lowering the operating threshold from $0.50$ to $0.366686$ balances precision and recall for maximum $F_1$, while hotel operators facing strict $2\times$ or $3\times$ overbooking penalties can directly apply higher Bayes-optimal cutoffs ($0.67$--$0.75$) to the same well-calibrated probability estimates.
+Lower-threshold scoring at 0.366686 balances precision and recall for maximum F1, while hotel operators facing strict 2\texttimes{} or 3\texttimes{} overbooking penalties can directly apply higher Bayes-optimal cutoffs (0.67--0.75) to the same well-calibrated probability estimates.
 
 % ============================================================================
 \section{Single-Use Locked Holdout Audit}
 \label{sec:holdout}
 
-After freezing \texttt{lgbm\_tuned} and its OOF-derived threshold $0.366686$, the locked holdout partition (16,087 rows, 42.52\% positive rate) was unlocked and evaluated exactly once. The cryptographic lock verification succeeded (\texttt{lock\_verified = true}), confirming the live SHA-256 digest (\texttt{5b5f59b2ec9027a0...}) matched the pre-registered lock record.
+After freezing \texttt{lgbm\_tuned} and its OOF-derived threshold 0.366686, the locked holdout partition (16,087 rows, 42.52\% positive rate) was unlocked and evaluated exactly once. The cryptographic lock verification succeeded (\texttt{lock\_verified = true}), confirming the live SHA-256 digest (\texttt{5b5f59b2ec9027a0...}) matched the pre-registered lock record.
 
 \subsection{Holdout Metrics and Confusion Matrix}
 
-Table~\ref{tab:holdout-metrics} compares holdout performance at $\tau = 0.366686$ and $\tau = 0.50$ against development cross-validation benchmarks, and Table~\ref{tab:holdout-cm} presents the exact holdout confusion counts across all 16,087 bookings.
+Figure~\ref{fig:holdout-audit} visualizes the locked holdout confusion matrix alongside the top 10 raw-input permutation importances, Table~\ref{tab:holdout-metrics} compares holdout performance at 0.366686 and 0.50 against development cross-validation benchmarks, and Table~\ref{tab:holdout-cm} presents the exact holdout confusion counts across all 16,087 bookings.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig5_holdout_audit.png}
+\caption{Single-use locked holdout audit (16,087 bookings): 2\texttimes{}2 confusion matrix at the 0.367 operating threshold achieving ROC-AUC = 0.8501, PR-AUC = 0.8430, and F1 = 0.7282 (left), and top 10 raw-input permutation importances with \textpm{}1 std error bars (right).}
+\label{fig:holdout-audit}
+\end{figure}
 
 \begin{table}[H]
 \centering
@@ -465,14 +490,14 @@ Table~\ref{tab:holdout-metrics} compares holdout performance at $\tau = 0.366686
 \small
 \begin{tabular}{@{}lrrl@{}}
 \toprule
-\textbf{Metric} & \textbf{Holdout ($@0.50$)} & \textbf{Holdout ($@0.366686$)} & \textbf{Development CV Reference} \\
+\textbf{Metric} & \textbf{Holdout (@0.50)} & \textbf{Holdout (@0.366686)} & \textbf{Development CV Reference} \\
 \midrule
 ROC-AUC & 0.85008 & \textbf{0.85008} & 0.8407 (15-fold CV) / 0.8396 (5-fold serve CV) \\
 PR-AUC & 0.84303 & \textbf{0.84303} & 0.8282 (15-fold CV) \\
-$F_1$ & 0.68862 & \textbf{0.72824} & 0.72138 (OOF exact $@0.366686$) \\
-Accuracy & 0.76963 & \textbf{0.74358} & 0.7646 (15-fold CV $@0.50$) \\
-Precision & 0.80956 & \textbf{0.66279} & 0.7941 (15-fold CV $@0.50$) \\
-Recall & 0.59912 & \textbf{0.80804} & 0.5853 (15-fold CV $@0.50$) \\
+F1 & 0.68862 & \textbf{0.72824} & 0.72138 (OOF exact @0.366686) \\
+Accuracy & 0.76963 & \textbf{0.74358} & 0.7646 (15-fold CV @0.50) \\
+Precision & 0.80956 & \textbf{0.66279} & 0.7941 (15-fold CV @0.50) \\
+Recall & 0.59912 & \textbf{0.80804} & 0.5853 (15-fold CV @0.50) \\
 Brier Score & 0.14814 & \textbf{0.14814} & 0.1519 (OOF) / 0.1525 (15-fold CV) \\
 Log Loss & 0.44732 & \textbf{0.44732} & 0.4594 (OOF) / 0.4611 (15-fold CV) \\
 \bottomrule
@@ -481,20 +506,20 @@ Log Loss & 0.44732 & \textbf{0.44732} & 0.4594 (OOF) / 0.4611 (15-fold CV) \\
 
 \begin{table}[H]
 \centering
-\caption{Locked holdout confusion matrices at $\tau = 0.366686$ (tuned default) and $\tau = 0.50$ (16,087 bookings).}
+\caption{Locked holdout confusion matrices at 0.366686 (tuned default) and 0.50 (16,087 bookings).}
 \label{tab:holdout-cm}
 \small
 \begin{tabular}{@{}lrrrrl@{}}
 \toprule
 \textbf{Operating Point} & \textbf{TN} & \textbf{FP} & \textbf{FN} & \textbf{TP} & \textbf{Recall / Precision} \\
 \midrule
-\textbf{$@0.366686$ (Tuned Default)} & \textbf{6,435} & \textbf{2,812} & \textbf{1,313} & \textbf{5,527} & 80.80\% / 66.28\% \\
-$@0.50$ (Reference) & 8,283 & 964 & 2,742 & 4,098 & 59.91\% / 80.96\% \\
+\textbf{@0.366686 (Tuned Default)} & \textbf{6,435} & \textbf{2,812} & \textbf{1,313} & \textbf{5,527} & 80.80\% / 66.28\% \\
+@0.50 (Reference) & 8,283 & 964 & 2,742 & 4,098 & 59.91\% / 80.96\% \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Holdout generalization tracks cross-validation closely without optimistic collapse: ROC-AUC rises from $0.8407$ (15-fold CV) to $0.85008$, Brier score improves from $0.1519$ to $0.14814$, and $F_1$ reaches \textbf{0.72824}. Shifting from $0.50$ to $0.366686$ recovers \textbf{1,429 additional cancellations} ($\mathrm{TP}$ rises from 4,098 to 5,527 while $\mathrm{FN}$ drops by more than half from 2,742 to 1,313) at the expense of 1,848 additional flagged non-cancellations.
+Holdout generalization tracks cross-validation closely without optimistic collapse: ROC-AUC rises from 0.8407 (15-fold CV) to 0.85008, Brier score improves from 0.1519 to 0.14814, and F1 reaches \textbf{0.72824}. Shifting from 0.50 to 0.366686 recovers \textbf{1,429 additional cancellations} (True Positives rise from 4,098 to 5,527 while False Negatives drop by more than half from 2,742 to 1,313) at the expense of 1,848 additional flagged non-cancellations.
 
 \subsection{Triple-View Holdout Scores and Block-Bootstrap Confidence Intervals}
 
@@ -502,28 +527,28 @@ To disentangle performance on repeated agency blocks from novel individual booki
 
 \begin{table}[H]
 \centering
-\caption{Triple-view locked holdout evaluation ($@0.366686$) with 2,000-draw coarse-block bootstrap 95\% confidence intervals.}
+\caption{Triple-view locked holdout evaluation (@0.366686) with 2,000-draw coarse-block bootstrap 95\% confidence intervals.}
 \label{tab:triple-view}
 \small
 \resizebox{\textwidth}{!}{%
 \setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}llrrrrrr@{}}
 \toprule
-\textbf{Holdout View} & \textbf{Scope / Weighting} & \textbf{ROC-AUC} & \textbf{Bootstrap Mean [95\% CI]} & \textbf{PR-AUC} & \textbf{$F_1$} & \textbf{Recall} & \textbf{Brier} \\
+\textbf{Holdout View} & \textbf{Scope / Weighting} & \textbf{ROC-AUC} & \textbf{Bootstrap Mean [95\% CI]} & \textbf{PR-AUC} & \textbf{F1} & \textbf{Recall} & \textbf{Brier} \\
 \midrule
 \textbf{Row-Weighted} & 16,087 rows (42.52\% pos.) & \textbf{0.85008} & 0.85018 [0.82911, 0.86904] & 0.84303 & 0.72824 & 0.80804 & 0.14814 \\
-\textbf{Block-Uniform} & $1 / \text{fine\_block\_size}$ (8,003 blocks) & \textbf{0.76356} & 0.76349 [0.75270, 0.77397] & 0.58989 & 0.59276 & 0.73271 & 0.17289 \\
+\textbf{Block-Uniform} & Inverse fine block size (8,003 blocks) & \textbf{0.76356} & 0.76349 [0.75270, 0.77397] & 0.58989 & 0.59276 & 0.73271 & 0.17289 \\
 \textbf{Singleton-Only} & 8,511 singletons (29.50\% pos.) & \textbf{0.75455} & --- & 0.53320 & 0.57624 & 0.73517 & 0.17423 \\
 \bottomrule
 \end{tabular}%
 }
 \end{table}
 
-The difference between Row-Weighted ($0.85008$) and Block-Uniform ($0.76356$) or Singleton-Only ($0.75455$) performance reflects authentic hotel booking structure: multi-room agency blocks exhibit a much higher cancellation rate (55.13\% versus 29.99\%) and strong segment signatures. Even on strictly novel singletons with zero twin bookings anywhere in the dataset, \texttt{lgbm\_tuned} sustains \textbf{0.75455 ROC-AUC} and \textbf{73.52\% recall}.
+The difference between Row-Weighted (0.85008) and Block-Uniform (0.76356) or Singleton-Only (0.75455) performance reflects authentic hotel booking structure: multi-room agency blocks exhibit a much higher cancellation rate (55.13\% versus 29.99\%) and strong segment signatures. Even on strictly novel singletons with zero twin bookings anywhere in the dataset, \texttt{lgbm\_tuned} sustains \textbf{0.75455 ROC-AUC} and \textbf{73.52\% recall}.
 
 \subsection{Top 10 Raw-Column Permutation Importances}
 
-Model-agnostic permutation importance evaluated on the 17 raw pre-booking inputs on the locked holdout (scoring by ROC-AUC) confirms that predictions rely on genuine Book Now commercial drivers rather than artifacts (Table~\ref{tab:perm-importance}).
+Model-agnostic permutation importance evaluated on the 17 raw pre-booking inputs on the locked holdout (scoring by ROC-AUC) confirms that predictions rely on genuine Book Now commercial drivers rather than artifacts (Table~\ref{tab:perm-importance} and Figure~\ref{fig:holdout-audit}, right).
 
 \begin{table}[H]
 \centering
@@ -548,7 +573,7 @@ Model-agnostic permutation importance evaluated on the 17 raw pre-booking inputs
 \end{tabular}
 \end{table}
 
-The remaining seven raw inputs contribute smaller positive refinements: \texttt{ArrivalDateDayOfMonth} ($+0.00187$), \texttt{IsCompany} ($+0.00160$), \texttt{ArrivalDateYear} ($+0.00109$, acting exclusively through derived \texttt{ArrivalDayOfWeek}), \texttt{DistributionChannel} ($+0.00091$), \texttt{ReservedRoomType} ($+0.00080$), \texttt{Children} ($+0.00023$), and \texttt{Babies} ($+0.00018$).
+The remaining seven raw inputs contribute smaller positive refinements: \texttt{ArrivalDateDayOfMonth} (+0.00187), \texttt{IsCompany} (+0.00160), \texttt{ArrivalDateYear} (+0.00109, acting exclusively through derived \texttt{ArrivalDayOfWeek}), \texttt{DistributionChannel} (+0.00091), \texttt{ReservedRoomType} (+0.00080), \texttt{Children} (+0.00023), and \texttt{Babies} (+0.00018).
 
 % ============================================================================
 \section{Live Application Integration \& Governance}
@@ -574,7 +599,7 @@ After verification of every SHA-256 artifact digest, all eight model variants (f
 \setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}llllrrrrr@{}}
 \toprule
-\textbf{Model ID} & \textbf{Variant} & \textbf{Branch} & \textbf{Test Source} & \textbf{Threshold} & \textbf{CV AUC} & \textbf{CV $F_1$} & \textbf{CV Brier} & \textbf{Size (B)} \\
+\textbf{Model ID} & \textbf{Variant} & \textbf{Branch} & \textbf{Test Source} & \textbf{Threshold} & \textbf{CV AUC} & \textbf{CV F1} & \textbf{CV Brier} & \textbf{Size (B)} \\
 \midrule
 \textbf{\texttt{lgbm\_tuned} (default)} & Tuned & \texttt{native\_cat} & \texttt{locked\_holdout} & 0.366686 & 0.8396 & 0.7169 & 0.1531 & 2,300,102 \\
 \texttt{lgbm\_baseline} & Baseline & \texttt{native\_cat} & \texttt{cv\_only} & 0.351443 & 0.8364 & 0.7170 & 0.1547 & 463,926 \\
@@ -598,15 +623,15 @@ The model registry enforces three governance invariants:
 
 \subsection{Automated Verification}
 
-All \textbf{49 automated tests} pass across the offline classification suite (30 tests covering the 16-column leakage firewall, zero-overlap coarse-grouped splitting, calendar year exclusion, \texttt{RareCategoryGrouper} missing-versus-other separation, serialization round-trip equivalence, and exact $F_1$ threshold selection) and the live application suite (19 tests verifying all eight registered classification models, raw batch scoring, \texttt{IsCompany} derivation, single-booking prediction, and FastAPI HTTP endpoints). All eight exported pipelines were built and served under \texttt{scikit-learn 1.8.0}, eliminating version-mismatch warnings during live loading and inference (whereas the frozen single-use holdout audit executed earlier under Python 3.10.11, \texttt{scikit-learn 1.7.2}, \texttt{numpy 2.2.6}, and \texttt{pandas 2.3.3}).
+All \textbf{49 automated tests} pass across the offline classification suite (30 tests covering the 16-column leakage firewall, zero-overlap coarse-grouped splitting, calendar year exclusion, \texttt{RareCategoryGrouper} missing-versus-other separation, serialization round-trip equivalence, and exact F1 threshold selection) and the live application suite (19 tests verifying all eight registered classification models, raw batch scoring, \texttt{IsCompany} derivation, single-booking prediction, and FastAPI HTTP endpoints). All eight exported pipelines were built and served under \texttt{scikit-learn 1.8.0}, eliminating version-mismatch warnings during live loading and inference (whereas the frozen single-use holdout audit executed earlier under Python 3.10.11, \texttt{scikit-learn 1.7.2}, \texttt{numpy 2.2.6}, and \texttt{pandas 2.3.3}).
 
 \subsection{Honest Limitations and Future Work}
 
 \begin{enumerate}
-  \item \textbf{Single-Use Holdout Consumed:} The 16,087-row locked holdout partition has been audited once ($\text{ROC-AUC} = 0.85008$). Any subsequent feature additions, hyperparameter changes, or architecture iterations require collecting fresh post-2017 booking logs rather than re-evaluating on the spent holdout.
+  \item \textbf{Single-Use Holdout Consumed:} The 16,087-row locked holdout partition has been audited once (ROC-AUC = 0.85008). Any subsequent feature additions, hyperparameter changes, or architecture iterations require collecting fresh post-2017 booking logs rather than re-evaluating on the spent holdout.
   \item \textbf{Coarse-Grouped vs.\ Rolling Temporal Validation:} While coarse reservation-event grouping eliminates twin and agency-block leakage, bookings from 2015--2017 still mix across folds. Rolling forward-in-time evaluation on multi-year PMS logs is needed to measure longitudinal concept drift.
   \item \textbf{Unnested Hyperparameter Selection:} Although the independent locked holdout confirms strong out-of-sample generalization for \texttt{lgbm\_tuned}, nested cross-validation (outer grouped folds wrapping inner Optuna tuning) would directly bound hyperparameter-selection optimism on development data.
-  \item \textbf{Post-Hoc Calibration and Explicit Cost Matrices:} Although \texttt{lgbm\_tuned} already achieves $\mathrm{ECE}_{10} = 0.0130$ without post-hoc wrappers, comparing out-of-fold isotonic or Platt scaling under paired block bootstrap---and calibrating the production cutoff to an explicit hotel overbooking cost matrix---remains valuable future work.
+  \item \textbf{Post-Hoc Calibration and Explicit Cost Matrices:} Although \texttt{lgbm\_tuned} already achieves 10-bin ECE = 0.0130 without post-hoc wrappers, comparing out-of-fold isotonic or Platt scaling under paired block bootstrap---and calibrating the production cutoff to an explicit hotel overbooking cost matrix---remains valuable future work.
   \item \textbf{Local Demonstration Scope:} The FastAPI web backend retains uploaded datasets in memory (up to three recent uploads) without authentication, persistent database audit logs, or automated feature-drift alerting; production deployment would require access controls, persistent audit trails, and scheduled drift monitoring.
 \end{enumerate}
 
