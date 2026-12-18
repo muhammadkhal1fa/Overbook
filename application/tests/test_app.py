@@ -183,10 +183,19 @@ class RandomSplitModels(unittest.TestCase):
 
 
 class Classification(unittest.TestCase):
-    """All four tuned cancellation models are registered and served by the same app."""
+    """All eight cancellation models (tuned + baseline) are registered and served by the same app."""
 
     CLF = "classification"
-    TUNED_MODELS = ["lgbm_tuned", "xgboost_tuned", "rf_tuned", "logreg_tuned"]
+    ALL_MODELS = [
+        "lgbm_tuned",
+        "lgbm_baseline",
+        "xgboost_tuned",
+        "xgboost_baseline",
+        "rf_tuned",
+        "rf_baseline",
+        "logreg_tuned",
+        "logreg_baseline",
+    ]
 
     @classmethod
     def setUpClass(cls):
@@ -196,19 +205,21 @@ class Classification(unittest.TestCase):
         resp = self.client.get(f"/api/models/{self.CLF}")
         self.assertEqual(resp.status_code, 200)
         models = resp.json()["models"]
-        self.assertEqual([m["id"] for m in models], self.TUNED_MODELS)
+        self.assertEqual([m["id"] for m in models], self.ALL_MODELS)
         self.assertAlmostEqual(models[0]["threshold"], 0.366686, places=6)
         self.assertTrue(models[0]["default"])
+        self.assertEqual(models[0]["variant"], "Tuned")
         self.assertEqual(models[0]["test_source"], "locked_holdout")
         for m in models[1:]:
             self.assertFalse(m["default"])
+            self.assertIn(m["variant"], ("Tuned", "Baseline"))
             self.assertEqual(m["test_source"], "cv_only")
             self.assertEqual(m["test"]["status"], "cv_only")
             self.assertIsNotNone(m["cv"]["roc_auc"])
         self.assertEqual(len(predictor.schema(self.CLF)["features"]), 17)
 
     def test_live_prediction_returns_probability_and_label(self):
-        for model_id in self.TUNED_MODELS:
+        for model_id in self.ALL_MODELS:
             r = self.client.post(
                 f"/api/predict/{self.CLF}/{model_id}",
                 json={"booking": {"LeadTime": 30, "Adults": 2}},

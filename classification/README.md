@@ -6,24 +6,30 @@ Binary classification predicting `IsCanceled` (Canceled or No-Show vs. Check-Out
 
 ```text
 classification/
-├── main.py                    unified CLI entrypoint for all pipeline stages
-├── src/                       core pipeline package
+├── main.py                      unified CLI entrypoint for all pipeline stages
+├── src/                         ordered pipeline package (step1..step8)
 │   ├── __init__.py
-│   ├── schema.py              pre-booking columns, leakage firewall (BANNED), grouping keys
-│   ├── data.py                H2 cleaning, glitch filter, coarse-grouped train/holdout split
-│   ├── features.py            6 engineered features + native_cat / scaled_ohe preprocessors
-│   ├── models.py              8 variants across 4 families (logreg, rf, lgbm, xgboost)
-│   ├── run.py                 Optuna tuning, 3x5 CV matrix, PCA/LDA dimreduce, sweep, audit
-│   ├── serve.py               fit on train.csv, save artifacts + manifest, local predict
-│   ├── export.py              SHA-256 verified export to application/models/classification/
-│   └── report.py              render pipeline markdown summary from disk results
-├── tests/                     pytest suite (leakage, preprocessing, dimreduce, serve, report)
-├── docs/                      reports, interactive evidence, and architecture diagrams
-├── artifacts/                 local trained .joblib pipelines and manifest.json
-├── experiments/               full pipeline runner and saved Task B experiment outputs
-├── data_cleaning/             historical Deliverable 1 cleaning scripts and SPEC.md
+│   ├── step1_schema.py          pre-booking columns, leakage firewall (BANNED), grouping keys
+│   ├── step2_data.py            H2 cleaning, glitch filter, coarse-grouped train/holdout split
+│   ├── step3_features.py        6 engineered features + native_cat / scaled_ohe preprocessors
+│   ├── step4_models.py          8 variants across 4 families (logreg, rf, lgbm, xgboost)
+│   ├── step5_experiments.py     Optuna tuning, 3x5 CV matrix, PCA/LDA dimreduce, sweep, audit
+│   ├── step6_serve.py           fit on train.csv, save compressed .joblib + manifest, local predict
+│   ├── step7_export.py          SHA-256 verified export to application/models/classification/
+│   └── step8_report.py          render pipeline markdown summary from disk results
+├── docs/                        visual project map, reports, interactive evidence, and diagrams
+│   ├── PROJECT-MAP.html         offline visual map of classification/ + application/
+│   ├── CLASSIFICATION-REPORT.pdf
+│   ├── CLASSIFICATION-REPORT.md
+│   ├── DATA-EVIDENCE.html
+│   ├── arch-L1-system.html      (+ .svg)
+│   ├── arch-L2-data-features.html (+ .svg)
+│   └── arch-L3-training-eval.html (+ .svg)
+├── artifacts/                   8 trained .joblib pipelines, manifest.json, and final_audit.json
 └── requirements.txt
 ```
+
+> **Note:** Historical `experiments/` and `data_cleaning/` directories have been removed from version control; the frozen locked holdout evaluation lives in `artifacts/final_audit.json`, and local unit/integration tests (`classification/tests/`) remain gitignored on disk for local `pytest` verification.
 
 ## Quick Start
 
@@ -52,27 +58,26 @@ python classification/main.py predict --json '{"LeadTime": 30, ...}'
 python classification/main.py report
 ```
 
-Run tests from the repository root:
+## Exported Models (8 Variants) & Locked Holdout Champion
 
-```powershell
-python -m pytest classification/tests -q
-```
+All 8 variants (4 tuned + 4 baseline across `lgbm`, `xgboost`, `rf`, and `logreg`) are trained via `classification/main.py train` and exported to `application/models/classification/` (`registry.json`, `input_schema.json`, `training_rows.npy`):
 
-## Exported Models & Locked Holdout Champion
-
-Four tuned models are exported to `application/models/classification/` (`registry.json`, `input_schema.json`, `training_rows.npy`):
-
-| Variant | Algorithm | Threshold | CV ROC-AUC | CV F1 | Holdout / Test Status |
-| :--- | :--- | :---: | :---: | :---: | :--- |
-| **`lgbm_tuned`** *(default)* | `LGBMClassifier` | `0.366686` | `0.8396` | `0.7169` | **Locked holdout:** `ROC-AUC 0.8501`, `F1 0.7282` |
-| `xgboost_tuned` | `XGBClassifier` | `0.3108` | `0.8372` | `0.7161` | `cv_only` |
-| `rf_tuned` | `RandomForestClassifier` | `0.3838` | `0.8326` | `0.7116` | `cv_only` |
-| `logreg_tuned` | `LogisticRegression` | `0.3716` | `0.7963` | `0.6822` | `cv_only` |
+| Variant | Algorithm | Preprocessing | Threshold | CV ROC-AUC | CV F1 | Evaluation Status |
+| :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **`lgbm_tuned`** *(default)* | `LGBMClassifier` | `native_cat` | `0.366686` | `0.8396` | `0.7169` | **Locked holdout:** `ROC-AUC 0.8501`, `F1 0.7282` |
+| `lgbm_baseline` | `LGBMClassifier` | `native_cat` | `0.3514` | `0.8364` | `0.7170` | `cv_only` |
+| `xgboost_tuned` | `XGBClassifier` | `native_cat` | `0.3108` | `0.8372` | `0.7161` | `cv_only` |
+| `xgboost_baseline` | `XGBClassifier` | `native_cat` | `0.3458` | `0.8354` | `0.7163` | `cv_only` |
+| `rf_tuned` | `RandomForestClassifier` | `scaled_ohe` | `0.3838` | `0.8326` | `0.7116` | `cv_only` |
+| `rf_baseline` | `RandomForestClassifier` | `scaled_ohe` | `0.3613` | `0.8285` | `0.7100` | `cv_only` |
+| `logreg_tuned` | `LogisticRegression` | `scaled_ohe` | `0.3716` | `0.7963` | `0.6822` | `cv_only` |
+| `logreg_baseline` | `LogisticRegression` | `scaled_ohe` | `0.3510` | `0.7958` | `0.6830` | `cv_only` |
 
 Only the CV-selected champion (`lgbm_tuned`) was evaluated on the single-use locked holdout (`16,087` bookings, `ROC-AUC 0.8501`, `F1 0.7282` at threshold `0.366686`).
 
 ## Documentation & Diagrams
 
+- **Offline Visual Project Map:** [`docs/PROJECT-MAP.html`](docs/PROJECT-MAP.html)
 - **Technical Report (PDF):** [`docs/CLASSIFICATION-REPORT.pdf`](docs/CLASSIFICATION-REPORT.pdf) (Markdown source: [`docs/CLASSIFICATION-REPORT.md`](docs/CLASSIFICATION-REPORT.md))
 - **Interactive Evidence Dashboard:** [`docs/DATA-EVIDENCE.html`](docs/DATA-EVIDENCE.html)
 - **Architecture Diagrams:**

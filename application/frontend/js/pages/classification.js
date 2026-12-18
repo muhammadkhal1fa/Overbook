@@ -319,8 +319,8 @@ async function paintKpis(task, m) {
 
 function modelSwitcher(task, currentId, models) {
   if (!models || models.length <= 1) return "";
-  return `<div class="tabs" role="navigation" aria-label="Classification models" style="flex-wrap:wrap;margin-bottom:14px">
-    ${models.map((x) => `<a class="tab${x.id === currentId ? " active" : ""}" href="#/${task}/${encodeURIComponent(x.id)}" style="text-decoration:none">${esc(x.name)}${x.default ? ' <span class="pill good" style="margin-left:4px">Champion</span>' : ""}</a>`).join("")}
+  return `<div class="tabs" role="navigation" aria-label="Classification models" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:14px">
+    ${models.map((x) => `<a class="tab${x.id === currentId ? " active" : ""}" href="#/${task}/${encodeURIComponent(x.id)}" style="text-decoration:none;white-space:nowrap">${esc(x.name)}${x.default ? ' <span class="pill good" style="margin-left:4px">Champion</span>' : ""}</a>`).join("")}
   </div>`;
 }
 
@@ -344,13 +344,14 @@ export async function pageClassification(id) {
         (t.status === "pending_final_audit" ? " (final holdout audit pending)" : "") +
         " · fixed, does not change with your file";
   const switcher = modelSwitcher(task, m.id, list.models);
+  const variantPill = `<span class="pill${m.variant === "Baseline" ? "" : " accent"}">${esc(m.variant)}</span>`;
   const championPill = m.default ? '<span class="pill good">Champion</span>' : "";
   if (!dataset.id()) {
     view.innerHTML = `<div class="page">
       <div class="page-head"><div style="display:flex;gap:16px;align-items:center">
         <div class="model-icon" style="margin:0">${modelIcon(m)}</div>
         <div><div class="eyebrow"><a href="#/${task}">Classification</a> / ${esc(m.name)}</div>
-          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h1>${esc(m.name)}</h1><span class="pill">${esc(m.variant)}</span>${championPill}</div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h1>${esc(m.name)}</h1>${variantPill}${championPill}</div>
           <p class="sub">${esc(m.summary || "")}</p></div></div></div>
       ${switcher}
       ${uploadFirst("Upload a CSV of bookings on the Data page. This model's scores, live prediction and accuracy on your file then appear here.")}</div>`;
@@ -360,7 +361,7 @@ export async function pageClassification(id) {
     <div class="page-head"><div style="display:flex;gap:16px;align-items:center">
       <div class="model-icon" style="margin:0">${modelIcon(m)}</div>
       <div><div class="eyebrow"><a href="#/${task}">Classification</a> / ${esc(m.name)}</div>
-        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h1>${esc(m.name)}</h1><span class="pill">${esc(m.variant)}</span>${championPill}</div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h1>${esc(m.name)}</h1>${variantPill}${championPill}</div>
         <p class="sub">${esc(m.summary || "")}</p></div></div></div>
     ${switcher}
     <div class="grid kpis" id="file-kpis">${'<div class="skeleton"></div>'.repeat(4)}</div>

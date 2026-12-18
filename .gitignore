@@ -12,5 +12,6 @@ data/clean/
 data/processed_nodedup/
 classification/experiments/results/*
 classification/experiments/*.log
+classification/tests/
 outputs/
 catboost_info/

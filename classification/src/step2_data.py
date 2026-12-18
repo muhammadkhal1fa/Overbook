@@ -24,11 +24,11 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from classification.src.features import (
+from classification.src.step3_features import (
     ENGINEERED_CATEGORICAL_COLUMNS,
     ENGINEERED_NUMERIC_COLUMNS,
 )
-from classification.src.schema import (
+from classification.src.step1_schema import (
     BANNED,
     NUMERIC_SOURCE_COLUMNS,
     PREBOOKING_COLUMNS,
@@ -381,7 +381,7 @@ def build_pipeline_spec(train_path, output=None):
             "scaled_ohe": "purely unsupervised (zero target encoding): median impute + missing indicator; signed log1p + robust scaling for skewed numerics; standard scaling elsewhere; per-fold RareCategoryGrouper + one-hot (LogisticRegression, RandomForest)",
         },
         "banned_absent": sorted(BANNED - {TARGET}),
-        "estimator": "per-variant (see classification/models.py)",
+        "estimator": "per-variant (see classification/src/step4_models.py)",
     }
     if output:
         save_json(spec, output)

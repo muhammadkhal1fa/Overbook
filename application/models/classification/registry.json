@@ -36,7 +36,39 @@
     "features": 17,
     "sklearn_version": "1.8.0",
     "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05",
-    "exported_at": "2026-12-18T11:40:18+00:00"
+    "exported_at": "2026-12-18T11:57:42+00:00"
+  },
+  {
+    "id": "lgbm_baseline",
+    "name": "LightGBM (baseline)",
+    "variant": "Baseline",
+    "family": "boosting",
+    "summary": "Predicts whether a booking will be canceled (Canceled or No-Show).",
+    "algorithm": "LGBMClassifier",
+    "file": "lgbm_baseline.joblib",
+    "default": false,
+    "threshold": 0.3514434505040913,
+    "threshold_note": "chosen on out-of-fold training predictions to maximise F1; the test set was not used",
+    "target": "IsCanceled",
+    "cv": {
+      "roc_auc": 0.8364338865147845,
+      "f1": 0.7170346364188779,
+      "brier": 0.15474482968211378,
+      "log_loss": 0.46626385770892464
+    },
+    "test": {
+      "status": "cv_only"
+    },
+    "test_source": "cv_only",
+    "validation": {
+      "roc_auc": 0.8364338865147845,
+      "f1": 0.7170346364188779
+    },
+    "training_rows": 63073,
+    "features": 17,
+    "sklearn_version": "1.8.0",
+    "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05",
+    "exported_at": "2026-12-18T11:59:17+00:00"
   },
   {
     "id": "xgboost_tuned",
@@ -68,7 +100,39 @@
     "features": 17,
     "sklearn_version": "1.8.0",
     "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05",
-    "exported_at": "2026-12-18T11:42:06+00:00"
+    "exported_at": "2026-12-18T12:00:59+00:00"
+  },
+  {
+    "id": "xgboost_baseline",
+    "name": "XGBoost (baseline)",
+    "variant": "Baseline",
+    "family": "boosting",
+    "summary": "Predicts whether a booking will be canceled (Canceled or No-Show).",
+    "algorithm": "XGBClassifier",
+    "file": "xgboost_baseline.joblib",
+    "default": false,
+    "threshold": 0.3457886874675751,
+    "threshold_note": "chosen on out-of-fold training predictions to maximise F1; the test set was not used",
+    "target": "IsCanceled",
+    "cv": {
+      "roc_auc": 0.8353519525503732,
+      "f1": 0.7163378856853819,
+      "brier": 0.15623359439234583,
+      "log_loss": 0.4772639147883953
+    },
+    "test": {
+      "status": "cv_only"
+    },
+    "test_source": "cv_only",
+    "validation": {
+      "roc_auc": 0.8353519525503732,
+      "f1": 0.7163378856853819
+    },
+    "training_rows": 63073,
+    "features": 17,
+    "sklearn_version": "1.8.0",
+    "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05",
+    "exported_at": "2026-12-18T12:02:59+00:00"
   },
   {
     "id": "rf_tuned",
@@ -79,7 +143,7 @@
     "algorithm": "RandomForestClassifier",
     "file": "rf_tuned.joblib",
     "default": false,
-    "threshold": 0.38382231604916106,
+    "threshold": 0.383822316049161,
     "threshold_note": "chosen on out-of-fold training predictions to maximise F1; the test set was not used",
     "target": "IsCanceled",
     "cv": {
@@ -100,7 +164,39 @@
     "features": 17,
     "sklearn_version": "1.8.0",
     "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05",
-    "exported_at": "2026-12-18T11:45:39+00:00"
+    "exported_at": "2026-12-18T12:06:28+00:00"
+  },
+  {
+    "id": "rf_baseline",
+    "name": "Random Forest (baseline)",
+    "variant": "Baseline",
+    "family": "forest",
+    "summary": "Predicts whether a booking will be canceled (Canceled or No-Show).",
+    "algorithm": "RandomForestClassifier",
+    "file": "rf_baseline.joblib",
+    "default": false,
+    "threshold": 0.36127629204640416,
+    "threshold_note": "chosen on out-of-fold training predictions to maximise F1; the test set was not used",
+    "target": "IsCanceled",
+    "cv": {
+      "roc_auc": 0.828509049048703,
+      "f1": 0.7099923722349352,
+      "brier": 0.16267642879689145,
+      "log_loss": 0.49416302999312284
+    },
+    "test": {
+      "status": "cv_only"
+    },
+    "test_source": "cv_only",
+    "validation": {
+      "roc_auc": 0.828509049048703,
+      "f1": 0.7099923722349352
+    },
+    "training_rows": 63073,
+    "features": 17,
+    "sklearn_version": "1.8.0",
+    "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05",
+    "exported_at": "2026-12-18T12:08:34+00:00"
   },
   {
     "id": "logreg_tuned",
@@ -132,6 +228,38 @@
     "features": 17,
     "sklearn_version": "1.8.0",
     "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05",
-    "exported_at": "2026-12-18T11:47:47+00:00"
+    "exported_at": "2026-12-18T12:10:16+00:00"
+  },
+  {
+    "id": "logreg_baseline",
+    "name": "Logistic Regression (baseline)",
+    "variant": "Baseline",
+    "family": "linear",
+    "summary": "Predicts whether a booking will be canceled (Canceled or No-Show).",
+    "algorithm": "LogisticRegression",
+    "file": "logreg_baseline.joblib",
+    "default": false,
+    "threshold": 0.35104821113096896,
+    "threshold_note": "chosen on out-of-fold training predictions to maximise F1; the test set was not used",
+    "target": "IsCanceled",
+    "cv": {
+      "roc_auc": 0.7957500083835438,
+      "f1": 0.6830094106321887,
+      "brier": 0.1744194791373113,
+      "log_loss": 0.5253131114064925
+    },
+    "test": {
+      "status": "cv_only"
+    },
+    "test_source": "cv_only",
+    "validation": {
+      "roc_auc": 0.7957500083835438,
+      "f1": 0.6830094106321887
+    },
+    "training_rows": 63073,
+    "features": 17,
+    "sklearn_version": "1.8.0",
+    "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05",
+    "exported_at": "2026-12-18T12:12:03+00:00"
   }
 ]

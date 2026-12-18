@@ -37,7 +37,7 @@ from sklearn.impute import SimpleImputer
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, RobustScaler, StandardScaler
 
-from classification.src.schema import (
+from classification.src.step1_schema import (
     MONTHS,
     PREBOOKING_COLUMNS,
     RAW_CATEGORICAL_PREBOOKING,

@@ -36,9 +36,9 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from classification.src.data import sha256_file
-from classification.src.features import build_preprocessor
-from classification.src.models import (
+from classification.src.step2_data import sha256_file
+from classification.src.step3_features import build_preprocessor
+from classification.src.step4_models import (
     FAMILIES,
     FAMILY,
     PREPROCESSING,
@@ -46,7 +46,7 @@ from classification.src.models import (
     build_pipeline,
     select_variants,
 )
-from classification.src.schema import PREBOOKING_COLUMNS, TARGET, assert_no_leakage, coarse_group_key, fine_group_key
+from classification.src.step1_schema import PREBOOKING_COLUMNS, TARGET, assert_no_leakage, coarse_group_key, fine_group_key
 
 RESULTS = ROOT / "classification" / "experiments" / "results" / "taskb"
 DEFAULT_DATA = ROOT / "data" / "processed" / "train.csv"

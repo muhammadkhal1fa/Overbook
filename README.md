@@ -18,11 +18,9 @@ regression/                    price per night (ADR, €)
 
 classification/                cancellation (IsCanceled)
 ├── main.py                    unified CLI entrypoint (prepare, tune, matrix, dimreduce, sweep, audit, train, predict, export, report)
-├── src/                       core modules: schema, data, features, models, run, serve, export, report
-├── tests/                     unit & integration tests
-├── docs/                      technical report (PDF + Markdown), DATA-EVIDENCE.html, architecture diagrams
-├── artifacts/                 local trained .joblib pipelines + manifest.json
-└── experiments/               Task B Optuna tuning, CV matrix, sweep, and final audit results
+├── src/                       ordered pipeline modules: step1_schema .. step8_report
+├── docs/                      PROJECT-MAP.html, technical report (PDF + Markdown), DATA-EVIDENCE.html, architecture diagrams
+└── artifacts/                 trained .joblib pipelines (4 tuned + 4 baseline), manifest.json, final_audit.json
 
 clustering/                    booking groups (same shape; see its README)
 
@@ -69,7 +67,7 @@ python random_forest_tuned.py
 ## Tests
 
 ```powershell
-python -m unittest discover -s application/tests -v
+python -m pytest application/tests -q
 ```
 
 The saved models reproduce the test scripts' predictions to within 1e-13 €, so the app's scores match the report:

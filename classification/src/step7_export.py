@@ -31,7 +31,7 @@ import numpy as np
 import pandas as pd
 
 PROJECT = Path(__file__).resolve().parents[2]
-DEFAULT_AUDIT = PROJECT / "classification" / "experiments" / "results" / "taskb" / "final_audit" / "final_audit.json"
+DEFAULT_AUDIT = PROJECT / "classification" / "artifacts" / "final_audit.json"
 HOLDOUT_METRIC_KEYS = (
     "roc_auc",
     "pr_auc",
@@ -45,15 +45,24 @@ HOLDOUT_METRIC_KEYS = (
 sys.path.insert(0, str(PROJECT))
 sys.path.insert(0, str(PROJECT / "application"))
 
-from classification.src.data import sha256_file  # noqa: E402
-from classification.src.schema import (  # noqa: E402
+from classification.src.step2_data import sha256_file  # noqa: E402
+from classification.src.step1_schema import (  # noqa: E402
     PREBOOKING_COLUMNS,
     RAW_CATEGORICAL_PREBOOKING,
     RAW_NUMERIC_PREBOOKING,
     TARGET,
 )
 
-REGISTRY_ORDER = ("lgbm_tuned", "xgboost_tuned", "rf_tuned", "logreg_tuned")
+REGISTRY_ORDER = (
+    "lgbm_tuned",
+    "lgbm_baseline",
+    "xgboost_tuned",
+    "xgboost_baseline",
+    "rf_tuned",
+    "rf_baseline",
+    "logreg_tuned",
+    "logreg_baseline",
+)
 
 DISPLAY = {
     "logreg_baseline": ("Logistic Regression", "Baseline", "linear"),

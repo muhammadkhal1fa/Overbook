@@ -1,0 +1,201 @@
+{
+  "status": "final_audit_complete",
+  "finished_at": "2026-12-18T04:07:13.947485+00:00",
+  "confirm_final": true,
+  "variant": "lgbm_tuned",
+  "seed": 42,
+  "threshold": 0.366686,
+  "dev_rows": 63073,
+  "holdout_rows": 16087,
+  "dev_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05",
+  "holdout_sha256": "5b5f59b2ec9027a0ea1841d74a5244814b445c83e58cebdd563cb172f256bf82",
+  "lock_verified": true,
+  "metrics_at_0_5": {
+    "roc_auc": 0.8500833840847388,
+    "pr_auc": 0.8430295211391057,
+    "f1": 0.6886237607124853,
+    "brier": 0.14813658508846078,
+    "log_loss": 0.44732315573311054,
+    "accuracy": 0.769627649655001,
+    "precision": 0.8095614381667325,
+    "recall": 0.5991228070175438,
+    "positive_rate": 0.42518804003232424
+  },
+  "metrics_at_tuned_threshold": {
+    "roc_auc": 0.8500833840847388,
+    "pr_auc": 0.8430295211391057,
+    "f1": 0.7282429672573951,
+    "brier": 0.14813658508846078,
+    "log_loss": 0.44732315573311054,
+    "accuracy": 0.7435817741033133,
+    "precision": 0.6627893032737738,
+    "recall": 0.8080409356725147,
+    "positive_rate": 0.42518804003232424
+  },
+  "views_at_0_5": {
+    "row_weighted": {
+      "roc_auc": 0.8500833840847388,
+      "pr_auc": 0.8430295211391057,
+      "f1": 0.6886237607124853,
+      "brier": 0.14813658508846078,
+      "log_loss": 0.44732315573311054,
+      "accuracy": 0.769627649655001,
+      "precision": 0.8095614381667325,
+      "recall": 0.5991228070175438,
+      "positive_rate": 0.42518804003232424
+    },
+    "block_uniform": {
+      "roc_auc": 0.7635643686780668,
+      "pr_auc": 0.5898889491574004,
+      "f1": 0.4430228036273067,
+      "brier": 0.17289079827671008,
+      "log_loss": 0.516841378041473,
+      "accuracy": 0.7288909041530864,
+      "precision": 0.6029913183962007,
+      "recall": 0.3501349518369801,
+      "positive_rate": 0.42518804003232424
+    },
+    "singleton_only": {
+      "roc_auc": 0.7545515730784548,
+      "pr_auc": 0.5331981238674908,
+      "f1": 0.4113940005041593,
+      "brier": 0.17422800922371906,
+      "log_loss": 0.5198419243235475,
+      "accuracy": 0.7256491599107038,
+      "precision": 0.5604395604395604,
+      "recall": 0.3249701314217443,
+      "positive_rate": 0.2950299612266479,
+      "n_singletons": 8511
+    }
+  },
+  "views_at_tuned_threshold": {
+    "row_weighted": {
+      "roc_auc": 0.8500833840847388,
+      "pr_auc": 0.8430295211391057,
+      "f1": 0.7282429672573951,
+      "brier": 0.14813658508846078,
+      "log_loss": 0.44732315573311054,
+      "accuracy": 0.7435817741033133,
+      "precision": 0.6627893032737738,
+      "recall": 0.8080409356725147,
+      "positive_rate": 0.42518804003232424
+    },
+    "block_uniform": {
+      "roc_auc": 0.7635643686780668,
+      "pr_auc": 0.5898889491574004,
+      "f1": 0.5927573681979442,
+      "brier": 0.17289079827671008,
+      "log_loss": 0.516841378041473,
+      "accuracy": 0.6899701074730841,
+      "precision": 0.49769598285941885,
+      "recall": 0.7327064360064823,
+      "positive_rate": 0.42518804003232424
+    },
+    "singleton_only": {
+      "roc_auc": 0.7545515730784548,
+      "pr_auc": 0.5331981238674908,
+      "f1": 0.5762447323240206,
+      "brier": 0.17422800922371906,
+      "log_loss": 0.5198419243235475,
+      "accuracy": 0.6810010574550581,
+      "precision": 0.47381930184804927,
+      "recall": 0.7351652727996814,
+      "positive_rate": 0.2950299612266479,
+      "n_singletons": 8511
+    }
+  },
+  "block_bootstrap_ci": {
+    "n_blocks": 8003,
+    "n_rows": 16087,
+    "row_weighted_roc_auc": {
+      "mean": 0.850182991235499,
+      "std": 0.010298514168125007,
+      "ci_low": 0.8291088315785919,
+      "ci_high": 0.8690382465573205,
+      "n_boot": 2000
+    },
+    "block_uniform_roc_auc": {
+      "mean": 0.7634938079313492,
+      "std": 0.005322847330559371,
+      "ci_low": 0.7526968078045791,
+      "ci_high": 0.7739730694956756,
+      "n_boot": 2000
+    }
+  },
+  "confusion_matrix": {
+    "tn": 6435,
+    "fp": 2812,
+    "fn": 1313,
+    "tp": 5527
+  },
+  "confusion_matrix_at_0_5": {
+    "tn": 8283,
+    "fp": 964,
+    "fn": 2742,
+    "tp": 4098
+  },
+  "top_permutation_importance": [
+    {
+      "feature": "CustomerType",
+      "importance_mean": 0.10386945631805992,
+      "importance_std": 0.00186073305672683
+    },
+    {
+      "feature": "LeadTime",
+      "importance_mean": 0.08332097750052658,
+      "importance_std": 0.0023527830465801787
+    },
+    {
+      "feature": "Agent",
+      "importance_mean": 0.07482031789036063,
+      "importance_std": 0.0017247734200806623
+    },
+    {
+      "feature": "MarketSegment",
+      "importance_mean": 0.03342817838186187,
+      "importance_std": 0.0018230403858471697
+    },
+    {
+      "feature": "ADR",
+      "importance_mean": 0.023774111660680976,
+      "importance_std": 0.000533746144232538
+    },
+    {
+      "feature": "ArrivalDateMonth",
+      "importance_mean": 0.007437882493263315,
+      "importance_std": 0.0004126921495320213
+    },
+    {
+      "feature": "StaysInWeekNights",
+      "importance_mean": 0.006424308942935286,
+      "importance_std": 0.000785295806063398
+    },
+    {
+      "feature": "StaysInWeekendNights",
+      "importance_mean": 0.006219464571092193,
+      "importance_std": 0.0006913432639164356
+    },
+    {
+      "feature": "Adults",
+      "importance_mean": 0.00273134103236905,
+      "importance_std": 0.000271206244516895
+    },
+    {
+      "feature": "Meal",
+      "importance_mean": 0.0023617680335080494,
+      "importance_std": 0.0003187072796906474
+    }
+  ],
+  "artifacts": [
+    "F:\\tmp\\opencode\\overbook-main\\classification\\experiments\\results\\taskb\\final_audit\\holdout_roc.png",
+    "F:\\tmp\\opencode\\overbook-main\\classification\\experiments\\results\\taskb\\final_audit\\holdout_pr.png",
+    "F:\\tmp\\opencode\\overbook-main\\classification\\experiments\\results\\taskb\\final_audit\\holdout_confusion.png",
+    "F:\\tmp\\opencode\\overbook-main\\classification\\experiments\\results\\taskb\\final_audit\\permutation_importance.csv"
+  ],
+  "versions": {
+    "python": "3.10.11",
+    "sklearn": "1.7.2",
+    "numpy": "2.2.6",
+    "pandas": "2.3.3"
+  }
+}

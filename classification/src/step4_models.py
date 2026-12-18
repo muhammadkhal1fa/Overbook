@@ -21,7 +21,7 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 
-from classification.src.features import build_preprocessor
+from classification.src.step3_features import build_preprocessor
 
 VARIANT_NAMES = (
     "logreg_baseline",

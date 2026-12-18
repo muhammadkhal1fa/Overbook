@@ -21,14 +21,14 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from classification.src.features import (
+from classification.src.step3_features import (
     ENGINEERED_CATEGORICAL_COLUMNS,
     ENGINEERED_NUMERIC_COLUMNS,
     MODEL_CATEGORICAL_COLUMNS,
     MODEL_NUMERIC_COLUMNS,
 )
-from classification.src.models import VARIANT_NAMES
-from classification.src.schema import PREBOOKING_COLUMNS
+from classification.src.step4_models import VARIANT_NAMES
+from classification.src.step1_schema import PREBOOKING_COLUMNS
 
 RESULTS = ROOT / "classification" / "experiments" / "results" / "taskb"
 DATA_DIR = ROOT / "data" / "processed"

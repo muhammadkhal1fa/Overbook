@@ -1,11 +1,11 @@
 {
   "task": "classification",
   "target": "IsCanceled",
-  "generated_at": "2026-12-18T11:47:36.473159+00:00",
+  "generated_at": "2026-12-18T12:11:59.758737+00:00",
   "models": {
     "lgbm_tuned": {
       "artifact": "lgbm_tuned.joblib",
-      "sha256": "e492b8fb44f58bafe8fea1522e283c592901e3c01359591e6359492e3298fd06",
+      "sha256": "dbf5374023f820d7fbebd3d33d7f77edbeb4cb1d393b6a93323f63be5dbd1429",
       "algorithm": "LGBMClassifier",
       "threshold": 0.366686,
       "features": 17,
@@ -19,7 +19,7 @@
     },
     "xgboost_tuned": {
       "artifact": "xgboost_tuned.joblib",
-      "sha256": "d1a9d22129b060a05fea75b6493e3c4f96418620df7a2adb264c3fc3458ceb4b",
+      "sha256": "a0ceb7654fde31dd6b094f9f6e828e1a3d312465df04100f275181be96867e4b",
       "algorithm": "XGBClassifier",
       "threshold": 0.3108067810535431,
       "features": 17,
@@ -33,9 +33,9 @@
     },
     "rf_tuned": {
       "artifact": "rf_tuned.joblib",
-      "sha256": "72cc4bdeda658894a0103d63f05c5106194d229bbfc3b1cd4d713dfeebc90479",
+      "sha256": "76a9f984c3f3a9b06939fe2b37f3e50174f8997392a0e21c8ea969ae55ff28ee",
       "algorithm": "RandomForestClassifier",
-      "threshold": 0.38382231604916106,
+      "threshold": 0.383822316049161,
       "features": 17,
       "rows": 63073,
       "sklearn_version": "1.8.0",
@@ -47,7 +47,7 @@
     },
     "logreg_tuned": {
       "artifact": "logreg_tuned.joblib",
-      "sha256": "0df00a0f0c6de812a1206d11a160497d982bb85b2125f6b584284cb22f58aac6",
+      "sha256": "815be5ec447bf293a18912a44c4386b7d414d3d0dc984d8be7310e1569dbc437",
       "algorithm": "LogisticRegression",
       "threshold": 0.3716470268649598,
       "features": 17,
@@ -57,6 +57,62 @@
       "cv_f1": 0.6822008010318377,
       "cv_brier": 0.1737619664482667,
       "cv_log_loss": 0.5230753698769965,
+      "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05"
+    },
+    "lgbm_baseline": {
+      "artifact": "lgbm_baseline.joblib",
+      "sha256": "493789c9c693ef5a5d53495a06bc3689fdc5380d6fce43552d541da2d0862a1d",
+      "algorithm": "LGBMClassifier",
+      "threshold": 0.3514434505040913,
+      "features": 17,
+      "rows": 63073,
+      "sklearn_version": "1.8.0",
+      "cv_roc_auc": 0.8364338865147845,
+      "cv_f1": 0.7170346364188779,
+      "cv_brier": 0.15474482968211378,
+      "cv_log_loss": 0.46626385770892464,
+      "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05"
+    },
+    "xgboost_baseline": {
+      "artifact": "xgboost_baseline.joblib",
+      "sha256": "5e97654c7233e0ac0cbc82102426f7db7b4895c3d50f663029bf4f8ad8cda130",
+      "algorithm": "XGBClassifier",
+      "threshold": 0.3457886874675751,
+      "features": 17,
+      "rows": 63073,
+      "sklearn_version": "1.8.0",
+      "cv_roc_auc": 0.8353519525503732,
+      "cv_f1": 0.7163378856853819,
+      "cv_brier": 0.15623359439234583,
+      "cv_log_loss": 0.4772639147883953,
+      "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05"
+    },
+    "rf_baseline": {
+      "artifact": "rf_baseline.joblib",
+      "sha256": "8cbdcc3b9755f7f0e603444cf09e3310ccaf53963489fe0bdcd04dfc8153966a",
+      "algorithm": "RandomForestClassifier",
+      "threshold": 0.36127629204640416,
+      "features": 17,
+      "rows": 63073,
+      "sklearn_version": "1.8.0",
+      "cv_roc_auc": 0.828509049048703,
+      "cv_f1": 0.7099923722349352,
+      "cv_brier": 0.16267642879689145,
+      "cv_log_loss": 0.49416302999312284,
+      "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05"
+    },
+    "logreg_baseline": {
+      "artifact": "logreg_baseline.joblib",
+      "sha256": "f42d72deec529500cde28e958b18ceb333ed3e04ae0e50830c630e480ae107a7",
+      "algorithm": "LogisticRegression",
+      "threshold": 0.35104821113096896,
+      "features": 17,
+      "rows": 63073,
+      "sklearn_version": "1.8.0",
+      "cv_roc_auc": 0.7957500083835438,
+      "cv_f1": 0.6830094106321887,
+      "cv_brier": 0.1744194791373113,
+      "cv_log_loss": 0.5253131114064925,
       "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05"
     }
   }

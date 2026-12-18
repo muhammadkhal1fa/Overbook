@@ -64,7 +64,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _run_export(rest: list[str]) -> int:
-    from classification.src import export as export_module
+    from classification.src import step7_export as export_module
 
     saved_argv = sys.argv
     sys.argv = ["classification/main.py export", *rest]
@@ -86,21 +86,21 @@ def main(argv: list[str] | None = None) -> int:
 
     command, rest = args[0], args[1:]
     if command == "prepare":
-        from classification.src.data import main as data_main
+        from classification.src.step2_data import main as data_main
 
         return int(data_main(["prepare", *rest]) or 0)
     if command in RUN_COMMANDS:
-        from classification.src.run import main as run_main
+        from classification.src.step5_experiments import main as run_main
 
         return int(run_main([command, *rest]) or 0)
     if command in SERVE_COMMANDS:
-        from classification.src.serve import main as serve_main
+        from classification.src.step6_serve import main as serve_main
 
         return int(serve_main([command, *rest]) or 0)
     if command == "export":
         return _run_export(rest)
     if command == "report":
-        from classification.src.report import main as report_main
+        from classification.src.step8_report import main as report_main
 
         report_argv = rest if (rest and rest[0] == "write-report") else ["write-report", *rest]
         return int(report_main(report_argv) or 0)

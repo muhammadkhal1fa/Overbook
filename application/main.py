@@ -30,7 +30,7 @@ APP_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP_DIR))
 from backend.core import predictor  # noqa: E402
 
-EXPORTERS = {"regression": "regression/export.py", "classification": "classification/src/export.py"}
+EXPORTERS = {"regression": "regression/export.py", "classification": "classification/src/step7_export.py"}
 
 
 def cmd_export(args):
