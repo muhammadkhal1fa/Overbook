@@ -22,9 +22,11 @@ classification/
 │   ├── CLASSIFICATION-REPORT.pdf
 │   ├── CLASSIFICATION-REPORT.md
 │   ├── DATA-EVIDENCE.html
-│   ├── arch-L1-system.html      (+ .svg)
+│   ├── arch-L0-files.html         (+ .svg)
+│   ├── arch-L1-system.html        (+ .svg)
 │   ├── arch-L2-data-features.html (+ .svg)
-│   └── arch-L3-training-eval.html (+ .svg)
+│   ├── arch-L3-training-eval.html (+ .svg)
+│   └── arch-L4-live-serving.html  (+ .svg)
 ├── artifacts/                   8 trained .joblib pipelines, manifest.json, and final_audit.json
 └── requirements.txt
 ```
@@ -81,6 +83,8 @@ Only the CV-selected champion (`lgbm_tuned`) was evaluated on the single-use loc
 - **Technical Report (PDF):** [`docs/CLASSIFICATION-REPORT.pdf`](docs/CLASSIFICATION-REPORT.pdf) (Markdown source: [`docs/CLASSIFICATION-REPORT.md`](docs/CLASSIFICATION-REPORT.md))
 - **Interactive Evidence Dashboard:** [`docs/DATA-EVIDENCE.html`](docs/DATA-EVIDENCE.html)
 - **Architecture Diagrams:**
-  - L1 System Overview: [`docs/arch-L1-system.html`](docs/arch-L1-system.html)
-  - L2 Data & Features: [`docs/arch-L2-data-features.html`](docs/arch-L2-data-features.html)
-  - L3 Training & Evaluation: [`docs/arch-L3-training-eval.html`](docs/arch-L3-training-eval.html)
+  - L0 Complete File & Module Map: [`docs/arch-L0-files.html`](docs/arch-L0-files.html) ([`.svg`](docs/arch-L0-files.svg))
+  - L1 System & App Boundary: [`docs/arch-L1-system.html`](docs/arch-L1-system.html) ([`.svg`](docs/arch-L1-system.svg))
+  - L2 Data, Leakage Firewall & Features: [`docs/arch-L2-data-features.html`](docs/arch-L2-data-features.html) ([`.svg`](docs/arch-L2-data-features.svg))
+  - L3 Tuning, CV, PCA/LDA, Threshold & Holdout Gate: [`docs/arch-L3-training-eval.html`](docs/arch-L3-training-eval.html) ([`.svg`](docs/arch-L3-training-eval.svg))
+  - L4 Live Inference & App Serving Flow: [`docs/arch-L4-live-serving.html`](docs/arch-L4-live-serving.html) ([`.svg`](docs/arch-L4-live-serving.svg))

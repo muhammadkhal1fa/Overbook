@@ -411,9 +411,11 @@
     </div>
     <nav class="nav-tabs" aria-label="Classification documentation">
       <a class="nav-tab active" href="PROJECT-MAP.html">Project Map</a>
+      <a class="nav-tab" href="arch-L0-files.html">L0 Files</a>
       <a class="nav-tab" href="arch-L1-system.html">L1 System</a>
       <a class="nav-tab" href="arch-L2-data-features.html">L2 Data &amp; Features</a>
       <a class="nav-tab" href="arch-L3-training-eval.html">L3 Training &amp; Eval</a>
+      <a class="nav-tab" href="arch-L4-live-serving.html">L4 Live Serving</a>
       <a class="nav-tab" href="DATA-EVIDENCE.html">Data Evidence</a>
       <a class="nav-tab" href="CLASSIFICATION-REPORT.pdf">Report (PDF)</a>
     </nav>
@@ -458,20 +460,30 @@
       <span>All offline files inside <code>classification/docs/</code></span>
     </div>
     <section class="doc-grid">
+      <a class="doc-card" href="arch-L0-files.html">
+        <span class="doc-tag">Diagram · L0</span>
+        <div class="doc-title">L0 — Complete File &amp; Module Map</div>
+        <div class="doc-desc">All files across <code>classification/</code> (<code>main.py</code>, <code>src/step1..step8</code>, <code>artifacts/</code>, <code>docs/</code>) and <code>application/</code> (<code>arch-L0-files.html</code>).</div>
+      </a>
       <a class="doc-card" href="arch-L1-system.html">
         <span class="doc-tag">Diagram · L1</span>
-        <div class="doc-title">System &amp; App Integration</div>
-        <div class="doc-desc">End-to-end flow from raw H2.csv through artifacts into FastAPI and the browser UI (<code>arch-L1-system.html</code>).</div>
+        <div class="doc-title">L1 — System &amp; App Boundary</div>
+        <div class="doc-desc">End-to-end boundary from raw <code>H2.csv</code> through frozen 8-model export into FastAPI and the browser UI (<code>arch-L1-system.html</code>).</div>
       </a>
       <a class="doc-card" href="arch-L2-data-features.html">
         <span class="doc-tag">Diagram · L2</span>
-        <div class="doc-title">Data &amp; Feature Engineering</div>
-        <div class="doc-desc">Leakage firewall, coarse group split, 6 engineered features, and dual preprocessors (<code>arch-L2-data-features.html</code>).</div>
+        <div class="doc-title">L2 — Data, Leakage Firewall &amp; Features</div>
+        <div class="doc-desc">16-column Book Now leakage firewall, coarse group split, 6 engineered features, and dual preprocessors (<code>arch-L2-data-features.html</code>).</div>
       </a>
       <a class="doc-card" href="arch-L3-training-eval.html">
         <span class="doc-tag">Diagram · L3</span>
-        <div class="doc-title">Training &amp; Evaluation</div>
-        <div class="doc-desc">Optuna TPE tuning, 3&times;5 StratifiedGroupKFold matrix, calibration, and locked holdout (<code>arch-L3-training-eval.html</code>).</div>
+        <div class="doc-title">L3 — Tuning, CV, PCA/LDA, Threshold &amp; Holdout Gate</div>
+        <div class="doc-desc">Optuna TPE tuning, 3&times;5 StratifiedGroupKFold matrix, PCA/LDA check, calibration, and locked holdout gate (<code>arch-L3-training-eval.html</code>).</div>
+      </a>
+      <a class="doc-card" href="arch-L4-live-serving.html">
+        <span class="doc-tag">Diagram · L4</span>
+        <div class="doc-title">L4 — Live Inference &amp; App Serving Flow</div>
+        <div class="doc-desc">Real-time single-booking, batch CSV scoring, and CLI flow through <code>predictor.py</code> and <code>server.py</code> (<code>arch-L4-live-serving.html</code>).</div>
       </a>
       <a class="doc-card" href="DATA-EVIDENCE.html">
         <span class="doc-tag dash">Evidence</span>
@@ -499,7 +511,7 @@
       <article class="step-card">
         <div class="step-top"><span class="step-num">STEP 2</span><span class="step-cmd">main.py prepare</span></div>
         <div class="step-file">step2_data.py</div>
-        <div class="step-desc">Cleans raw <code>H2.csv</code>, drops 25 PMS glitches, enforces leakage firewall, and writes coarse-grouped <code>train.csv</code> (63,073) &amp; locked <code>holdout.csv</code> (16,087).</div>
+        <div class="step-desc">Cleans raw <code>H2.csv</code>, drops 170 PMS glitches, enforces leakage firewall, and writes coarse-grouped <code>train.csv</code> (63,073) &amp; locked <code>holdout.csv</code> (16,087).</div>
         <div class="step-io">Writes <code>data/processed/*</code> &amp; <code>holdout.lock.json</code></div>
       </article>
       <article class="step-card">
@@ -669,9 +681,11 @@
           <li><span class="tree-path"><a href="PROJECT-MAP.html">docs/PROJECT-MAP.html</a></span><span class="tree-note">This offline visual project map</span></li>
           <li><span class="tree-path"><a href="CLASSIFICATION-REPORT.pdf">docs/CLASSIFICATION-REPORT.pdf</a></span><span class="tree-note">Rendered PDF technical report (<a href="CLASSIFICATION-REPORT.md">.md source</a>)</span></li>
           <li><span class="tree-path"><a href="DATA-EVIDENCE.html">docs/DATA-EVIDENCE.html</a></span><span class="tree-note">Interactive data audit &amp; evidence dashboard</span></li>
-          <li><span class="tree-path"><a href="arch-L1-system.html">docs/arch-L1-system.html</a></span><span class="tree-note">L1 system diagram (+ <a href="arch-L1-system.svg">.svg</a>)</span></li>
-          <li><span class="tree-path"><a href="arch-L2-data-features.html">docs/arch-L2-data-features.html</a></span><span class="tree-note">L2 data &amp; features diagram (+ <a href="arch-L2-data-features.svg">.svg</a>)</span></li>
-          <li><span class="tree-path"><a href="arch-L3-training-eval.html">docs/arch-L3-training-eval.html</a></span><span class="tree-note">L3 training &amp; eval diagram (+ <a href="arch-L3-training-eval.svg">.svg</a>)</span></li>
+          <li><span class="tree-path"><a href="arch-L0-files.html">docs/arch-L0-files.html</a></span><span class="tree-note">L0 complete file &amp; module map diagram (+ <a href="arch-L0-files.svg">.svg</a>)</span></li>
+          <li><span class="tree-path"><a href="arch-L1-system.html">docs/arch-L1-system.html</a></span><span class="tree-note">L1 system &amp; app boundary diagram (+ <a href="arch-L1-system.svg">.svg</a>)</span></li>
+          <li><span class="tree-path"><a href="arch-L2-data-features.html">docs/arch-L2-data-features.html</a></span><span class="tree-note">L2 data, leakage firewall &amp; features diagram (+ <a href="arch-L2-data-features.svg">.svg</a>)</span></li>
+          <li><span class="tree-path"><a href="arch-L3-training-eval.html">docs/arch-L3-training-eval.html</a></span><span class="tree-note">L3 tuning, CV, PCA/LDA, threshold &amp; holdout gate diagram (+ <a href="arch-L3-training-eval.svg">.svg</a>)</span></li>
+          <li><span class="tree-path"><a href="arch-L4-live-serving.html">docs/arch-L4-live-serving.html</a></span><span class="tree-note">L4 live inference &amp; app serving flow diagram (+ <a href="arch-L4-live-serving.svg">.svg</a>)</span></li>
         </ul>
       </div>
 

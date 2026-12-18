@@ -3,8 +3,8 @@
 **Course & Track:** CSE382 / Khalifa ML — Task B Binary Classification  
 **Target:** `IsCanceled` (Canceled or No-Show vs. Check-Out)  
 **Prediction Point:** The instant the guest clicks **Book Now**  
-**Model & Served Default:** `lgbm_tuned` (`LGBMClassifier`, `scikit-learn 1.7.2`)  
-**Interactive Companion:** [DATA-EVIDENCE.html](DATA-EVIDENCE.html) (live charts, confusion matrices, sweep explorer, and source evidence)  
+**Model & Served Default:** `lgbm_tuned` (`LGBMClassifier`, `scikit-learn 1.8.0` served / `1.7.2` holdout audit)  
+**Interactive Companions:** [PROJECT-MAP.html](PROJECT-MAP.html) (module & artifact map) · [DATA-EVIDENCE.html](DATA-EVIDENCE.html) (live charts, confusion matrices, sweep explorer, and source evidence)  
 **Document Date:** 2026-12-18
 
 ---
@@ -23,25 +23,33 @@ Following model freeze and SHA-256 verification (`lock_verified: true`), the sin
 | :--- | :--- | :--- | :--- |
 | Raw & Clean Dataset | `H2.csv` (`31` source cols) | `79,330` raw → `170` glitches dropped → `79,160` clean (`41.79%` canceled) | `data/processed/clean_report.json` |
 | Coarse-Grouped Split | `StratifiedGroupKFold` (`k=5`, `seed=42`) | `63,073` dev (`41.60%`) / `16,087` locked holdout (`42.52%`), `0` overlaps | `data/processed/holdout.lock.json` |
-| Feature Contract | Strict Book Now firewall | `16` banned cols (`schema.BANNED`); `17` raw → `6` eng. → `22` model cols | `classification/schema.py`, `leakage_audit.json` |
+| Feature Contract | Strict Book Now firewall | `16` banned cols (`step1_schema.BANNED`); `17` raw → `6` eng. → `22` model cols | `classification/src/step1_schema.py`, `leakage_audit.json` |
 | 15-Fold CV Champion | `lgbm_tuned` (`3 seeds x 5 folds`) | ROC-AUC `0.8407 ± 0.0075`, PR-AUC `0.8282`, Brier `0.1525` | `classification/experiments/results/taskb/trials.jsonl` |
 | OOF Calibration & Threshold | `lgbm_tuned` (`5` folds, `seed=42`) | Threshold `0.366686` (`F1 = 0.72138`), `ECE_10 = 0.0130`, Brier `0.1519` | `calibration.json`, `threshold_sweep.json` |
 | Locked Holdout Audit | `16,087` rows (`lock_verified: true`) | ROC-AUC `0.85008`, PR-AUC `0.84303`, F1 `0.72824` (`@0.366686`) | `final_audit.json` |
-| Served App Artifact | `application/models/classification/` | `lgbm_tuned.joblib` (`2,300,084` B), `sklearn 1.7.2`, `45` passing tests | `registry.json`, `manifest.json` |
+| Served App Contract | `application/models/classification/` | `8` exported `.joblib` models (`lgbm_tuned` `2,300,102` B), `sklearn 1.8.0`, `49` passing tests | `registry.json`, `manifest.json` |
 
 ---
 
-## 2. System Architecture (Level 1)
+## 2. File Layout & System Architecture (Levels 0 & 1)
 
-The classification system enforces a hard architectural boundary between **offline research, tuning, and auditing** (`classification/`) and **real-time application serving** (`application/`). Rather than duplicating feature extraction or encoding logic in the web backend, the offline pipeline exports one self-contained `scikit-learn` pipeline (`lgbm_tuned.joblib`) alongside immutable JSON contracts and row fingerprints. The live application never trains, never tunes, and never touches raw holdout data.
+### 2.1 Ordered Package Layout (Level 0)
 
-![Level 1 System Architecture](arch-L1-system.svg)
+The `classification/` package is structured as an ordered, single-responsibility sequence (`classification/src/step1_schema.py` through `step8_report.py`), orchestrated through one unified CLI entrypoint (`classification/main.py`). Training artifacts and frozen holdout records reside in `classification/artifacts/`, documentation and Archify diagrams live in `classification/docs/`, and the exported runtime contract sits in `application/models/classification/`.
+
+![Level 0 Complete File and Module Map](arch-L0-files.svg)
+
+### 2.2 System & App Boundary (Level 1)
+
+The classification system enforces a hard architectural boundary between **offline research, tuning, and auditing** (`classification/`) and **real-time application serving** (`application/`). Rather than duplicating feature extraction or encoding logic in the web backend, the offline pipeline exports all **8 trained `scikit-learn` pipelines** (4 tuned + 4 baseline across 4 model families, led by champion `lgbm_tuned.joblib`) alongside immutable JSON contracts and training-row fingerprints. The live application never trains, never tunes, and never touches raw holdout data.
+
+![Level 1 System and App Boundary](arch-L1-system.svg)
 
 This separation guarantees **zero train/serve skew** across three execution surfaces:
 
-1. **Offline Pipeline (`classification/`):** `data.py` ingests `H2.csv`, enforces the 16-column leakage firewall, drops impossible PMS glitches, and writes read-only SHA-256-locked splits (`train.csv`, `holdout.csv`). `features.py` and `models.py` define the canonical preprocessing branches and 8 model variants. `run.py` orchestrates Optuna tuning (`tune`), 15-fold paired evaluation (`matrix`), PCA/LDA representation diagnostics (`dimreduce`), OOF calibration and thresholding (`sweep`), and the single-use holdout check (`audit --confirm-final`).
-2. **Frozen Export Contract (`application/models/classification/`):** `serve.py` fits the champion pipeline on all `63,073` development rows (`classification/artifacts/lgbm_tuned.joblib`), and `export.py` verifies the artifact's SHA-256 digest before writing four artifacts into `application/models/classification/`: the serialized pipeline (`lgbm_tuned.joblib`), model metadata separating `cv` from `test` (`registry.json`), training-only UI schema defaults (`input_schema.json`), and training-row hashes (`training_rows.npy`).
-3. **Live Application (`application/`):** The shared `predictor.py` contract loads the frozen `joblib` pipeline into the FastAPI backend (`server.py`), the interactive browser workbench (`classification.js`), and the CLI (`application/main.py`). Incoming JSON payloads or raw H2-formatted CSV uploads pass through the exact same `normalise_frame`, `add_features`, `SimpleImputer`, and `RareCategoryGrouper` steps baked inside the pipeline.
+1. **Offline Pipeline (`classification/main.py` & `classification/src/step1..step8`):** `step1_schema.py` defines the 17 pre-booking fields, 16-column `BANNED` firewall, and grouping keys. `step2_data.py` (`main.py prepare`) ingests `H2.csv`, drops impossible PMS glitches, and writes read-only SHA-256-locked splits (`train.csv`, `holdout.csv`). `step3_features.py` and `step4_models.py` define the canonical preprocessing branches and 8 model variants. `step5_experiments.py` orchestrates Optuna tuning (`tune`), 15-fold paired evaluation (`matrix`), PCA/LDA diagnostics (`dimreduce`), OOF calibration and thresholding (`sweep`), and the single-use holdout check (`audit --confirm-final`). `step8_report.py` (`main.py report`) summarizes disk outputs.
+2. **Frozen Export Contract (`application/models/classification/`):** `step6_serve.py` (`main.py train`) evaluates 5-fold OOF metrics and fits each of the 8 model variants on all `63,073` development rows into `classification/artifacts/*.joblib` and `manifest.json`. `step7_export.py` (`main.py export`) verifies SHA-256 digests before exporting all 8 `.joblib` pipelines, model metadata separating `cv` from `test` (`registry.json`), training-only UI schema defaults (`input_schema.json`), and training-row hashes (`training_rows.npy`).
+3. **Live Application (`application/`):** The shared `application/backend/core/predictor.py` contract loads the frozen `.joblib` pipelines into the FastAPI backend (`server.py`), the interactive browser workbench (`task.js`, `classification.js`), and the CLI (`application/main.py`). Incoming JSON payloads or raw H2-formatted CSV uploads pass through the exact same `normalise_frame`, `add_features`, `SimpleImputer`, and `RareCategoryGrouper` steps baked inside each pipeline.
 
 ---
 
@@ -53,7 +61,7 @@ All modeling targets **City Hotel (`H2.csv`)** exclusively, avoiding cross-prope
 
 ### 3.2 Conservative Glitch Filtering
 
-To preserve real operational edge cases—such as complimentary or package rooms with `ADR == 0` and adjoining family rooms where `Adults == 0` with `Children + Babies > 0`—cleaning (`drop_impossible_glitches` in `classification/data.py`) removes **only physically impossible PMS glitches**. Out of `79,330` raw rows, exactly **170 rows (`0.21%`)** are dropped:
+To preserve real operational edge cases—such as complimentary or package rooms with `ADR == 0` and adjoining family rooms where `Adults == 0` with `Children + Babies > 0`—cleaning (`drop_impossible_glitches` in `classification/src/step2_data.py`) removes **only physically impossible PMS glitches**. Out of `79,330` raw rows, exactly **170 rows (`0.21%`)** are dropped:
 
 - **167 rows** with zero total guests (`Adults + Children + Babies <= 0`),
 - **2 rows** with anomalous infant counts (`Babies > 4`, specifically 9 and 10),
@@ -79,7 +87,7 @@ The pipeline resolves this dilemma with **Keep All, Group Coarsely**:
 
 ### 3.4 Stratified Coarse-Grouped Split & SHA-256 Lock
 
-The outer split (`split_grouped()` in `classification/data.py`) applies `StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42)` using `coarse_group_key()` as the grouping variable. Fold 0 is designated the **locked holdout** (`holdout.csv`), and folds 1–4 form the **development set** (`train.csv`). Group disjointness is explicitly asserted: there are **0 coarse-group overlaps** and **0 fine-group overlaps** between development and holdout. Upon creation, `holdout.csv` is marked read-only (`stat.S_IREAD`) and fingerprinted in `data/processed/holdout.lock.json`.
+The outer split (`split_grouped()` in `classification/src/step2_data.py`) applies `StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42)` using `coarse_group_key()` as the grouping variable. Fold 0 is designated the **locked holdout** (`holdout.csv`), and folds 1–4 form the **development set** (`train.csv`). Group disjointness is explicitly asserted: there are **0 coarse-group overlaps** and **0 fine-group overlaps** between development and holdout. Upon creation, `holdout.csv` is marked read-only (`stat.S_IREAD`) and fingerprinted in `data/processed/holdout.lock.json`.
 
 | Dataset Snapshot | Rows | Positive Rate | Fine Groups | Coarse Groups | Singletons | SHA-256 Prefix |
 | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
@@ -92,15 +100,15 @@ The outer split (`split_grouped()` in `classification/data.py`) applies `Stratif
 
 ## 4. Leakage Firewall & Feature Engineering (Level 2)
 
-Every column entering the modeling pipeline passes through a hard leakage firewall centralized in `classification/schema.py` (`BANNED` and `assert_no_leakage()`) and a plain-DataFrame feature-engineering pipeline in `classification/features.py`.
+Every column entering the modeling pipeline passes through a hard leakage firewall centralized in `classification/src/step1_schema.py` (`BANNED` and `assert_no_leakage()`) and a plain-DataFrame feature-engineering pipeline in `classification/src/step3_features.py`.
 
-![Level 2 Data & Feature Architecture](arch-L2-data-features.svg)
+![Level 2 Data, Leakage Firewall and Feature Pipeline](arch-L2-data-features.svg)
 
 ### 4.1 The 16-Column Leakage Firewall (CSE382 Section 16 & Indirect Bans)
 
-Enforcing a strict Book Now boundary requires banning not only obvious post-stay outcomes (`ReservationStatus`, `ReservationStatusDate`) and post-booking PMS fields, but also **7 indirect, policy-regime, and cumulative PMS-snapshot columns** that leak future or batch information inside the H2 export. In total, `schema.BANNED` enforces **16 banned columns** (15 present in the `H2.csv` header, plus `SourceRowNumber`):
+Enforcing a strict Book Now boundary requires banning not only obvious post-stay outcomes (`ReservationStatus`, `ReservationStatusDate`) and post-booking PMS fields, but also **7 indirect, policy-regime, and cumulative PMS-snapshot columns** that leak future or batch information inside the H2 export. In total, `step1_schema.BANNED` enforces **16 banned columns** (15 present in the `H2.csv` header, plus `SourceRowNumber`):
 
-| Category | Banned Columns (`schema.BANNED`) | Reason for Exclusion |
+| Category | Banned Columns (`step1_schema.BANNED`) | Reason for Exclusion |
 | :--- | :--- | :--- |
 | Direct Leaks (CSE382 §16) | `ReservationStatus`, `ReservationStatusDate` | Post-stay/post-cancellation outcome and final status timestamp |
 | Post-Booking / PMS | `AssignedRoomType`, `BookingChanges`, `DaysInWaitingList` | Determined after booking via room allocation, amendments, or waitlisting |
@@ -108,7 +116,7 @@ Enforcing a strict Book Now boundary requires banning not only obvious post-stay
 | High-Cardinality ID / Target / Row Index | `Company`, `IsCanceled`, `SourceRowNumber` | `Company` (95% missing) replaced by `IsCompany`; `IsCanceled` kept only as target `y`; row index disallowed |
 | Indirect / PMS-Artifact Bans (7 columns) | `RequiredCarParkingSpaces`, `DepositType`, `TotalOfSpecialRequests`, `Country`, `PreviousCancellations`, `IsRepeatedGuest`, `PreviousBookingsNotCanceled` | Parking spaces & special requests frequently updated post-booking/pre-arrival; `DepositType` & `Country` encode historical hotel policy/batching regimes; prior-history counters are cumulative PMS snapshots that leak concurrent/future activity across the dataset window |
 
-In `data/processed/leakage_audit.json`, `14` feature columns are dropped from `H2.csv` before writing `train.csv` and `holdout.csv` (`IsCanceled` is retained as `y`, and `Company` is converted into `IsCompany` before being dropped). `assert_no_leakage()` runs at four checkpoints: data preparation (`data.py`), CV experimentation (`run.py`), final holdout audit (`run.py audit`), and live inference (`serve.py`).
+In `data/processed/leakage_audit.json`, `14` feature columns are dropped from `H2.csv` before writing `train.csv` and `holdout.csv` (`IsCanceled` is retained as `y`, and `Company` is converted into `IsCompany` before being dropped). `assert_no_leakage()` runs at four checkpoints: data preparation (`step2_data.py`), CV experimentation (`step5_experiments.py`), final holdout audit (`main.py audit`), and live inference (`step6_serve.py`).
 
 ### 4.2 Calendar Year Exclusion & `ADR` Justification
 
@@ -117,7 +125,7 @@ In `data/processed/leakage_audit.json`, `14` feature columns are dropped from `H
 
 ### 4.3 From 17 Raw Fields to 22 Model Columns
 
-Inside `classification/features.py`, `add_features()` transforms the **17 raw pre-booking inputs** (`10` raw numeric including `ArrivalDateYear` + `7` raw categorical) into **22 clean model columns** (**13 numeric** in `MODEL_NUMERIC_COLUMNS` and **9 categorical** in `MODEL_CATEGORICAL_COLUMNS`):
+Inside `classification/src/step3_features.py`, `add_features()` transforms the **17 raw pre-booking inputs** (`10` raw numeric including `ArrivalDateYear` + `7` raw categorical) into **22 clean model columns** (**13 numeric** in `MODEL_NUMERIC_COLUMNS` and **9 categorical** in `MODEL_CATEGORICAL_COLUMNS`):
 
 1. **9 Retained Raw Numeric Fields:** `LeadTime`, `ArrivalDateDayOfMonth`, `StaysInWeekendNights`, `StaysInWeekNights`, `Adults`, `Children`, `Babies`, `ADR`, `IsCompany`.
 2. **7 Retained Raw Categorical Fields:** `ArrivalDateMonth`, `Meal`, `MarketSegment`, `DistributionChannel`, `ReservedRoomType`, `Agent`, `CustomerType`.
@@ -126,7 +134,7 @@ Inside `classification/features.py`, `add_features()` transforms the **17 raw pr
 
 ### 4.4 Plain-DataFrame Pipeline and Two Unsupervised Branches
 
-`classification/features.py` implements a clean, picklable plain-DataFrame pipeline using top-level `FunctionTransformer` callables (`add_features`, `engineered_feature_names`, `signed_log1p`), `ColumnTransformer(...).set_output(transform="pandas")`, and a single custom estimator, **`RareCategoryGrouper(min_frequency=10)`**. Crucially, `RareCategoryGrouper` keeps `"Missing"` (direct bookings with no travel agent) strictly separate from `"__OTHER__"` (rare or unseen travel agencies appearing `< 10` times in the training fold), locking fixed `pd.Categorical` vocabularies per fold.
+`classification/src/step3_features.py` implements a clean, picklable plain-DataFrame pipeline using top-level `FunctionTransformer` callables (`add_features`, `engineered_feature_names`, `signed_log1p`), `ColumnTransformer(...).set_output(transform="pandas")`, and a single custom estimator, **`RareCategoryGrouper(min_frequency=10)`**. Crucially, `RareCategoryGrouper` keeps `"Missing"` (direct bookings with no travel agent) strictly separate from `"__OTHER__"` (rare or unseen travel agencies appearing `< 10` times in the training fold), locking fixed `pd.Categorical` vocabularies per fold.
 
 Two unsupervised preprocessing branches serve the four model families—with **zero target encoding** anywhere:
 
@@ -139,20 +147,20 @@ Two unsupervised preprocessing branches serve the four model families—with **z
 
 Model selection, hyperparameter tuning, dimensionality analysis, calibration checks, and threshold optimization are all conducted strictly inside the **63,073-row development set** (`train.csv`) using coarse-grouped cross-validation (`StratifiedGroupKFold(coarse_group_key)`).
 
-![Level 3 Training & Evaluation Architecture](arch-L3-training-eval.svg)
+![Level 3 Tuning, CV, PCA/LDA, Threshold and Holdout Gate](arch-L3-training-eval.svg)
 
 ### 5.1 Four Canonical Model Families and 175-Trial Optuna Tuning
 
-To span complementary inductive biases while maintaining a compact, CPU-reproducible, `joblib`-serializable portfolio, four model families (each with a `baseline` and an Optuna `tuned` variant) are registered in `classification/models.py`:
+To span complementary inductive biases while maintaining a compact, CPU-reproducible, `joblib`-serializable portfolio, four model families (each with a `baseline` and an Optuna `tuned` variant, totaling **8 registered variants**) are defined in `classification/src/step4_models.py`:
 
 - **Linear (`LogisticRegression` + `scaled_ohe`):** Interpretable additive log-odds reference over the 326 scaled/one-hot features (`max_iter=2000`).
 - **Bagging (`RandomForestClassifier` + `scaled_ohe`):** Variance-reducing ensemble of randomized decision trees capturing nonlinear feature interactions without boosting.
 - **Leaf-Wise Histogram Boosting (`LGBMClassifier` + `native_cat`):** Native categorical splitting via `pd.Categorical` (`min_data_per_group`, `cat_smooth`) without OHE dilution across high-cardinality `Agent` levels.
 - **Depth-Wise Histogram Boosting (`XGBClassifier` + `native_cat`):** Depth-wise histogram trees (`tree_method="hist"`, `enable_categorical=True`, `max_cat_to_onehot=8`).
 
-Hyperparameter tuning (`classification/run.py tune`) executed **175 total Optuna trials** across the four families on 5-fold coarse-grouped CV (`seed=42`), using `TPESampler(multivariate=True, n_startup_trials=8)` and `MedianPruner(n_startup_trials=5, n_warmup_steps=3)` to maximize 5-fold mean row-weighted ROC-AUC:
+Hyperparameter tuning (`python classification/main.py tune` in `step5_experiments.py`) executed **175 total Optuna trials** across the four families on 5-fold coarse-grouped CV (`seed=42`), using `TPESampler(multivariate=True, n_startup_trials=8)` and `MedianPruner(n_startup_trials=5, n_warmup_steps=3)` to maximize 5-fold mean row-weighted ROC-AUC:
 
-| Family | Trials (Completed / Pruned) | Best 5-Fold Tuning ROC-AUC | Frozen `TUNED_PARAMS` (`classification/models.py`) |
+| Family | Trials (Completed / Pruned) | Best 5-Fold Tuning ROC-AUC | Frozen `TUNED_PARAMS` (`step4_models.py`) |
 | :--- | ---: | ---: | :--- |
 | `logreg` | 40 (40 / 4) | 0.7999 (`0.799892`) | `C=0.22103`, `penalty="l2"`, `solver="lbfgs"` (`max_iter=2000`) |
 | `rf` | 25 (25 / 0) | 0.8356 (`0.835592`) | `n_estimators=313`, `max_depth=16`, `min_samples_leaf=5`, `max_features=0.3`, `criterion="gini"` |
@@ -161,7 +169,7 @@ Hyperparameter tuning (`classification/run.py tune`) executed **175 total Optuna
 
 ### 5.2 15-Fold Paired Cross-Validation Matrix (`120 / 120` Trials)
 
-Because a single 5-fold seed can exhibit split variance across large agency blocks, `classification/run.py matrix --seeds 42,7,2026 --folds 5` evaluated all **8 variants** across **3 seeds x 5 folds = 15 paired coarse-grouped folds** (`120 / 120` trials succeeded, `0` failures). Every tuned variant improved over its baseline on at least **12 of 15 paired folds**:
+Because a single 5-fold seed can exhibit split variance across large agency blocks, `python classification/main.py matrix --seeds 42,7,2026 --folds 5` evaluated all **8 variants** across **3 seeds x 5 folds = 15 paired coarse-grouped folds** (`120 / 120` trials succeeded, `0` failures). Every tuned variant improved over its baseline on at least **12 of 15 paired folds**:
 
 - **`logreg_baseline` → `logreg_tuned`:** `+0.0006 ± 0.0010` ROC-AUC (`12/15` fold wins)
 - **`rf_baseline` → `rf_tuned`:** `+0.0034 ± 0.0042` ROC-AUC (`13/15` fold wins)
@@ -194,7 +202,7 @@ Full 15-fold mean metrics (`trials.jsonl`; thresholded classification metrics ev
 
 ## 6. Dimensionality Reduction (PCA & LDA)
 
-To test whether compressing the `326`-column `scaled_ohe` space improves generalization or reduces redundancy, `classification/run.py dimreduce` evaluated **unsupervised PCA** and **supervised LDA** strictly inside 5 coarse-grouped folds (`seed=42`, `63,073` development rows) across all four baseline model families (`dimreduce_summary.json`).
+To test whether compressing the `326`-column `scaled_ohe` space improves generalization or reduces redundancy, `python classification/main.py dimreduce` evaluated **unsupervised PCA** and **supervised LDA** strictly inside 5 coarse-grouped folds (`seed=42`, `63,073` development rows) across all four baseline model families (`dimreduce_summary.json`).
 
 On the full cumulative variance curve over `scaled_ohe`, `retained_n_components = 50` achieves the 95% threshold grid point (**93.66%** explained variance at 30 components, **97.82%** at 50, **99.54%** at 100, and **100.00%** at 300/309 components). Inside the 5-fold cross-validation loop, `PCA(n_components=0.95)` retains an average of **34** principal components per fold (down from **326** raw `scaled_ohe` features), while `LinearDiscriminantAnalysis()` projects onto **1** supervised discriminant axis.
 
@@ -213,7 +221,7 @@ On the full cumulative variance curve over `scaled_ohe`, `retained_n_components 
 
 ### 7.1 Out-of-Fold Probability Calibration (`calibration.json`)
 
-Ranking power (ROC-AUC) does not guarantee well-calibrated risk probabilities. Using 5-fold out-of-fold predictions (`seed=42`, `63,073` development rows) and **2,000 coarse-block bootstrap draws** over **31,394 coarse blocks**, `classification/run.py sweep` evaluated Brier score, Log Loss, and 10-bin Expected Calibration Error (`ECE_10`) across all four tuned families:
+Ranking power (ROC-AUC) does not guarantee well-calibrated risk probabilities. Using 5-fold out-of-fold predictions (`seed=42`, `63,073` development rows) and **2,000 coarse-block bootstrap draws** over **31,394 coarse blocks**, `python classification/main.py sweep` evaluated Brier score, Log Loss, and 10-bin Expected Calibration Error (`ECE_10`) across all four tuned families:
 
 | Tuned Model | Brier | Log Loss | `ECE_10` | Row-Weighted ROC-AUC (95% Block CI) | Block-Uniform ROC-AUC (95% Block CI) |
 | :--- | ---: | ---: | ---: | :--- | :--- |
@@ -245,13 +253,13 @@ Lowering the threshold from `0.50` to `0.366686` shifts the model from a conserv
 
 ## 8. Single-Use Locked Holdout Audit
 
-After freezing `lgbm_tuned` and the OOF-derived threshold `0.366686`, the single-use holdout audit (`classification/run.py audit --confirm-final --variant lgbm_tuned --threshold 0.366686`) executed once against `data/processed/holdout.csv` (**16,087 rows**, positive rate **0.425188**). In `final_audit.json`, `lock_verified` is **`true`**, confirming the live SHA-256 digest (`5b5f59b2ec9027a0ea1841d74a5244814b445c83e58cebdd563cb172f256bf82`) matched `holdout.lock.json`.
+After freezing `lgbm_tuned` and the OOF-derived threshold `0.366686`, the single-use holdout audit (`python classification/main.py audit --confirm-final --variant lgbm_tuned --threshold 0.366686`) executed once against `data/processed/holdout.csv` (**16,087 rows**, positive rate **0.425188**). In `final_audit.json`, `lock_verified` is **`true`**, confirming the live SHA-256 digest (`5b5f59b2ec9027a0ea1841d74a5244814b445c83e58cebdd563cb172f256bf82`) matched `holdout.lock.json`.
 
 ### 8.1 Holdout Performance at `0.366686` vs. `0.50`
 
 | Metric | Holdout `@0.50` | Holdout `@0.366686` (Tuned) | 5-Fold OOF / 15-Fold CV Reference |
 | :--- | ---: | ---: | :--- |
-| `roc_auc` | 0.85008 | **0.85008** | `0.8407` (15-fold CV) / `0.84229` (`serve.py` 5-fold) |
+| `roc_auc` | 0.85008 | **0.85008** | `0.8407` (15-fold CV) / `0.8396` (`step6_serve.py` 5-fold) |
 | `pr_auc` | 0.84303 | **0.84303** | `0.8282` (15-fold CV) |
 | `f1` | 0.68862 | **0.72824** | `0.72138` (OOF exact `@0.366686`) |
 | `accuracy` | 0.76963 | **0.74358** | `0.7646` (15-fold CV `@0.50`) |
@@ -304,26 +312,40 @@ The remaining 7 raw fields (`ArrivalDateDayOfMonth` `+0.00187`, `IsCompany` `+0.
 
 ---
 
-## 9. Live App Integration, Verification & Limitations
+## 9. Live App Integration, Verification & Limitations (Level 4)
 
-### 9.1 Export Contract & Real-Time Application Integration
+![Level 4 Live App Inference and Serving Flow](arch-L4-live-serving.svg)
 
-`classification/serve.py train --variant lgbm_tuned --threshold 0.366686` fits the pipeline on all `63,073` development rows (`cv_roc_auc = 0.84229`, `cv_f1 = 0.72133`, `cv_brier = 0.15187`, `cv_log_loss = 0.45942`) and writes `classification/artifacts/lgbm_tuned.joblib` and `manifest.json`. Next, `classification/export.py` validates the artifact SHA-256 (`f8b08f9d...`) and populates four frozen files in `application/models/classification/`:
+### 9.1 All 8 Exported Models & Real-Time Application Integration
 
-1. **`lgbm_tuned.joblib` (`2,300,084` bytes):** Complete serialized `Pipeline` (`add_features` → `ColumnTransformer(native_cat)` → `LGBMClassifier`).
-2. **`registry.json` (`1,316` bytes):** Cleanly separates development CV metrics under `"cv"` and `"validation"` from locked-holdout metrics under `"test"` with **`"test_source": "locked_holdout"`** (falling back to `"pending_final_audit"` if `final_audit.json` is absent), recording `training_rows = 63073`, `features = 17`, and `sklearn_version = "1.7.2"`.
-3. **`input_schema.json` (`10,686` bytes):** Field types, ranges, category counts, and defaults computed strictly from `train.csv` so holdout values never leak into UI defaults.
-4. **`training_rows.npy` (`504,712` bytes):** One 64-bit fingerprint per development row (`63,073` hashes) enabling the app's "seen in training" duplicate notice without storing raw customer rows.
+`python classification/main.py train --variant <variant>` (`step6_serve.py`) evaluates 5-fold coarse-grouped OOF metrics, refits each pipeline on all `63,073` development rows, and writes compressed artifacts (`compress=3`) plus `classification/artifacts/manifest.json` (`4,660` bytes). Next, `python classification/main.py export` (`step7_export.py`) verifies every SHA-256 digest and exports **all 8 classification models** (4 tuned + 4 baseline across all 4 families) into `application/models/classification/`:
 
-Through the shared `application/backend/core/predictor.py` adapter, the application normalizes uploaded CSVs or single-booking JSON payloads identically to training (`Agent` nulls become `"Missing"`, and raw `Company` derives `IsCompany` when raw H2 files are uploaded). The **FastAPI backend** (`application/backend/server.py`) exposes dataset upload/inspection/deletion (`/api/datasets`, `/api/datasets/{dataset_id}`), batch scoring and CSV download (`/api/datasets/{dataset_id}/predict/classification/{model_id}`, `/api/datasets/{dataset_id}/predictions/classification/{model_id}.csv`), model/schema discovery (`/api/models/classification`, `/api/models/classification/{model_id}`, `/api/schema/classification`), and live single-booking prediction (`/api/predict/classification/{model_id}`). These endpoints power both the interactive **Web UI** (`application/frontend/js/pages/classification.js`, featuring real-time what-if sliders and batch upload evaluation) and the **CLI** (`application/main.py` supporting `export`, `models`, `predict`, and `serve`).
+| Model ID | Variant | Branch | Threshold | 5-Fold CV ROC-AUC | CV F1 | CV Brier | Evaluation Source | Artifact Size |
+| :--- | :--- | :--- | ---: | ---: | ---: | ---: | :--- | ---: |
+| **`lgbm_tuned`** *(champion)* | Tuned | `native_cat` | `0.366686` | `0.8396` | `0.7169` | `0.1531` | **`locked_holdout`** (`0.8501` AUC) | `2,300,102` B |
+| `lgbm_baseline` | Baseline | `native_cat` | `0.351443` | `0.8364` | `0.7170` | `0.1547` | `cv_only` | `463,926` B |
+| `xgboost_tuned` | Tuned | `native_cat` | `0.310807` | `0.8372` | `0.7161` | `0.1547` | `cv_only` | `1,193,501` B |
+| `xgboost_baseline` | Baseline | `native_cat` | `0.345789` | `0.8354` | `0.7163` | `0.1562` | `cv_only` | `2,144,775` B |
+| `rf_tuned` | Tuned | `scaled_ohe` | `0.383822` | `0.8326` | `0.7116` | `0.1581` | `cv_only` | `14,676,522` B |
+| `rf_baseline` | Baseline | `scaled_ohe` | `0.361276` | `0.8285` | `0.7100` | `0.1627` | `cv_only` | `19,643,001` B |
+| `logreg_tuned` | Tuned | `scaled_ohe` | `0.371647` | `0.7963` | `0.6822` | `0.1738` | `cv_only` | `9,438` B |
+| `logreg_baseline` | Baseline | `scaled_ohe` | `0.351048` | `0.7958` | `0.6830` | `0.1744` | `cv_only` | `9,442` B |
 
-### 9.2 Automated Verification (`45` Passing Tests, Zero Classification Warnings)
+Alongside the 8 `.joblib` pipelines, `step7_export.py` writes three frozen contract files in `application/models/classification/`:
 
-The full verification suite passes cleanly after the final code and artifact export:
+1. **`registry.json` (`8,724` bytes):** Canonical 8-model catalog cleanly separating development CV metrics under `"cv"` and `"validation"` from locked-holdout metrics under `"test"`. Only **`lgbm_tuned`** carries **`"test_source": "locked_holdout"`**; all other 7 variants carry **`"test_source": "cv_only"`** (`"test": {"status": "cv_only"}`), recording `training_rows = 63073`, `features = 17`, and `sklearn_version = "1.8.0"`.
+2. **`input_schema.json` (`10,686` bytes):** Field types, ranges, category counts, and defaults computed strictly from `train.csv` so holdout values never leak into UI defaults.
+3. **`training_rows.npy` (`504,712` bytes):** One 64-bit fingerprint per development row (`63,073` hashes) enabling the app's "seen in training" duplicate notice without storing raw customer rows.
 
-- **Classification test suite (`30` tests across 6 files):** `test_data_leakage.py` (`8`), `test_dimreduce.py` (`2`), `test_preprocessing.py` (`8`), `test_report.py` (`3`), `test_serve.py` (`4`), and `test_unified_upgrades.py` (`5`) verify the 16-column `BANNED` firewall, 0-overlap coarse-grouped split, `ArrivalDateYear` exclusion, `RareCategoryGrouper` `"Missing"` vs. `"__OTHER__"` separation, `joblib` round-trip equivalence, exact F1 threshold selection, and end-to-end CLI pipelines.
-- **Application test suite (`15` tests in `application/tests/test_app.py`):** Verifies model registration, raw H2 CSV scoring, `Company`-to-`IsCompany` derivation, live single-booking JSON prediction, and FastAPI endpoints.
-- **Environment alignment:** All classification training, tuning, auditing, and export run on **Python `3.10.11`**, **scikit-learn `1.7.2`**, **numpy `2.2.6`**, and **pandas `2.3.3`**, producing **zero `sklearn` version mismatch warnings** across all classification loading and inference paths (the `45 passed` full-suite run produces `InconsistentVersionWarning` only from pre-existing regression-task artifacts in `application/tests/test_app.py`).
+Through the shared `application/backend/core/predictor.py` adapter, the application normalizes uploaded CSVs or single-booking JSON payloads identically to training (`Agent` nulls become `"Missing"`, and raw `Company` derives `IsCompany` when raw H2 files are uploaded). The **FastAPI backend** (`application/backend/server.py`) exposes dataset upload/inspection/deletion (`/api/datasets`, `/api/datasets/{dataset_id}`), batch scoring and CSV download (`/api/datasets/{dataset_id}/predict/classification/{model_id}`, `/api/datasets/{dataset_id}/predictions/classification/{model_id}.csv`), model/schema discovery (`/api/models/classification`, `/api/models/classification/{model_id}`, `/api/schema/classification`), and live single-booking prediction (`/api/predict/classification/{model_id}`). These endpoints power both the interactive **Web UI** (`application/frontend/js/pages/task.js` and `classification.js`, featuring the 8-model switcher strip, real-time what-if sliders, and batch upload evaluation) and the **CLI** (`application/main.py` supporting `export`, `models`, `predict`, and `serve`).
+
+### 9.2 Automated Verification (`49` Passing Tests, Zero Classification Warnings)
+
+The full verification suite passes cleanly after the `src/step1..step8` reorganization and 8-model export:
+
+- **Classification test suite (`30` tests across 6 files in `classification/tests/`):** `test_data_leakage.py`, `test_dimreduce.py`, `test_preprocessing.py`, `test_report.py`, `test_serve.py`, and `test_unified_upgrades.py` verify the 16-column `BANNED` firewall, 0-overlap coarse-grouped split, `ArrivalDateYear` exclusion, `RareCategoryGrouper` `"Missing"` vs. `"__OTHER__"` separation, `joblib` round-trip equivalence, exact F1 threshold selection, and end-to-end CLI pipelines.
+- **Application test suite (`19` tests in `application/tests/test_app.py`):** Verifies registration and inference across all 8 classification models (4 tuned + 4 baseline), raw H2 CSV scoring, `Company`-to-`IsCompany` derivation, live single-booking JSON prediction, and FastAPI endpoints.
+- **Environment alignment:** All 8 exported classification `.joblib` pipelines in `classification/artifacts/` and `application/models/classification/` are trained and serialized under **`scikit-learn 1.8.0`** (matching the application runtime), producing **zero `sklearn` version mismatch warnings** across all classification loading and inference paths (`final_audit.json` was frozen under Python `3.10.11`, `sklearn 1.7.2`, `numpy 2.2.6`, `pandas 2.3.3`).
 
 ### 9.3 Honest Limitations and Future Work
 
