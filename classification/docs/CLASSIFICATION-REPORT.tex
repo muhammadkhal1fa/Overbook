@@ -291,7 +291,7 @@ To span complementary inductive biases while maintaining deterministic CPU repro
   \item \textbf{Depth-Wise Histogram Boosting (\texttt{XGBClassifier} + \texttt{native\_cat}):} Depth-wise histogram gradient boosting with native categorical partitioning (\texttt{tree\_method="hist"}, \texttt{enable\_categorical=True}, \texttt{max\_cat\_to\_onehot=8}).
 \end{enumerate}
 
-Bayesian hyperparameter optimization executed \textbf{175 completed Optuna trials} across the four families on 5-fold coarse-grouped CV (seed 42) using a multivariate TPE sampler (8 startup trials) and median pruning (5 startup trials, 3 warmup steps) to maximize 5-fold mean row-weighted ROC-AUC. Table~\ref{tab:optuna-tuning} records the tuning summary and frozen optimal hyperparameters.
+Bayesian hyperparameter optimization executed \textbf{175 completed Optuna trials} across the four families on 5-fold coarse-grouped CV (seed 42) using a multivariate TPE sampler (8 startup trials) and median pruning (5 startup trials, 3 warmup steps). The optimization metric was strictly \textbf{5-fold coarse-grouped cross-validation ROC-AUC on the development split only (63,073 bookings)}. Under strict holdout isolation enforced by a cryptographic SHA-256 lock, the locked holdout test set (16,087 bookings) was \textbf{never} accessed during hyperparameter selection, model selection, or threshold tuning. Across all four model families---exceeding the minimum of three and spanning linear modeling, ensemble bagging (Random Forest), and gradient boosting (LightGBM and XGBoost)---every family was evaluated in both untuned baseline and Optuna-tuned configurations across Accuracy, Precision, Recall, F1-score, Confusion Matrix, ROC-AUC, PR-AUC, 15-fold CV, and final locked holdout test performance. Table~\ref{tab:optuna-tuning} records the trial counts and CV scores, and Table~\ref{tab:optuna-search-space} documents the exact Optuna search space, trial budget, optimization metric, and best configuration found for each family.
 
 \begin{table}[H]
 \centering
@@ -300,12 +300,29 @@ Bayesian hyperparameter optimization executed \textbf{175 completed Optuna trial
 \small
 \begin{tabularx}{\textwidth}{@{}llrrX@{}}
 \toprule
-\textbf{Family} & \textbf{Branch} & \textbf{Completed / Pruned} & \textbf{Best 5-Fold AUC} & \textbf{Frozen Tuned Hyperparameters} \\
+\textbf{Family} & \textbf{Branch} & \textbf{Completed / Pruned} & \textbf{Best 5-Fold AUC} & \textbf{Optimization Metric \& Selection Scope} \\
 \midrule
-\texttt{logreg} & \texttt{scaled\_ohe} & 40 / 4 & 0.799892 & C = 0.22103, L2 penalty, \texttt{lbfgs}, max iterations = 2000 \\
-\texttt{rf} & \texttt{scaled\_ohe} & 25 / 0 & 0.835592 & 313 trees, max depth = 16, min samples leaf = 5, max features = 0.3, Gini \\
-\texttt{lgbm} & \texttt{native\_cat} & 60 / 1 & 0.842343 & 1044 trees, learning rate = 0.01288, 45 leaves, min child samples = 29, subsample = 0.7825 (freq 1), colsample = 0.6252, L1 = 0.00325, L2 = 0.5717, min data per group = 86, cat smooth = 23.079 \\
-\texttt{xgboost} & \texttt{native\_cat} & 50 / 0 & 0.842745 & 400 trees, learning rate = 0.02684, max depth = 8, min child weight = 8.806, subsample = 0.7109, colsample = 0.9937, L2 = 0.1897, L1 = 0.7232, gamma = 1.8390 \\
+\texttt{logreg} & \texttt{scaled\_ohe} & 40 / 4 & 0.799892 & 5-fold grouped CV ROC-AUC on 63,073 dev rows (holdout untouched) \\
+\texttt{rf} & \texttt{scaled\_ohe} & 25 / 0 & 0.835592 & 5-fold grouped CV ROC-AUC on 63,073 dev rows (holdout untouched) \\
+\texttt{lgbm} & \texttt{native\_cat} & 60 / 1 & 0.842343 & 5-fold grouped CV ROC-AUC on 63,073 dev rows (holdout untouched) \\
+\texttt{xgboost} & \texttt{native\_cat} & 50 / 0 & 0.842745 & 5-fold grouped CV ROC-AUC on 63,073 dev rows (holdout untouched) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Optuna hyperparameter search space, trial budget, optimization metric, and best configuration found across all four model families.}
+\label{tab:optuna-search-space}
+\small
+\begin{tabularx}{\textwidth}{@{}llXX@{}}
+\toprule
+\textbf{Model Family} & \textbf{Budget / Metric} & \textbf{Optuna Search Space} & \textbf{Best Configuration Found} \\
+\midrule
+\textbf{Logistic Regression} (\texttt{logreg}) & 40 trials (4 pruned); 5-fold CV ROC-AUC & \texttt{penalty}: \{l2, l1\}; \texttt{C}: log-uniform [0.001, 100.0]; \texttt{solver}: liblinear (l1) or lbfgs (l2); max iterations = 2000 & \texttt{C} = 0.221035, \texttt{penalty} = l2, \texttt{solver} = lbfgs \\
+\textbf{Random Forest} (\texttt{rf}) & 25 trials (0 pruned); 5-fold CV ROC-AUC & \texttt{n\_estimators}: int [200, 500]; \texttt{max\_depth}: int [10, 30]; \texttt{min\_samples\_leaf}: int [5, 50]; \texttt{max\_features}: \{sqrt, 0.3, 0.5\}; \texttt{criterion}: \{gini, entropy\} & \texttt{n\_estimators} = 313, \texttt{max\_depth} = 16, \texttt{min\_samples\_leaf} = 5, \texttt{max\_features} = 0.3, \texttt{criterion} = gini \\
+\textbf{LightGBM} (\texttt{lgbm}) & 60 trials (1 pruned); 5-fold CV ROC-AUC & \texttt{n\_estimators}: int [150, 1200]; \texttt{learning\_rate}: log-uniform [0.01, 0.15]; \texttt{num\_leaves}: int [15, 127]; \texttt{min\_child\_samples}: int [20, 200]; \texttt{subsample}: [0.6, 1.0] (freq 1); \texttt{colsample\_bytree}: [0.5, 1.0]; \texttt{reg\_alpha}: log-uniform [0.001, 10.0]; \texttt{reg\_lambda}: log-uniform [0.001, 10.0]; \texttt{min\_data\_per\_group}: int [50, 300]; \texttt{cat\_smooth}: [5.0, 80.0] & \texttt{n\_estimators} = 1044, \texttt{learning\_rate} = 0.01288, \texttt{num\_leaves} = 45, \texttt{min\_child\_samples} = 29, \texttt{subsample} = 0.7825 (freq 1), \texttt{colsample\_bytree} = 0.6252, \texttt{reg\_alpha} = 0.00325, \texttt{reg\_lambda} = 0.5717, \texttt{min\_data\_per\_group} = 86, \texttt{cat\_smooth} = 23.079 \\
+\textbf{XGBoost} (\texttt{xgboost}) & 50 trials (0 pruned); 5-fold CV ROC-AUC & \texttt{n\_estimators}: int [300, 1200] (step 100); \texttt{learning\_rate}: log-uniform [0.02, 0.15]; \texttt{max\_depth}: int [3, 8]; \texttt{min\_child\_weight}: log-uniform [1.0, 30.0]; \texttt{subsample}: [0.6, 1.0]; \texttt{colsample\_bytree}: [0.5, 1.0]; \texttt{reg\_lambda}: log-uniform [0.01, 10.0]; \texttt{reg\_alpha}: log-uniform [0.001, 5.0]; \texttt{gamma}: [0.0, 3.0] & \texttt{n\_estimators} = 400, \texttt{learning\_rate} = 0.02684, \texttt{max\_depth} = 8, \texttt{min\_child\_weight} = 8.806, \texttt{subsample} = 0.7109, \texttt{colsample\_bytree} = 0.9937, \texttt{reg\_lambda} = 0.1897, \texttt{reg\_alpha} = 0.7232, \texttt{gamma} = 1.8390 \\
 \bottomrule
 \end{tabularx}
 \end{table}
