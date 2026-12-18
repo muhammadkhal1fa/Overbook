@@ -25,8 +25,6 @@ from backend.tasks.regression import explain  # noqa: E402
 TASK = "regression"
 REPORT_TEST_MAE = {"random_forest": 20.30, "linear_regression": 18.20}  # report, test set (15,081 bookings)
 RANDOM_SPLIT = ("decision_tree", "xgboost")  # teammates' models, scored on their own random 80/20 split
-REPORT_RULES_MAE = {"Dummy (training mean)": 33.85, "Room type average": 30.11,
-                    "Room type x month x segment average": 26.77}
 
 
 class SavedModels(unittest.TestCase):
@@ -123,10 +121,7 @@ class WebApp(unittest.TestCase):
             self.assertAlmostEqual(fair["MAE"], mae, places=2)
             self.assertAlmostEqual(p["seen_in_training"], 62976 / 79330, places=6)  # every pre-May-2017 booking
 
-    def test_comparison_and_tuning(self):
-        c = self.client.get(f"/api/comparison/{TASK}").json()
-        rules = {r["name"]: round(r["MAE"], 2) for r in c["rows"] if r["kind"] == "rule"}
-        self.assertEqual(rules, REPORT_RULES_MAE)
+    def test_tuning(self):
         for m in REPORT_TEST_MAE:
             t = self.client.get(f"/api/tuning/{TASK}/{m}").json()
             self.assertEqual(sum(r["chosen"] for r in t["rows"]), 1)
@@ -149,9 +144,6 @@ class RandomSplitModels(unittest.TestCase):
             m = predictor.model_info(TASK, mid)
             self.assertEqual(m["evaluation"]["split"], "random")
             self.assertIn("not comparable", m["evaluation"]["label"])
-        c = self.client.get(f"/api/comparison/{TASK}").json()
-        self.assertEqual(sorted(o["id"] for o in c["other"]), sorted(RANDOM_SPLIT))
-        self.assertFalse({r.get("id") for r in c["rows"]} & set(RANDOM_SPLIT))
 
     def test_app_reproduces_their_test_scores(self):
         sys.path.insert(0, str(PROJECT / "regression"))

@@ -1,4 +1,4 @@
-"""Regression (ADR, € per night): explanations and the regression-only pages (comparison, tuning, what-if)."""
+"""Regression (ADR, € per night): explanations and the regression-only pages (tuning, what-if)."""
 from . import explain
 from .routes import router  # noqa: F401
 

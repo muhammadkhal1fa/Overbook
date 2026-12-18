@@ -1,4 +1,4 @@
-"""Regression-only API routes: model comparison on the test set, tuning results and the what-if curve."""
+"""Regression-only API routes: tuning results and the what-if curve."""
 import json
 
 import numpy as np
@@ -11,58 +11,10 @@ TASK = "regression"
 router = APIRouter()
 
 
-PRICE_BANDS = [(-np.inf, 50, "under €50"), (50, 100, "€50–100"), (100, 150, "€100–150"), (150, 200, "€150–200"),
-               (200, np.inf, "€200 and more")]
-
-
 def _test_csv(info):
     """The test script's predictions file for a model (the file the saved model was verified against)."""
     path = predictor.PROJECT / info.get("verified", {}).get("against", "")
     return path if path.is_file() else None
-
-
-@router.get(f"/api/comparison/{TASK}")
-def comparison():
-    """Baselines against untuned and tuned models on the same held-out test set, read from the test scripts' own
-    prediction files, so every number matches the report. Includes error by arrival month and by price band."""
-    task = TASK
-    try:
-        models = predictor.models(task)
-    except predictor.NotExportedError as e:
-        raise HTTPException(404, str(e))
-    rows, months, bands = [], None, None
-    # Models scored on a different (random) split are listed apart and never ranked against the time-based test.
-    other = [{"id": m["id"], "name": m["name"], "variant": m["variant"], "label": m["evaluation"]["label"],
-              "test_rows": m["evaluation"].get("test_rows"), **{k: m["test"][k] for k in ("MAE", "RMSE", "R2", "Bias")}}
-             for m in models if m.get("evaluation", {}).get("split") == "random"]
-    base = predictor.ARTIFACTS / task / "baselines.json"
-    if base.exists():
-        rows += [{"kind": "rule", "name": r["name"], "variant": "Rule", **{k: r[k] for k in ("MAE", "RMSE", "R2", "Bias")}}
-                 for r in json.loads(base.read_text(encoding="utf-8"))["rules"]]
-    series = []
-    for m in models:
-        csv = _test_csv(m)
-        if csv is None:
-            continue
-        df = pd.read_csv(csv)
-        y = df["Actual ADR"].to_numpy()
-        order = list(dict.fromkeys(df.ArrivalDateMonth))
-        months = order
-        band = pd.cut(df["Actual ADR"], [b[0] for b in PRICE_BANDS] + [np.inf], labels=[b[2] for b in PRICE_BANDS], right=False)
-        bands = [b[2] for b in PRICE_BANDS]
-        for variant, col in (("Untuned", "Untuned prediction"), ("Tuned", "Tuned prediction")):
-            p = df[col].to_numpy()
-            rows.append({"kind": "model", "id": m["id"], "name": m["name"], "variant": variant,
-                         **{k: v for k, v in predictor.scores(y, p).items() if k != "rows"}})
-            err = pd.Series(np.abs(p - y))
-            series.append({"id": m["id"], "name": m["name"], "variant": variant,
-                           "by_month": [float(err[df.ArrivalDateMonth == mo].mean()) for mo in order],
-                           "by_band": [float(err[band == b].mean()) if (band == b).any() else None for b in bands],
-                           "band_rows": [int((band == b).sum()) for b in bands]})
-    if not series:
-        raise HTTPException(404, "No test prediction files found for the saved models.")
-    return {"task": task, "test_rows": int(len(y)), "rows": rows, "months": months, "bands": bands, "series": series,
-            "other": other}
 
 
 def _rf_setting(p):

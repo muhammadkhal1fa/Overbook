@@ -3,7 +3,7 @@
 
 /* Hotel Analytics — frontend (plain JavaScript, no external libraries, so the app also works offline).
    Pages are chosen from the address hash: #/overview, #/regression, #/regression/<model id>, #/classification,
-   #/comparison, #/clustering. All data comes from the FastAPI backend (/api/...).
+   #/clustering. All data comes from the FastAPI backend (/api/...).
    The app shows no data until the user uploads a CSV of bookings on the Data page; that upload stays loaded
    (its id is kept in sessionStorage) while moving between pages. */
 
@@ -38,7 +38,6 @@ export const ICONS = {
   overview: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>',
   regression: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>',
   classification: '<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><circle cx="17" cy="17" r="3"/>',
-  comparison: '<path d="M3 21h18M6 17v-6M11 17V5M16 17V9M21 17v-3"/>',
   clustering: '<circle cx="7" cy="7" r="2"/><circle cx="11" cy="13" r="2"/><circle cx="17" cy="7" r="2"/><circle cx="17" cy="16" r="2"/><circle cx="6" cy="18" r="2"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
