@@ -439,7 +439,7 @@ def predict_booking(task: str, model_id: str, body: dict = Body(...)):
         why = None
         if hasattr(module, "explain_booking"):
             why = (module.explain_booking(task, model_id, X, tree)
-                   if task == "regression" else module.explain_booking(task, model_id, X))
+                   if task in ("regression", "classification") else module.explain_booking(task, model_id, X))
     except predictor.InputError as e:
         raise HTTPException(400, str(e))
     except predictor.NotExportedError as e:

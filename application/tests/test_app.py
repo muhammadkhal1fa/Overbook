@@ -232,6 +232,50 @@ class Classification(unittest.TestCase):
             if model_id == "lgbm_tuned":
                 self.assertAlmostEqual(body["threshold"], 0.366686, places=6)
 
+    def test_live_prediction_explain_all_families(self):
+        expected_kinds = {
+            "lgbm_tuned": "boosted_trees",
+            "lgbm_baseline": "boosted_trees",
+            "xgboost_tuned": "boosted_trees",
+            "xgboost_baseline": "boosted_trees",
+            "rf_tuned": "trees",
+            "rf_baseline": "trees",
+            "logreg_tuned": "contributions",
+            "logreg_baseline": "contributions",
+        }
+        booking = {"LeadTime": 140, "Adults": 2, "ADR": 125.0, "MarketSegment": "Online TA"}
+        for model_id, kind in expected_kinds.items():
+            r = self.client.post(f"/api/predict/{self.CLF}/{model_id}", json={"booking": booking})
+            self.assertEqual(r.status_code, 200)
+            body = r.json()
+            ex = body["explain"]
+            self.assertIsNotNone(ex)
+            self.assertEqual(ex["kind"], kind)
+            if kind in ("boosted_trees", "trees"):
+                self.assertEqual(ex["tree"], 0)
+                self.assertGreater(ex["trees"], 1)
+                self.assertEqual(ex["draw_depth"], 3)
+                self.assertTrue(len(ex["nodes"]) >= 1)
+                self.assertTrue(any(n["on_path"] and n["depth"] == 0 for n in ex["nodes"]))
+                self.assertEqual(len(ex["path"]), ex["leaf"]["depth"])
+                if kind == "boosted_trees":
+                    self.assertIn("most_influential_tree", ex)
+                    self.assertTrue(1 <= len(ex["contributions"]) <= 12)
+                    self.assertAlmostEqual(ex["prob"], body["probability"], places=5)
+                else:
+                    self.assertEqual(len(ex["votes"]), ex["trees"])
+                    self.assertAlmostEqual(ex["average"], body["probability"], places=5)
+            else:
+                self.assertAlmostEqual(ex["prob"], body["probability"], places=5)
+                self.assertGreater(len(ex["items"]), 0)
+                first = ex["items"][0]
+                self.assertAlmostEqual(first["odds_factor"], float(np.exp(first["log_odds"])), places=6)
+
+        for model_id in ("lgbm_tuned", "xgboost_tuned", "rf_tuned"):
+            r = self.client.post(f"/api/predict/{self.CLF}/{model_id}", json={"booking": booking, "tree": 1})
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.json()["explain"]["tree"], 1)
+
     def test_company_column_derives_iscompany(self):
         rows = [{**predictor.booking_defaults(self.CLF), "Company": "NULL"},
                 {**predictor.booking_defaults(self.CLF), "Company": "ACME"}]

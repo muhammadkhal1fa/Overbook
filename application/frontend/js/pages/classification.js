@@ -1,7 +1,7 @@
 /* A classification model page: report scores, predictions for the uploaded file (probabilities, flagged
    bookings, accuracy against the file's IsCanceled), and a live single-booking form generated from the schema. */
 import { ICONS, api, barChart, dataset, dec, esc, explain, head, int, kpi, loading, modelIcon, pct, svg, uploadFirst, view } from "../core.js";
-import { getPredictions, MONTHS } from "./model.js";
+import { getPredictions, MONTHS, treeLayout } from "./model.js";
 
 const DATE_FIELDS = ["ArrivalDateYear", "ArrivalDateMonth", "ArrivalDayOfWeek", "ArrivalDateDayOfMonth"];
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -21,7 +21,7 @@ const GROUPS = [
 ];
 const state = JSON.parse(sessionStorage.getItem("clf-booking") || "null") || {};
 let date = /^\d{4}-\d{2}-\d{2}$/.test(sessionStorage.getItem("clf-date") || "") ? sessionStorage.getItem("clf-date") : "2017-07-14";
-const ui = { timer: null, seq: 0, shown: null };
+const ui = { timer: null, seq: 0, shown: null, treeIndex: 0 };
 
 const label = (c) => LABELS[c] || c.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (s) => s.toUpperCase());
 
@@ -186,7 +186,8 @@ async function renderClfSingle(m, box) {
       <div id="clf-unknown" class="muted" style="margin-top:8px"></div>
       ${explain(`The bar shows the model's probability that this booking ends canceled or as a no-show. Bookings to the right of the cut-off line are flagged as likely to cancel.`)}
     </div>
-  </div>`;
+  </div>
+  <div class="card" id="clf-why" style="margin:12px 0 0"></div>`;
 
   const form = document.getElementById("clf-form");
   const paintDerived = () => {
@@ -239,6 +240,216 @@ function paintResult(m, r) {
   const unk = Object.entries(r.unknown || {});
   document.getElementById("clf-unknown").innerHTML = unk.length
     ? `Values never seen in training: ${unk.map(([c, v]) => `${esc(c)} ${v.map(esc).slice(0, 5).join(", ")}`).join(" · ")}` : "";
+  paintClfWhy(m, r.explain);
+}
+
+const fmtLog = (v) => `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(2)}`;
+const showVal = (v) => (v === "Missing" ? "no agent" : v === "__OTHER__" ? "rare value" : v);
+
+function clfTreeSvg(ex, kind) {
+  const { W, top, gap, pos } = treeLayout(ex);
+  const H = top + (ex.draw_depth + 1) * gap + 70;
+  const byKey = new Map(ex.nodes.map((n) => [`${n.depth}:${n.slot}`, n]));
+  const fmtNode = (v) => (kind === "trees" ? pct(v, 0) : fmtLog(v));
+  const tipNode = (n) => (kind === "trees"
+    ? `${n.label || "Leaf: the tree's answer"} · cancel rate ${pct(n.value, 1)} over ${int(n.bookings)} training samples`
+    : `${n.label || "Leaf: tree contribution"} · log-odds ${fmtLog(n.value)} (${int(n.bookings)} training samples)`);
+  let edges = "", nodes = "";
+  ex.nodes.forEach((n) => {
+    const [x, y] = pos(n.depth, n.slot);
+    if (n.depth > 0) {
+      const parent = byKey.get(`${n.depth - 1}:${n.slot >> 1}`);
+      if (parent) {
+        const [px, py] = pos(n.depth - 1, n.slot >> 1);
+        edges += `<path class="edge" data-edge="${parent.id}-${n.id}" d="M${px} ${py} C${px} ${(py + y) / 2}, ${x} ${(py + y) / 2}, ${x} ${y}"/>`;
+        if (n.depth === 1) edges += `<text class="yesno" x="${(px + x) / 2 + (n.slot ? 14 : -14)}" y="${(py + y) / 2 - 2}" text-anchor="middle">${n.slot ? "no" : "yes"}</text>`;
+      }
+    }
+    const showLabel = n.depth <= 1;
+    nodes += `<g class="node" data-id="${n.id}"><title>${esc(tipNode(n))}</title>
+      <circle cx="${x}" cy="${y}" r="${n.depth === 0 ? 11 : 8}"/>
+      <text class="q" x="${x}" y="${y - 15}" text-anchor="middle" ${showLabel ? "" : 'data-hide="1" opacity="0"'}>${esc(n.label || "")}</text>
+      <text class="val" x="${x}" y="${y + 21}" text-anchor="middle">${fmtNode(n.value)}</text></g>`;
+  });
+  return `<svg class="tree-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Decision path through one tree">${edges}${nodes}<g id="clf-tree-tail"></g></svg>`;
+}
+
+function clfUpdateTree(box, ex) {
+  const { top, gap, pos } = treeLayout(ex);
+  const isBoost = ex.kind === "boosted_trees";
+  const fmtLeaf = (v) => (isBoost ? `${fmtLog(v)} log-odds` : pct(v, 1));
+  const on = new Set(ex.nodes.filter((n) => n.on_path).map((n) => n.id));
+  const deepest = ex.nodes.filter((n) => n.on_path).sort((a, b) => b.depth - a.depth)[0];
+  box.querySelectorAll(".node[data-id]").forEach((g) => {
+    const id = Number(g.dataset.id), isOn = on.has(id);
+    g.classList.toggle("on", isOn);
+    g.classList.toggle("leaf", isOn && id === ex.leaf.node);
+    const q = g.querySelector(".q");
+    if (q && q.dataset.hide) q.setAttribute("opacity", isOn ? "1" : "0");
+  });
+  box.querySelectorAll(".edge").forEach((p) => {
+    const [a, b] = p.dataset.edge.split("-").map(Number);
+    p.classList.toggle("on", on.has(a) && on.has(b));
+  });
+  const [x, y] = pos(deepest.depth, deepest.slot);
+  const more = ex.leaf.depth - deepest.depth;
+  const leafNote = isBoost
+    ? `this tree's contribution · ${int(ex.leaf.bookings)} training sample${ex.leaf.bookings === 1 ? "" : "s"}`
+    : `this tree's cancel rate · ${int(ex.leaf.bookings)} training sample${ex.leaf.bookings === 1 ? "" : "s"} in this leaf`;
+  let tail;
+  if (more > 0) {
+    const ly = top + (ex.draw_depth + 1) * gap + 12;
+    tail = `<path class="more" d="M${x} ${y + 10} L${x} ${ly - 12}"/>
+      <text class="leaf-note" x="${x + 10}" y="${(y + ly) / 2 + 4}">+${more} more question${more === 1 ? "" : "s"}</text>
+      <g class="node on leaf"><circle cx="${x}" cy="${ly}" r="11"/></g>
+      <text class="leaf-label" x="${x + 18}" y="${ly + 5}">${fmtLeaf(ex.leaf.value)}</text>
+      <text class="leaf-note" x="${x + 18}" y="${ly + 21}">${leafNote}</text>`;
+  } else {
+    tail = `<text class="leaf-label" x="${x + 16}" y="${y + 40}">${fmtLeaf(ex.leaf.value)}</text>
+      <text class="leaf-note" x="${x + 16}" y="${y + 56}">${leafNote}</text>`;
+  }
+  box.querySelector("#clf-tree-tail").innerHTML = tail;
+  box.querySelector("#clf-tree-name").textContent = `Tree ${ex.tree + 1} of ${ex.trees}`;
+  const SHOW = 6, all = box._allSteps, steps = all || ex.path.length <= SHOW + 1 ? ex.path : ex.path.slice(0, SHOW);
+  box.querySelector("#clf-path-list").innerHTML = steps.map((s) => `<li>${esc(s.text)}</li>`).join("") +
+    (steps.length < ex.path.length ? `<li class="no-count"><button class="btn ghost" id="clf-all-steps" type="button">Show all ${ex.path.length} questions</button></li>` : "") +
+    `<li class="leaf"><b>Answer ${fmtLeaf(ex.leaf.value)}</b><span>${int(ex.leaf.bookings)} training sample${ex.leaf.bookings === 1 ? "" : "s"}</span></li>`;
+  const allBtn = box.querySelector("#clf-all-steps");
+  if (allBtn) allBtn.addEventListener("click", () => { box._allSteps = true; clfUpdateTree(box, ex); });
+  if (ex.kind === "trees") clfPaintVotes(box, ex);
+  else clfPaintShap(box, ex);
+}
+
+function clfPaintVotes(box, ex) {
+  const v = ex.votes, sorted = [...v].sort((a, b) => a - b), q = (p) => sorted[Math.floor(p * (sorted.length - 1))];
+  box._typical = ex.typical_tree ?? v.reduce((best, x, i) => (Math.abs(x - ex.average) < Math.abs(v[best] - ex.average) ? i : best), 0);
+  const lo = 0, hi = 1, bins = 20, w = (hi - lo) / bins, counts = new Array(bins).fill(0);
+  v.forEach((x) => counts[Math.min(bins - 1, Math.max(0, Math.floor((x - lo) / w)))]++);
+  const mine = Math.min(bins - 1, Math.max(0, Math.floor((v[ex.tree] - lo) / w)));
+  const W = 460, H = 150, L = 8, B = 22, max = Math.max(1, ...counts), bw = (W - 2 * L) / bins;
+  const X = (val) => L + ((val - lo) / (hi - lo)) * (W - 2 * L);
+  const bars = counts.map((c, i) => `<rect class="vote${i === mine ? " this" : ""}" x="${L + i * bw + 1}" y="${H - B - (c / max) * (H - B - 26)}" width="${Math.max(1, bw - 2)}" height="${(c / max) * (H - B - 26)}" rx="2"><title>${pct(lo + i * w, 0)}–${pct(lo + (i + 1) * w, 0)}: ${c} trees</title></rect>`).join("");
+  box.querySelector("#clf-votes").innerHTML = `<svg class="chart votes" viewBox="0 0 ${W} ${H}">${bars}
+    <line class="avg" x1="${X(ex.average)}" x2="${X(ex.average)}" y1="16" y2="${H - B}"/>
+    <text class="avg-label" x="${Math.min(W - 80, Math.max(4, X(ex.average) - 34))}" y="12">avg ${pct(ex.average, 1)}</text>
+    <text x="${L}" y="${H - 6}">0%</text><text x="${W - L}" y="${H - 6}" text-anchor="end">100%</text></svg>`;
+  box.querySelector("#clf-votes-note").innerHTML = `80% of trees say <b>${pct(q(0.1), 1)}</b> – <b>${pct(q(0.9), 1)}</b>`;
+}
+
+function clfPaintShap(box, ex) {
+  box._influential = ex.most_influential_tree ?? 0;
+  const items = ex.contributions || [];
+  const scale = Math.max(0.6, ...items.map((d) => Math.abs(d.log_odds)));
+  const ends = box.querySelector("#clf-shap-ends");
+  if (ends) ends.innerHTML = `<span>Base risk <b>${pct(ex.base_prob, 1)}</b></span><span>This booking <b style="color:var(--accent)">${pct(ex.prob, 1)}</b></span>`;
+  const grid = box.querySelector("#clf-shap");
+  if (!grid) return;
+  grid.innerHTML = items.map((d) => {
+    const same = Math.abs(d.log_odds) <= 0.0005, up = d.log_odds > 0;
+    const w = Math.min(50, (50 * Math.abs(d.log_odds)) / scale);
+    const left = same ? 50 : up ? 50 : 50 - w;
+    return `<div class="row-wrap${same ? " same" : ""}" style="display:contents">
+      <div class="name"><b>${esc(d.label)}</b><small>${esc(showVal(d.value))}</small></div>
+      <div class="track"><div class="fill ${same ? "" : up ? "up" : "down"}" style="left:${left.toFixed(2)}%;width:${(same ? 0 : w).toFixed(2)}%"></div></div>
+      <div class="pctv ${same ? "" : up ? "up" : "down"}">${same ? "0.00" : fmtLog(d.log_odds)}</div>
+    </div>`;
+  }).join("");
+}
+
+function clfPaintContributions(box, ex) {
+  const items = ex.items || [];
+  const scale = Math.max(0.6, ...items.map((d) => Math.abs(d.log_odds)));
+  if (box.dataset.kind !== "contributions" || !box.querySelector("#clf-contrib")) {
+    box.dataset.kind = "contributions";
+    box.dataset.tree = "";
+    box._last = {};
+    box.innerHTML = `<div class="card-head"><div><h2>Feature Drivers <span class="muted" style="font-weight:400">· odds shift vs. typical booking</span></h2>
+        <div class="muted">How each input multiplies the cancellation odds relative to a typical booking.</div></div></div>
+      <div class="contrib-ends"><span>Typical booking <b>${pct(ex.typical_prob, 1)}</b></span><span>This booking <b id="clf-contrib-prob" style="color:var(--accent)">${pct(ex.prob, 1)}</b></span></div>
+      <div class="contrib" id="clf-contrib">${items.map((d) => `<div class="row-wrap" data-f="${esc(d.feature)}" style="display:contents">
+        <div class="name"><b>${esc(d.label)}</b><small></small></div>
+        <div class="track"><div class="fill"></div></div>
+        <div class="pctv"></div></div>`).join("")}</div>
+      <p class="muted" id="clf-contrib-math" style="margin:12px 0 0"></p>
+      ${explain(`Each input shifts the log-odds up (raises cancellation risk) or down (lowers risk) from a typical booking. The right column shows the exact odds multiplier (<b>×1.35</b> raises odds by 35%; <b>×0.74</b> lowers odds by 26%).`)}`;
+  }
+  items.forEach((d) => {
+    const row = box.querySelector(`[data-f="${d.feature}"]`);
+    if (!row) return;
+    const same = Math.abs(d.log_odds) <= 0.0005, up = d.log_odds > 0;
+    const w = Math.min(50, (50 * Math.abs(d.log_odds)) / scale);
+    const fill = row.querySelector(".fill"), pctv = row.querySelector(".pctv");
+    fill.className = `fill ${same ? "" : up ? "up" : "down"}`;
+    fill.style.left = `${same ? 50 : up ? 50 : 50 - w}%`;
+    fill.style.width = `${same ? 0 : w}%`;
+    pctv.className = `pctv ${same ? "" : up ? "up" : "down"}`;
+    pctv.textContent = same ? "no effect" : `×${d.odds_factor.toFixed(2)}`;
+    row.querySelector("small").textContent = `${showVal(d.value)} · typical ${showVal(d.typical)}`;
+    row.classList.toggle("same", same);
+    const sig = `${d.value}|${d.log_odds.toFixed(5)}`;
+    if (box._last[d.feature] !== undefined && box._last[d.feature] !== sig) {
+      row.querySelectorAll(".name, .track, .pctv").forEach((el) => { el.classList.remove("changed"); void el.offsetWidth; el.classList.add("changed"); });
+    }
+    box._last[d.feature] = sig;
+  });
+  const probEl = box.querySelector("#clf-contrib-prob");
+  if (probEl) probEl.textContent = pct(ex.prob, 1);
+  const moved = items.filter((d) => Math.abs(d.log_odds) > 0.0005);
+  box.querySelector("#clf-contrib-math").textContent =
+    `Typical (${pct(ex.typical_prob, 1)}) × ${moved.slice(0, 6).map((d) => d.odds_factor.toFixed(2)).join(" × ") || "1"}${moved.length > 6 ? ` × (${moved.length - 6} more)` : ""} → ${pct(ex.prob, 1)}`;
+}
+
+function paintClfWhy(m, ex) {
+  const box = document.getElementById("clf-why");
+  if (!box) return;
+  if (!ex) {
+    box.innerHTML = `<h2>How this model decided</h2><p class="muted">This model has no explanation view yet.</p>`;
+    return;
+  }
+  if (ex.kind === "contributions") return clfPaintContributions(box, ex);
+  const isBoost = ex.kind === "boosted_trees";
+  const fresh = box.dataset.kind !== ex.kind || box.dataset.tree !== String(ex.tree) || !box.querySelector(".tree-svg");
+  if (fresh) {
+    box.dataset.kind = ex.kind;
+    box.dataset.tree = String(ex.tree);
+    box._allSteps = false;
+    const title = isBoost ? "How the boosted trees decided" : "How the forest decided";
+    const sub = isBoost
+      ? `One of the ${ex.trees} sequential trees (adding log-odds); your booking's path is highlighted.`
+      : `One of the ${ex.trees} trees; your booking's path is highlighted.`;
+    const jumpLabel = isBoost ? "Most influential tree" : "Most typical tree";
+    const jumpKey = isBoost ? "influential" : "typical";
+    const rightCol = isBoost
+      ? `<div><h2 style="font-size:14px">Feature Drivers (SHAP log-odds)</h2>
+          <div class="contrib-ends" id="clf-shap-ends" style="margin:6px 0 10px"></div>
+          <div class="contrib" id="clf-shap"></div>
+          ${explain(`Exact SHAP contributions in log-odds for this booking. Positive values (+) push cancellation risk up; negative values (−) push it down.`)}</div>`
+      : `<div><h2 style="font-size:14px">All ${ex.trees} trees' answers</h2><div class="muted" id="clf-votes-note" style="margin-bottom:6px"></div><div id="clf-votes"></div>
+          ${explain(`Bars count trees by their cancel rate. Dashed line = their average = the prediction. A wide spread means the trees disagree.`)}</div>`;
+    const treeHelp = isBoost
+      ? `Each circle is a question: <b>left = yes</b>, right = no. The number under it is the log-odds contribution of bookings that reached it; the ring is this tree's answer added to the ensemble sum.`
+      : `Each circle is a question: <b>left = yes</b>, right = no. The % under it is the cancellation rate of training bookings that reached it; the ring is this tree's answer.`;
+    box.innerHTML = `<div class="card-head"><div><h2>${title}</h2><div class="muted">${sub}</div></div>
+        <div class="tree-nav"><button class="btn" data-tree="prev" aria-label="Previous tree">‹</button><b id="clf-tree-name" style="min-width:110px;text-align:center"></b>
+          <button class="btn" data-tree="next" aria-label="Next tree">›</button><button class="btn ghost" data-tree="${jumpKey}">${jumpLabel}</button></div></div>
+      ${clfTreeSvg(ex, ex.kind)}
+      ${explain(treeHelp, "How to read the tree")}
+      <div class="grid two" style="margin:14px 0 0">
+        <div><h2 style="font-size:14px">The questions this tree asked</h2><ol class="path-list" id="clf-path-list"></ol></div>
+        ${rightCol}
+      </div>`;
+    box.querySelector(".tree-nav").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-tree]");
+      if (!b) return;
+      const cur = Number(box.dataset.tree), n = ex.trees;
+      if (b.dataset.tree === "prev") ui.treeIndex = (cur - 1 + n) % n;
+      else if (b.dataset.tree === "next") ui.treeIndex = (cur + 1) % n;
+      else if (b.dataset.tree === "influential") ui.treeIndex = box._influential ?? 0;
+      else ui.treeIndex = box._typical ?? 0;
+      schedule(m, 0);
+    });
+  }
+  clfUpdateTree(box, ex);
 }
 
 function schedule(m, wait = 70) {
@@ -252,7 +463,7 @@ function schedule(m, wait = 70) {
       const sch = await api("/api/schema/classification");
       const r = await api(`/api/predict/classification/${encodeURIComponent(m.id)}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ booking: formBooking(sch) }),
+        body: JSON.stringify({ booking: formBooking(sch), tree: ui.treeIndex }),
       });
       if (seq === ui.seq) paintResult(m, r);
     } catch (e) {
@@ -326,6 +537,7 @@ function modelSwitcher(task, currentId, models) {
 
 export async function pageClassification(id) {
   loading(5);
+  ui.treeIndex = 0;
   const task = "classification";
   const [m, list] = await Promise.all([
     api(`/api/models/${task}/${encodeURIComponent(id)}`),
