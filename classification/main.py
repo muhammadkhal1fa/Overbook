@@ -1,19 +1,4 @@
 # Unified CLI entrypoint for the Task B (City Hotel H2) cancellation pipeline.
-#
-# Run from the repository root:
-#     python classification/main.py --help
-#     python classification/main.py <command> [args...]
-#
-# Pipeline stages:
-#   1. Data preparation    prepare    Clean H2.csv, block leakage, write locked train/holdout splits.
-#   2. Experiments         tune       Run Optuna hyperparameter search per model family.
-#                          matrix     Run paired multi-seed StratifiedGroupKFold CV matrix.
-#                          dimreduce  Compare raw features vs PCA and LDA representations.
-#                          sweep      Evaluate OOF calibration and find F1-optimal threshold.
-#                          audit      Run the single-use locked holdout evaluation.
-#   3. Serving & export    train      Fit a model variant on train.csv and save artifact + manifest.
-#                          predict    Score pre-booking JSON/CSV rows with a saved artifact.
-#                          export     Package frozen artifacts into application/models/classification/.
 from __future__ import annotations
 
 import argparse

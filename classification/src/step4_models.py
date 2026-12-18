@@ -1,17 +1,4 @@
 # The eight model variants: four model families, each baseline + tuned.
-#
-# | family  | model                 | preprocessing |
-# |---------|-----------------------|---------------|
-# | logreg  | LogisticRegression    | scaled_ohe    |
-# | rf      | RandomForestClassifier| scaled_ohe    |
-# | lgbm    | LightGBMClassifier    | native_cat    |
-# | xgboost | XGBClassifier         | native_cat    |
-#
-# Every family has two variants:
-#
-# - ``<family>_baseline``: simple hand-chosen defaults.
-# - ``<family>_tuned``: hyperparameters from the Optuna search, stored in
-#   ``TUNED_PARAMS`` (the ``tune`` step writes them here before the matrix runs).
 from __future__ import annotations
 
 from typing import Any
@@ -105,20 +92,6 @@ TUNED_PARAMS = {
 
 def build_model(name: str, seed: int = 42) -> Any:
     # Instantiate one unfitted classifier for the given model variant name.
-    #
-    # Args:
-    #     name: Variant identifier in ``VARIANT_NAMES`` (e.g. ``"logreg_baseline"``
-    #         or ``"lgbm_tuned"``).
-    #     seed: Random seed passed to the estimator for reproducible training.
-    #
-    # Returns:
-    #     Unfitted scikit-learn-compatible classifier (``LogisticRegression``,
-    #     ``RandomForestClassifier``, ``LGBMClassifier``, or ``XGBClassifier``).
-    #     Raises ``ValueError`` if ``name`` is not in ``VARIANT_NAMES``.
-    #
-    # Invariant:
-    #     ``lightgbm`` and ``xgboost`` are imported lazily inside their branches
-    #     so importing ``models.py`` does not fail when optional boosters are absent.
     if name == "logreg_baseline":
         return LogisticRegression(C=1.0, penalty="l2", solver="lbfgs", max_iter=2000, random_state=seed)
     if name == "logreg_tuned":
@@ -200,20 +173,6 @@ def build_model(name: str, seed: int = 42) -> Any:
 
 def build_pipeline(name: str, seed: int = 42) -> Pipeline:
     # Create a complete unfitted pipeline for ``name``.
-    #
-    # Args:
-    #     name: Variant identifier in ``VARIANT_NAMES`` or ``DIMREDUCE_VARIANTS``.
-    #     seed: Random seed forwarded to ``build_model`` (and ``PCA`` when applicable).
-    #
-    # Returns:
-    #     Unfitted scikit-learn ``Pipeline`` pairing the variant's matching
-    #     ``build_preprocessor`` branch (plus an optional dimensionality-reduction
-    #     step for ``lgbm_pca`` and ``lgbm_lda``) with its classifier. Raises
-    #     ``ValueError`` if ``name`` is not in ``ALL_VARIANTS``.
-    #
-    # Invariant:
-    #     Bundling feature engineering, preprocessing, and estimator in one
-    #     ``Pipeline`` enforces zero train/serve skew when serialised and served.
     if name == "lgbm_pca":
         return Pipeline(
             [
@@ -242,17 +201,6 @@ def build_pipeline(name: str, seed: int = 42) -> Pipeline:
 
 def select_variants(families: tuple[str, ...] = (), names: tuple[str, ...] = ()) -> list[str]:
     # Resolve CLI ``--family`` and ``--variant`` filters into a validated variant list.
-    #
-    # Args:
-    #     families: Optional tuple of family names from ``FAMILIES``
-    #         (``"linear"``, ``"bagging"``, ``"boosting"``). Ignored when
-    #         ``names`` is non-empty.
-    #     names: Optional tuple of explicit variant names from ``VARIANT_NAMES``.
-    #
-    # Returns:
-    #     Ordered list of matching variant names. Defaults to all 8
-    #     ``VARIANT_NAMES`` when both arguments are empty. Raises ``ValueError``
-    #     if any requested name is unknown or a family filter matches nothing.
     if names:
         for name in names:
             if name not in VARIANT_NAMES:

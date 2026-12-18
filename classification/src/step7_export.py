@@ -1,22 +1,4 @@
 # Export the frozen Task B champion into the web app's model folder.
-#
-# The app never trains: it reads ``application/models/classification/registry.json`` and
-# loads the joblib pipeline it points to. This script puts everything there:
-#
-#   lgbm_tuned.joblib      copy of the trained pipeline (feature engineering + preprocessing + model)
-#   input_schema.json      the 17 pre-booking columns, their types, allowed values and defaults
-#   registry.json          the model list the app reads (metrics, threshold, file name)
-#   training_rows.npy      one fingerprint per training booking, so the app can say
-#                          whether an uploaded booking was seen during training
-#
-# It uses only files that already exist: the artifact manifest written by
-# ``classification/serve.py train`` and the development split ``data/processed/train.csv``.
-# Nothing is tuned, refitted or decided here.
-#
-# Run from the repository root:
-#
-#   python classification/export.py
-#   python classification/export.py --variant lgbm_tuned --threshold 0.366686
 from __future__ import annotations
 
 import argparse
@@ -81,12 +63,6 @@ DISPLAY = {
 
 def input_schema(train: pd.DataFrame) -> dict:
     # Build the web app's input schema from development training rows only.
-    #
-    # Inspects ``RAW_NUMERIC_PREBOOKING`` (min, max, median default, missing count) and
-    # ``RAW_CATEGORICAL_PREBOOKING`` (allowed values, frequency counts, mode default) on
-    # ``train``. Returns a JSON-serializable schema dictionary for ``input_schema.json``.
-    #
-    # Invariant: learned solely from ``train.csv`` so holdout values never leak into defaults.
     columns = {}
     for column in RAW_NUMERIC_PREBOOKING:
         values = pd.to_numeric(train[column], errors="coerce")
@@ -119,15 +95,6 @@ def input_schema(train: pd.DataFrame) -> dict:
 
 def load_holdout_metrics(audit_path: Path | None, variant: str | None = None) -> tuple[dict, str]:
     # Read locked-holdout evaluation metrics from ``final_audit.json`` when available.
-    #
-    # Expects ``audit_path`` pointing to the single-use final audit JSON (or ``None``) and
-    # optional ``variant`` identifier. Returns ``(metrics_dict, "locked_holdout")`` only
-    # when ``audit_path`` exists, ``variant`` is ``None`` or matches ``audit["variant"]``,
-    # and ``metrics_at_tuned_threshold`` is present. Returns ``({"status": "cv_only"}, "cv_only")``
-    # when ``audit_path`` exists for a different champion variant, or
-    # ``({"status": "pending_final_audit"}, "pending_final_audit")`` when no audit file exists.
-    #
-    # Invariant: keeps locked holdout test scores strictly separate from CV scores.
     if audit_path is not None and audit_path.exists():
         audit = json.loads(audit_path.read_text(encoding="utf-8"))
         if variant is not None and audit.get("variant") != variant:
@@ -146,13 +113,6 @@ def registry_entry(
     audit_path: Path | None = DEFAULT_AUDIT,
 ) -> dict:
     # Build one model-card entry for the web app's ``registry.json``.
-    #
-    # Combines the manifest metadata ``info`` for ``variant``, the selected decision
-    # ``threshold``, optional ``pr_auc``, and optional locked-holdout metrics loaded from
-    # ``audit_path``. Returns the complete dictionary expected by the application backend.
-    #
-    # Invariant: stores honest CV metrics under ``cv`` and locked holdout metrics under
-    # ``test`` without mixing them, noting that ``threshold`` came from OOF CV only.
     name, label, family = DISPLAY.get(variant, (variant, "Tuned", "boosting"))
     cv = {
         "roc_auc": info.get("cv_roc_auc"),
@@ -189,13 +149,6 @@ def registry_entry(
 
 def main() -> None:
     # Export a frozen trained classifier artifact and metadata for the web application.
-    #
-    # Reads ``manifest.json`` in ``--artifact-dir``, verifies the artifact's SHA-256 hash,
-    # copies the ``.joblib`` pipeline to ``--out``, writes ``input_schema.json`` and
-    # ``registry.json``, and saves row fingerprints from ``--data`` to ``training_rows.npy``
-    # so the app can flag rows seen during training. Returns ``None``.
-    #
-    # Invariant: exports frozen artifacts only — nothing is tuned, refitted, or decided here.
     parser = argparse.ArgumentParser(description="Export the trained Task B champion into the app's model folder.")
     parser.add_argument("--artifact-dir", default=str(PROJECT / "classification" / "artifacts"))
     parser.add_argument("--data", default=str(PROJECT / "data" / "processed" / "train.csv"))

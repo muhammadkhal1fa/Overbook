@@ -1,13 +1,4 @@
 # Explain one cancellation prediction of a saved classification model in plain words.
-#
-# Supports all four model families served by the app:
-# - Random Forest (rf_tuned, rf_baseline): per-tree cancel probability votes, chosen tree drawing + full path.
-# - LightGBM (lgbm_tuned, lgbm_baseline): chosen boosted tree drawing + full path, most influential tree, and exact SHAP
-#   feature contributions in log-odds.
-# - XGBoost (xgboost_tuned, xgboost_baseline): chosen boosted tree drawing + full path, most influential tree, and exact
-#   SHAP feature contributions in log-odds.
-# - Logistic Regression (logreg_tuned, logreg_baseline): exact per-feature log-odds shift and odds multiplier relative to
-#   a typical booking.
 import json
 import re
 from functools import lru_cache
@@ -185,9 +176,7 @@ def _engineered_frame(prep, X):
     return prep.steps[0][1].transform(X)
 
 
-# ---------------------------------------------------------------------------
 # Random Forest + Logistic Regression ColumnTransformer mapping
-# ---------------------------------------------------------------------------
 
 def _rf_logreg_columns(prep):
     # Map every transformed column back to (feature_name, kind, detail).
@@ -325,9 +314,7 @@ def _explain_forest(task, model_id, model, X, tree_index=0):
     }
 
 
-# ---------------------------------------------------------------------------
 # Unified boosted-tree representation & caching for LightGBM and XGBoost
-# ---------------------------------------------------------------------------
 
 def _normalize_lgbm_tree(tree_structure, feature_names):
     # Convert LightGBM tree_structure into compact normalized nodes with unique integer IDs.
@@ -579,9 +566,7 @@ def _explain_boosted(model_id, model, X, tree_index, family):
     }
 
 
-# ---------------------------------------------------------------------------
 # Logistic Regression log-odds contributions vs. a typical booking
-# ---------------------------------------------------------------------------
 
 @lru_cache(maxsize=None)
 def _logreg_ref(task, model_id):
