@@ -1,8 +1,7 @@
-"""Train, save, load and serve the cancellation classifier.
-
-    python classification/serve.py train --data data/processed/train.csv --variant lgbm_tuned
-    python classification/serve.py predict --json '{"LeadTime": 30, ...}'
-"""
+# Train, save, load and serve the cancellation classifier.
+#
+# python classification/serve.py train --data data/processed/train.csv --variant lgbm_tuned
+# python classification/serve.py predict --json '{"LeadTime": 30, ...}'
 from __future__ import annotations
 
 import argparse
@@ -39,17 +38,16 @@ def train_classification(
     save: bool = True,
     threshold: float | None = None,
 ) -> dict[str, Any]:
-    """Train a cancellation classifier on development data and evaluate it via 5-fold CV.
-
-    Reads ``data_path``, validates pre-booking columns and leakage rules, runs 5-fold
-    ``StratifiedGroupKFold`` grouped by coarse booker key to compute honest out-of-fold
-    metrics and the F1-optimal decision threshold (unless ``threshold`` is supplied),
-    then refits ``variant`` on all rows in ``data_path``. Optionally saves the artifact
-    and manifest to ``out_dir`` when ``save`` is True. Returns a dict with the fitted
-    ``pipeline``, chosen ``threshold``, ``cv_metrics``, and provenance metadata.
-
-    Invariant: trains strictly on development rows (``train.csv``) and never reads holdout.
-    """
+    # Train a cancellation classifier on development data and evaluate it via 5-fold CV.
+    #
+    # Reads ``data_path``, validates pre-booking columns and leakage rules, runs 5-fold
+    # ``StratifiedGroupKFold`` grouped by coarse booker key to compute honest out-of-fold
+    # metrics and the F1-optimal decision threshold (unless ``threshold`` is supplied),
+    # then refits ``variant`` on all rows in ``data_path``. Optionally saves the artifact
+    # and manifest to ``out_dir`` when ``save`` is True. Returns a dict with the fitted
+    # ``pipeline``, chosen ``threshold``, ``cv_metrics``, and provenance metadata.
+    #
+    # Invariant: trains strictly on development rows (``train.csv``) and never reads holdout.
     source = Path(data_path)
     frame = pd.read_csv(source)
     missing = [column for column in PREBOOKING_COLUMNS + [TARGET] if column not in frame.columns]
@@ -102,13 +100,12 @@ def train_classification(
 
 
 def save_artifact(result: dict[str, Any], out_dir=None) -> Path:
-    """Serialize the trained pipeline and write its integrity manifest to disk.
-
-    Saves ``result`` (pipeline, threshold, feature columns, and CV metrics) as a
-    compressed ``<model>.joblib`` file under ``out_dir`` (defaulting to
-    ``DEFAULT_ARTIFACT_DIR``), computes its SHA-256 digest, and writes ``manifest.json``
-    recording CV scores and checksums. Returns the ``Path`` to the saved ``.joblib`` file.
-    """
+    # Serialize the trained pipeline and write its integrity manifest to disk.
+    #
+    # Saves ``result`` (pipeline, threshold, feature columns, and CV metrics) as a
+    # compressed ``<model>.joblib`` file under ``out_dir`` (defaulting to
+    # ``DEFAULT_ARTIFACT_DIR``), computes its SHA-256 digest, and writes ``manifest.json``
+    # recording CV scores and checksums. Returns the ``Path`` to the saved ``.joblib`` file.
     out = Path(out_dir) if out_dir is not None else DEFAULT_ARTIFACT_DIR
     out.mkdir(parents=True, exist_ok=True)
     name = str(result["model"])
@@ -159,12 +156,11 @@ def save_artifact(result: dict[str, Any], out_dir=None) -> Path:
 
 
 def load_artifact(path) -> dict[str, Any]:
-    """Load a saved classification artifact from ``path`` and verify its task type.
-
-    Expects a path to a ``.joblib`` file produced by ``save_artifact``. Returns the
-    unpacked artifact dictionary, raising ``ValueError`` if ``task`` is not
-    ``"classification"``.
-    """
+    # Load a saved classification artifact from ``path`` and verify its task type.
+    #
+    # Expects a path to a ``.joblib`` file produced by ``save_artifact``. Returns the
+    # unpacked artifact dictionary, raising ``ValueError`` if ``task`` is not
+    # ``"classification"``.
     artifact = joblib.load(Path(path))
     if artifact.get("task") != "classification":
         raise ValueError(f"not a classification artifact: {path}")
@@ -172,16 +168,15 @@ def load_artifact(path) -> dict[str, Any]:
 
 
 def predict_cancel(artifact, rows, threshold: float | None = None) -> list[dict[str, Any]]:
-    """Score one or more pre-booking rows with a trained cancellation artifact.
-
-    Accepts either a loaded ``artifact`` dict or a file path, ``rows`` as a single dict
-    or table-like sequence/DataFrame of the 17 pre-booking fields, and an optional
-    override ``threshold`` (defaulting to the artifact's saved cutoff). Returns a list
-    of per-row dicts containing ``cancel_probability``, ``is_canceled_pred``,
-    ``threshold``, and ``model_name``.
-
-    Invariant: inference-only; enforces ``assert_no_leakage`` and never retrains.
-    """
+    # Score one or more pre-booking rows with a trained cancellation artifact.
+    #
+    # Accepts either a loaded ``artifact`` dict or a file path, ``rows`` as a single dict
+    # or table-like sequence/DataFrame of the 17 pre-booking fields, and an optional
+    # override ``threshold`` (defaulting to the artifact's saved cutoff). Returns a list
+    # of per-row dicts containing ``cancel_probability``, ``is_canceled_pred``,
+    # ``threshold``, and ``model_name``.
+    #
+    # Invariant: inference-only; enforces ``assert_no_leakage`` and never retrains.
     art = load_artifact(artifact) if isinstance(artifact, (str, Path)) else artifact
     frame = pd.DataFrame([rows]) if isinstance(rows, dict) else pd.DataFrame(rows)
     assert_no_leakage(frame.columns)
@@ -203,11 +198,10 @@ def predict_cancel(artifact, rows, threshold: float | None = None) -> list[dict[
 
 
 def cmd_train(args):
-    """Run the ``train`` CLI subcommand and print a JSON summary of the trained model.
-
-    Expects parsed CLI ``args`` (``data``, ``seed``, ``variant``, ``out_dir``,
-    ``no_save``, ``threshold``). Calls ``train_classification`` and returns exit code ``0``.
-    """
+    # Run the ``train`` CLI subcommand and print a JSON summary of the trained model.
+    #
+    # Expects parsed CLI ``args`` (``data``, ``seed``, ``variant``, ``out_dir``,
+    # ``no_save``, ``threshold``). Calls ``train_classification`` and returns exit code ``0``.
     result = train_classification(
         args.data,
         args.seed,
@@ -230,22 +224,20 @@ def cmd_train(args):
 
 
 def cmd_predict(args):
-    """Run the ``predict`` CLI subcommand on JSON or CSV booking input.
-
-    Expects parsed CLI ``args`` (``artifact``, ``json`` or ``input``, ``threshold``).
-    Scores the rows via ``predict_cancel``, prints JSON predictions, and returns ``0``.
-    """
+    # Run the ``predict`` CLI subcommand on JSON or CSV booking input.
+    #
+    # Expects parsed CLI ``args`` (``artifact``, ``json`` or ``input``, ``threshold``).
+    # Scores the rows via ``predict_cancel``, prints JSON predictions, and returns ``0``.
     rows = json.loads(args.json) if args.json else pd.read_csv(args.input)
     print(json.dumps(predict_cancel(args.artifact, rows, threshold=args.threshold), indent=2))
     return 0
 
 
 def main(argv=None):
-    """Parse CLI arguments for ``serve.py`` and dispatch to ``train`` or ``predict``.
-
-    Optionally accepts an argument list ``argv`` (defaults to ``sys.argv``). Returns the
-    integer exit status from the selected subcommand handler.
-    """
+    # Parse CLI arguments for ``serve.py`` and dispatch to ``train`` or ``predict``.
+    #
+    # Optionally accepts an argument list ``argv`` (defaults to ``sys.argv``). Returns the
+    # integer exit status from the selected subcommand handler.
     parser = argparse.ArgumentParser(prog="serve.py", description="Train, save and serve the H2 cancellation classifier.")
     sub = parser.add_subparsers(dest="command", required=True)
 

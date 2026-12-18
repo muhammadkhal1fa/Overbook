@@ -1,14 +1,13 @@
-"""Explain one cancellation prediction of a saved classification model in plain words.
-
-Supports all four model families served by the app:
-- Random Forest (rf_tuned, rf_baseline): per-tree cancel probability votes, chosen tree drawing + full path.
-- LightGBM (lgbm_tuned, lgbm_baseline): chosen boosted tree drawing + full path, most influential tree, and exact SHAP
-  feature contributions in log-odds.
-- XGBoost (xgboost_tuned, xgboost_baseline): chosen boosted tree drawing + full path, most influential tree, and exact
-  SHAP feature contributions in log-odds.
-- Logistic Regression (logreg_tuned, logreg_baseline): exact per-feature log-odds shift and odds multiplier relative to
-  a typical booking.
-"""
+# Explain one cancellation prediction of a saved classification model in plain words.
+#
+# Supports all four model families served by the app:
+# - Random Forest (rf_tuned, rf_baseline): per-tree cancel probability votes, chosen tree drawing + full path.
+# - LightGBM (lgbm_tuned, lgbm_baseline): chosen boosted tree drawing + full path, most influential tree, and exact SHAP
+#   feature contributions in log-odds.
+# - XGBoost (xgboost_tuned, xgboost_baseline): chosen boosted tree drawing + full path, most influential tree, and exact
+#   SHAP feature contributions in log-odds.
+# - Logistic Regression (logreg_tuned, logreg_baseline): exact per-feature log-odds shift and odds multiplier relative to
+#   a typical booking.
 import json
 import re
 from functools import lru_cache
@@ -182,7 +181,7 @@ def _num_split_text(col, thr, took_left, op_left="≤", op_right=">"):
 
 
 def _engineered_frame(prep, X):
-    """Output of the feature-engineering step (used for human-readable feature values)."""
+    # Output of the feature-engineering step (used for human-readable feature values).
     return prep.steps[0][1].transform(X)
 
 
@@ -191,7 +190,7 @@ def _engineered_frame(prep, X):
 # ---------------------------------------------------------------------------
 
 def _rf_logreg_columns(prep):
-    """Map every transformed column back to (feature_name, kind, detail)."""
+    # Map every transformed column back to (feature_name, kind, detail).
     ct = prep.steps[-1][1]
     out = []
     for name, tr, cols in ct.transformers_:
@@ -331,7 +330,7 @@ def _explain_forest(task, model_id, model, X, tree_index=0):
 # ---------------------------------------------------------------------------
 
 def _normalize_lgbm_tree(tree_structure, feature_names):
-    """Convert LightGBM tree_structure into compact normalized nodes with unique integer IDs."""
+    # Convert LightGBM tree_structure into compact normalized nodes with unique integer IDs.
     counter = [0]
 
     def build(raw):
@@ -373,7 +372,7 @@ def _normalize_lgbm_tree(tree_structure, feature_names):
 
 
 def _normalize_xgb_tree(raw_tree):
-    """Convert XGBoost JSON tree into compact normalized nodes where left=yes and right=no."""
+    # Convert XGBoost JSON tree into compact normalized nodes where left=yes and right=no.
     counter = [0]
 
     def build(raw):
@@ -438,7 +437,7 @@ def _cached_xgb_trees(model_id):
 
 
 def _cat_lookup(xt_df):
-    """Precompute category -> code dict for every categorical column in xt_df."""
+    # Precompute category -> code dict for every categorical column in xt_df.
     return {
         col: {cat: idx for idx, cat in enumerate(xt_df[col].cat.categories)}
         for col in xt_df.select_dtypes("category").columns
@@ -466,7 +465,7 @@ def _leaf_value(root, row_dict, cat_maps, cat_lists):
 
 
 def _boosted_tree_view(root, row_dict, cat_maps, cat_lists):
-    """Walk one boosted tree for the booking and extract DRAW_DEPTH nodes + full path + leaf."""
+    # Walk one boosted tree for the booking and extract DRAW_DEPTH nodes + full path + leaf.
     path, n = [], root
     while not n["leaf"]:
         left = _go_left(n, row_dict, cat_maps, cat_lists)
@@ -519,7 +518,7 @@ def _boosted_tree_view(root, row_dict, cat_maps, cat_lists):
 
 
 def _format_shap(shap_vec, xt_df):
-    """Group native SHAP log-odds contributions by feature and return top 12 sorted by |log_odds|."""
+    # Group native SHAP log-odds contributions by feature and return top 12 sorted by |log_odds|.
     cols = list(xt_df.columns)
     row = xt_df.iloc[0]
     grouped = {}
@@ -633,7 +632,7 @@ def _explain_logreg(task, model_id, model, X):
 
 
 def explain(task, model_id, X, tree_index=0):
-    """Single-booking explanation matching the saved classification model family."""
+    # Single-booking explanation matching the saved classification model family.
     model = predictor.load_model(task, model_id)
     if not hasattr(model, "steps"):
         return None
