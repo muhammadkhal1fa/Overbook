@@ -243,7 +243,9 @@ def main():
     raw_train = raw.loc[train.index]
     (OUT / "input_schema.json").write_text(json.dumps(input_schema(raw_train), indent=2), encoding="utf-8")
     np.save(OUT / "training_rows.npy", np.unique(fingerprints(train)))
-    (OUT / "registry.json").write_text(json.dumps(registry, indent=2), encoding="utf-8")
+    path = OUT / "registry.json"  # other clustering models (clustering/export.py) keep their entries
+    others = [m for m in json.loads(path.read_text(encoding="utf-8")) if m["id"] not in builders()] if path.exists() else []
+    path.write_text(json.dumps(registry + others, indent=2), encoding="utf-8")
     print(f"Saved to {OUT.relative_to(PROJECT)}: kmeans.joblib, gmm.joblib, input_schema.json, training_rows.npy, registry.json")
 
 

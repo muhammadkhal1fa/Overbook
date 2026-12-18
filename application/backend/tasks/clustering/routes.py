@@ -1,10 +1,11 @@
 """Clustering API: group every booking of an uploaded file, group one typed booking live, and a what-if strip.
 
-The saved pipelines (application/models/clustering/*.joblib) hold the encoding and the model; the cleaning runs first
+The saved pipelines (application/models/clustering/*.joblib) hold the encoding and the model (for DBSCAN and
+agglomerative clustering, the rule that places new bookings: assigners.py); the cleaning runs first
 (features.clean_booking_inputs, the same code as Mohamed's cleaning.py). Bookings the cleaning leaves out (no adult,
 0 nights, or values that cannot be read) are counted as "not grouped" instead of stopping the whole file.
 
-Groups are shown by their description ("Booked well in advance", ...): the two models number the same groups
+Groups are shown by their description ("Booked well in advance", ...): the models number their groups
 differently, and the registry records which number is which description.
 """
 import time
@@ -28,6 +29,7 @@ WHATIF = {
     "LeadTime": {"label": "Lead time (days)", "values": list(range(0, 401, 5))},
     "TotalOfSpecialRequests": {"label": "Special requests", "values": list(range(0, 6))},
     "StaysInWeekNights": {"label": "Week nights", "values": list(range(0, 15))},
+    "Adults": {"label": "Adults", "values": list(range(0, 6))},
 }
 
 
@@ -82,12 +84,17 @@ def clean(df):
 
 
 def assign(model_id, X):
-    """Group index (0-based, the model's own numbering) and, per model, how sure: GMM probabilities or K-Means distances."""
+    """Group index (0-based, the model's own numbering) and, per model, how sure: GMM probabilities, the vote of the
+    15 nearest bookings (agglomerative), distances to the centres (K-Means) or to each group's nearest core booking
+    (DBSCAN, where a booking further than eps from all of them is noise, the last group)."""
     model = _model(model_id)
     if hasattr(model["model"], "predict_proba"):
         p = model.predict_proba(X)
         return p.argmax(axis=1), {"probabilities": p}
     d = np.asarray(model.transform(X))
+    rule = model["model"]
+    if hasattr(rule, "noise_label"):
+        return np.where(d.min(axis=1) <= rule.eps, d.argmin(axis=1), rule.noise_label), {"distances": d, "eps": rule.eps}
     return d.argmin(axis=1), {"distances": d}
 
 
@@ -134,7 +141,7 @@ def _file_result(entry, model_id):
         raise HTTPException(400, "None of the bookings can be grouped (each needs at least one adult and one night).")
     labels, extra = assign(model_id, inputs)
     seconds = time.perf_counter() - start
-    known = predictor._training_rows(TASK, "training_rows.npy")
+    known = predictor._training_rows(TASK, _info(model_id).get("fitted_rows_file", "training_rows.npy"))
     seen = None if known is None else np.isin(
         pd.util.hash_pandas_object(inputs.reset_index(drop=True), index=False).to_numpy(), known)
     store[key] = {"inputs": inputs, "labels": labels, "extra": extra, "dropped": dropped, "seconds": seconds, "seen": seen}
@@ -174,7 +181,8 @@ def group_file(model_id: str, dataset_id: str):
         "model": {"id": info["id"], "name": info["name"]}, "rows": int(len(df)), "grouped": int(len(inputs)),
         "dropped": r["dropped"], "seconds": round(r["seconds"], 2),
         "seen_in_training": None if r["seen"] is None else float(r["seen"].mean()),
-        "groups": [{"number": g + 1, "key": names[g]["key"], "name": names[g]["name"], "bookings": int(sizes[g]),
+        "groups": [{"number": g + 1, "key": names[g]["key"], "name": names[g]["name"], "short": names[g].get("short"),
+                    "noise": bool(names[g].get("noise")), "bookings": int(sizes[g]),
                     "share": float(sizes[g] / len(labels)), "profile": _profile(inputs, labels == g),
                     "segments": segments[g]} for g in range(k)],
         "all": _profile(inputs, np.ones(len(inputs), bool)),
@@ -194,8 +202,9 @@ def download_groups(model_id: str, dataset_id: str):
     out = entry["df"].copy()
     out[f"Group ({info['name']})"] = pd.Series([names[int(g)] for g in r["labels"]], index=r["inputs"].index)
     if "probabilities" in r["extra"]:
+        share = "P" if info.get("family") == "mixture" else "Share of nearest"
         for g in range(r["extra"]["probabilities"].shape[1]):
-            out[f"P({names[g]})"] = pd.Series(np.round(r["extra"]["probabilities"][:, g], 4), index=r["inputs"].index)
+            out[f"{share} ({names[g]})"] = pd.Series(np.round(r["extra"]["probabilities"][:, g], 4), index=r["inputs"].index)
     return Response(out.to_csv(index=False), media_type="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="bookings_{model_id}_groups.csv"'})
 
@@ -214,6 +223,11 @@ def _describe(model_id, X):
     if "probabilities" in extra:
         p = extra["probabilities"][0]
         out["probabilities"] = [{"key": names[i]["key"], "name": names[i]["name"], "p": float(p[i])} for i in range(len(p))]
+    elif "eps" in extra:  # DBSCAN: how far the nearest core booking of each group is, against eps
+        d = extra["distances"][0]
+        out["radius"] = float(extra["eps"])
+        out["nearest"] = float(d.min())
+        out["distances"] = [{"key": names[i]["key"], "name": names[i]["name"], "d": float(d[i])} for i in range(len(d))]
     else:
         d = extra["distances"][0]
         second = int(np.argsort(d)[1])
@@ -225,7 +239,7 @@ def _describe(model_id, X):
 
 @router.post(f"/api/{TASK}/{{model_id}}/predict")
 def group_booking(model_id: str, body: dict = Body(...)):
-    """The group of one typed booking, how sure the model is, the other model's group, and the booking beside its
+    """The group of one typed booking, how sure the model is, the other models' groups, and the booking beside its
     group's typical booking. Body: {"booking": {column: value}}; columns left out take the typical value."""
     start = time.perf_counter()
     X, dropped = _one(body.get("booking"))
@@ -234,14 +248,14 @@ def group_booking(model_id: str, body: dict = Body(...)):
                "the clustering models only describe stays of at least one night with at least one adult")
         return {"grouped": False, "message": f"Not grouped: {why}.", "ms": round((time.perf_counter() - start) * 1000, 1)}
     me = _describe(model_id, X)
-    others = [m for m in predictor.models(TASK) if m["id"] != model_id]
-    other = None
-    if others:
-        o = _describe(others[0]["id"], X)
-        other = {"id": others[0]["id"], "name": others[0]["name"], "key": o["key"], "group": o["name"]}
+    others = []
+    for m in predictor.models(TASK):
+        if m["id"] != model_id:
+            o = _describe(m["id"], X)
+            others.append({"id": m["id"], "name": m["name"], "key": o["key"], "group": o["name"]})
     typical = next(gr for gr in _info(model_id)["groups"] if gr["key"] == me["key"])
     x = X.iloc[0]
-    return {"grouped": True, **me, "other": other, "ms": round((time.perf_counter() - start) * 1000, 1),
+    return {"grouped": True, **me, "others": others, "ms": round((time.perf_counter() - start) * 1000, 1),
             "booking": {"lead": int(x.LeadTime), "nights": int(x.TotalNights), "adults": int(x.Adults),
                         "kids": bool(x.HasKids), "requests": int(x.TotalOfSpecialRequests), "segment": str(x.MarketSegment)},
             "typical": {k: typical[k] for k in ("lead_median", "nights_median", "adults_mean", "kids_pct", "requests_pct",

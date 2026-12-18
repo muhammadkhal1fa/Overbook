@@ -302,9 +302,13 @@ class Classification(unittest.TestCase):
 class Clustering(unittest.TestCase):
     """The re-saved K-Means and GMM give the report's groups and scores, and the clustering API answers as the pages expect."""
     CLU = "clustering"
-    REPORT = {"kmeans": (0.14533, 1.99959), "gmm": (0.15155, 2.01420)}  # test silhouette, Davies-Bouldin
+    REPORT = {"kmeans": (0.14533, 1.99959), "gmm": (0.15155, 2.01420),  # test silhouette, Davies-Bouldin
+              "dbscan": (0.14925, 1.95076), "agglomerative": (0.15145, 2.02293)}  # clustering/outputs/clustering_results.csv
     H2_GROUPS = {"kmeans": {"short": 23722, "advance": 28540, "requests": 26410},
-                 "gmm": {"advance": 38649, "short": 18624, "requests": 21399}}
+                 "gmm": {"advance": 38649, "short": 18624, "requests": 21399},
+                 "dbscan": {"two": 55334, "solo": 13053, "three": 3485, "noise": 6800},
+                 "agglomerative": {"two": 64224, "solo": 14448}}
+    SEEN = {"kmeans": 55111, "gmm": 55111, "dbscan": 12140, "agglomerative": 12140}  # bookings each model was fitted on
 
     @classmethod
     def setUpClass(cls):
@@ -312,14 +316,17 @@ class Clustering(unittest.TestCase):
 
     def test_registry_matches_report(self):
         models = {m["id"]: m for m in predictor.models(self.CLU)}
-        self.assertEqual(list(models), ["kmeans", "gmm"])
+        self.assertEqual(list(models), ["kmeans", "gmm", "dbscan", "agglomerative"])
         for mid, (sil, db) in self.REPORT.items():
             m = models[mid]
             self.assertAlmostEqual(m["test"]["Silhouette"], sil, places=5)
             self.assertAlmostEqual(m["test"]["DaviesBouldin"], db, places=5)
-            self.assertEqual(m["verified"]["same_share"], 1.0)
-            self.assertEqual(m["training_rows"], 55111)
-            self.assertEqual({g["key"] for g in m["groups"]}, {"advance", "short", "requests"})
+            self.assertGreaterEqual(m["verified"]["same_share"], 0.995 if mid == "agglomerative" else 1.0)
+        for mid in ("kmeans", "gmm"):
+            self.assertEqual(models[mid]["training_rows"], 55111)
+            self.assertEqual({g["key"] for g in models[mid]["groups"]}, {"advance", "short", "requests"})
+        self.assertEqual([g["key"] for g in models["dbscan"]["groups"]], ["two", "solo", "three", "noise"])
+        self.assertEqual([g["key"] for g in models["agglomerative"]["groups"]], ["two", "solo"])
 
     def test_whole_h2_file(self):
         body = (PROJECT / "data" / "H2.csv").read_bytes()
@@ -328,11 +335,12 @@ class Clustering(unittest.TestCase):
             f = self.client.post(f"/api/{self.CLU}/{mid}/file/{d['id']}").json()
             self.assertEqual((f["rows"], f["grouped"]), (79330, 78672))
             self.assertEqual({g["key"]: g["bookings"] for g in f["groups"]}, sizes)
-            self.assertAlmostEqual(f["seen_in_training"], 55111 / 78672, places=6)
+            self.assertAlmostEqual(f["seen_in_training"], self.SEEN[mid] / 78672, places=6)
             self.assertEqual(len(f["by_month"]), 12)
             dl = self.client.get(f["download"])
             self.assertEqual(dl.status_code, 200)
-            self.assertTrue(dl.text.splitlines()[0].split(",")[-1 if mid == "kmeans" else -4].startswith("Group"))
+            header = dl.text.splitlines()[0].split(",")
+            self.assertIn(f"Group ({f['model']['name']})", header)
 
     def test_live_booking_and_what_if(self):
         g = self.client.post(f"/api/{self.CLU}/gmm/predict", json={"booking": {}}).json()
@@ -346,6 +354,21 @@ class Clustering(unittest.TestCase):
         self.assertFalse(none["grouped"])
         w = self.client.post(f"/api/{self.CLU}/kmeans/whatif", json={"booking": {}, "feature": "LeadTime"}).json()
         self.assertEqual(len(w["x"]), len(w["groups"]))
+        self.assertEqual(len(g["others"]), 3)
+
+    def test_dbscan_and_agglomerative_new_bookings(self):
+        """Neither algorithm can place a new booking; the app's rules do, and the page gets what it draws."""
+        d = self.client.post(f"/api/{self.CLU}/dbscan/predict", json={"booking": {}}).json()
+        self.assertEqual(d["key"], "two")
+        self.assertLessEqual(d["nearest"], d["radius"])
+        far = self.client.post(f"/api/{self.CLU}/dbscan/predict", json={"booking": {"Adults": 4, "LeadTime": 600}}).json()
+        self.assertEqual(far["key"], "noise")
+        self.assertGreater(far["nearest"], far["radius"])
+        a = self.client.post(f"/api/{self.CLU}/agglomerative/predict", json={"booking": {"Adults": 1}}).json()
+        self.assertEqual(a["key"], "solo")
+        self.assertAlmostEqual(sum(p["p"] for p in a["probabilities"]), 1.0, places=6)
+        w = self.client.post(f"/api/{self.CLU}/dbscan/whatif", json={"booking": {}, "feature": "Adults"}).json()
+        self.assertEqual(w["groups"][:4], [None, "solo", "two", "three"])
 
 
 if __name__ == "__main__":

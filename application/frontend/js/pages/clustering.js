@@ -1,10 +1,13 @@
 /* Clustering pages: the task page (one card per model) and a model page with the uploaded file's groups, a live
-   single-booking form, and the report's fixed numbers. Groups are shown by their description, because K-Means and
-   the Gaussian mixture number the same three groups differently. */
+   single-booking form, and the report's fixed numbers. Groups are shown by their description, because the models
+   number their groups differently. DBSCAN and agglomerative clustering cannot place a new booking themselves; the
+   page says which rule the app uses for them (the registry's "how"). */
 import { ICONS, api, dataset, dec, esc, explain, head, int, kpi, loading, modelIcon, pct, svg, uploadFirst, view } from "../core.js";
 
 const TASK = "clustering";
-const SHORT = { advance: "Advance", short: "Short", requests: "Online TA" };  // column headings
+const SHORT = { advance: "Advance", short: "Short", requests: "Online TA" };  // column headings (K-Means, GMM)
+const short = (g) => g.short || SHORT[g.key] || g.name;
+const realGroups = (m) => m.groups.filter((g) => !g.noise);
 const sw = (key) => `<i class="clu-sw clu-${key}"></i>`;
 const LABELS = {
   ArrivalDateMonth: "Arrival month", StaysInWeekNights: "Week nights", StaysInWeekendNights: "Weekend nights",
@@ -21,9 +24,9 @@ function card(m) {
     <div class="model-icon">${modelIcon(m)}</div>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="model-name">${esc(m.name)}</span><span class="pill accent">${esc(m.variant)}</span></div>
     <div class="model-sum">${esc(m.summary || "")}</div>
-    ${dataset.id() ? `<div class="model-stats"><div><span>Groups</span><b>${m.groups.length}</b></div>
+    ${dataset.id() ? `<div class="model-stats"><div><span>Groups</span><b>${realGroups(m).length}</b></div>
       <div><span>Test silhouette</span><b>${dec(t.Silhouette)}</b></div><div><span>Davies–Bouldin</span><b>${dec(t.DaviesBouldin, 2)}</b></div></div>` : ""}
-    <div class="model-foot"><span class="muted">${dataset.id() ? `Trained on ${int(m.training_rows)} bookings` : "Scores appear after you upload a file"}</span>
+    <div class="model-foot"><span class="muted">${dataset.id() ? `${m.fitted_label ? "Run on" : "Trained on"} ${int(m.training_rows)} bookings` : "Scores appear after you upload a file"}</span>
       <span class="model-open">Open ${svg(ICONS.arrow, 14)}</span></div></a>`;
 }
 
@@ -37,7 +40,7 @@ export async function pageClusteringTask() {
   }
   view.innerHTML = `<div class="page">${top}
     <div class="grid models">${d.models.map(card).join("")}</div>
-    <p class="muted" style="margin-top:14px">Both models find the same three kinds of booking; their group numbers differ, so each group is shown by its description.</p></div>`;
+    <p class="muted" style="margin-top:14px">K-Means and GMM find the same three kinds of booking; DBSCAN and agglomerative split mostly by the number of adults. Each group is shown by its description.</p></div>`;
 }
 
 /* ---------- uploaded file ---------- */
@@ -62,7 +65,7 @@ function profileTable(f) {
   ];
   const num = (s) => Number(String(s).replace(/[^0-9.]/g, ""));
   const gs = f.groups;
-  return `<table class="clu-prof"><thead><tr><th></th>${gs.map((g) => `<th>${sw(g.key)}${esc(SHORT[g.key] || g.name)}</th>`).join("")}<th>All</th></tr></thead><tbody>
+  return `<table class="clu-prof"><thead><tr><th></th>${gs.map((g) => `<th>${sw(g.key)}${esc(short(g))}</th>`).join("")}<th>All</th></tr></thead><tbody>
     ${rows.map(([label, k, fmt]) => {
       const shown = gs.map((g) => (g.profile ? fmt(g.profile[k]) : null));
       const best = Math.max(...shown.filter((v) => v != null).map(num));
@@ -114,7 +117,7 @@ async function renderFile(m, box) {
     <div class="card"><h2>How your bookings split</h2><div class="muted">Share of the ${int(f.grouped)} grouped bookings</div>
       <div class="clu-stack">${f.groups.map((g) => `<div class="clu-${g.key}" style="width:${(g.share * 100).toFixed(2)}%" title="${esc(g.name)}: ${int(g.bookings)}">${g.share >= 0.06 ? pct(g.share, 0) : ""}</div>`).join("")}</div>
       <div>${f.groups.map((g) => `<span class="clu-chip">${sw(g.key)}${esc(g.name)} · ${int(g.bookings)}</span>`).join("")}</div></div>
-    <div class="clu-groups">${f.groups.map((g) => `<div class="card clu-gcard"><span class="clu-chip">${sw(g.key)}Group ${g.number}</span><h3>${esc(g.name)}</h3>
+    <div class="clu-groups">${f.groups.map((g) => `<div class="card clu-gcard"><span class="clu-chip">${sw(g.key)}${g.noise ? "No group" : `Group ${g.number}`}</span><h3>${esc(g.name)}</h3>
       ${g.profile ? `<div class="clu-big">${pct(g.share, 0)}<span>${int(g.bookings)} bookings</span></div>
         <div class="clu-line">Typically <b>${int(g.profile.lead_median)} days</b> ahead, <b>${int(g.profile.nights_median)} nights</b></div>
         <div class="clu-line">Mostly <b>${esc(mainSegments(g.segments))}</b></div>` : `<p class="muted">No bookings in this group.</p>`}</div>`).join("")}</div>
@@ -125,7 +128,7 @@ async function renderFile(m, box) {
       <div class="card"><h2>Season mix</h2><div class="muted">Share of each month's bookings in each group</div>${seasonChart(f)}
         ${explain("Each column is one arrival month (100% of its bookings), split by group.")}</div>
       ${afterwards(f)}</div>
-    <div class="card" style="margin-top:14px"><h2>First ${f.preview.length} bookings</h2><div class="muted">The download adds the group${m.family === "mixture" ? " and its probabilities" : ""} to every booking</div>
+    <div class="card" style="margin-top:14px"><h2>First ${f.preview.length} bookings</h2><div class="muted">The download adds the group${m.family === "mixture" ? " and its probabilities" : m.family === "hierarchy" ? " and the nearest bookings' vote" : ""} to every booking</div>
       <div class="table-wrap"><table class="nowrap"><thead><tr><th>Arrival</th><th class="num">Lead time</th><th class="num">Nights</th><th class="num">Adults</th><th>Segment</th><th class="num">Requests</th><th>Group</th></tr></thead>
       <tbody>${f.preview.map((r) => `<tr><td>${esc(r.Arrival)}</td><td class="num">${r.LeadTime}</td><td class="num">${r.Nights}</td><td class="num">${r.Adults}</td><td>${esc(r.Segment)}</td><td class="num">${r.Requests}</td><td>${sw(r.group)}<b>${esc(name(r.group))}</b></td></tr>`).join("")}</tbody></table></div></div>`;
 }
@@ -140,7 +143,7 @@ async function paintKpis(m) {
       kpi("Bookings in your file", int(f.rows), esc(sessionStorage.getItem("dataset-name") || "")),
       kpi("Grouped", int(f.grouped), left ? `${int(left)} not grouped: no adult, 0 nights or unreadable values` : "every booking", "accent"),
       kpi("Largest group", pct(big.share, 0), esc(big.name)),
-      kpi("Seen in training", f.seen_in_training == null ? "–" : pct(f.seen_in_training, 0), "of the grouped bookings"),
+      kpi(m.seen_label || "Seen in training", f.seen_in_training == null ? "–" : pct(f.seen_in_training, 0), "of the grouped bookings"),
     ].join("");
   } catch (e) {
     box.outerHTML = `<div class="warn" style="margin-bottom:14px">${svg(ICONS.alert, 16)}<div>${esc(e.message)}</div></div>`;
@@ -167,6 +170,7 @@ async function renderSingle(m, box) {
   const c = sch.columns;
   if (!booking) booking = Object.fromEntries(Object.entries(c).map(([k, s]) => [k, s.kind === "number" ? Math.round(s.default) : s.default]));
   const total = c.MarketSegment.counts.reduce((a, b) => a + b, 0);
+  ui.whatif = ["density", "hierarchy"].includes(m.family) ? "Adults" : "LeadTime";  // what moves each model's groups
   box.innerHTML = `<div class="live">
     <form class="card" id="clu-form" autocomplete="off" style="margin:0" onsubmit="return false">
       <div class="form-group"><div class="group-title">Stay</div><div class="fields">
@@ -192,9 +196,9 @@ async function renderSingle(m, box) {
   <div class="grid two" style="margin-top:12px">
     <div class="card" id="clu-whatif"><div class="card-head"><div><h2>What if one thing changes</h2><div class="muted" id="clu-whatif-sub"></div></div>
       <div class="whatif-controls" role="group" aria-label="Input to vary">
-        <button type="button" data-f="LeadTime">Lead time</button><button type="button" data-f="TotalOfSpecialRequests">Special requests</button><button type="button" data-f="StaysInWeekNights">Week nights</button></div></div>
+        <button type="button" data-f="LeadTime">Lead time</button><button type="button" data-f="TotalOfSpecialRequests">Special requests</button><button type="button" data-f="StaysInWeekNights">Week nights</button><button type="button" data-f="Adults">Adults</button></div></div>
       <div id="clu-strip"></div>${explain("Same booking, only this input changes. The bar shows which group the booking would fall in at each value; the blue line is your booking.")}</div>
-    <div class="card" id="clu-compare"><h2>Your booking against its group</h2><div class="muted">Typical = the group's training bookings</div><div id="clu-compare-body"></div></div></div>`;
+    <div class="card" id="clu-compare"><h2>Your booking against its group</h2><div class="muted" id="clu-typical">Typical = the group's training bookings</div><div id="clu-compare-body"></div></div></div>`;
 
   const form = document.getElementById("clu-form"), range = document.getElementById("c-LeadTime-range"), lead = document.getElementById("c-LeadTime");
   const read = () => {
@@ -258,15 +262,21 @@ function paintResult(m, r) {
     cmp.innerHTML = "";
     return;
   }
-  const agree = r.other ? (r.other.key === r.key ? `${esc(r.other.name)} agrees` : `${esc(r.other.name)} says: ${esc(r.other.group)}`) : "";
   const how = r.probabilities
-    ? `<div class="clu-sub">Probability of each group</div>${r.probabilities.map((p) => `<div class="clu-prob${p.key === r.key ? " me" : ""}"><span>${sw(p.key)}${esc(p.name)}</span>
+    ? `<div class="clu-sub">${esc(m.live_label || "Probability of each group")}</div>${r.probabilities.map((p) => `<div class="clu-prob${p.key === r.key ? " me" : ""}"><span>${sw(p.key)}${esc(p.name)}</span>
         <div class="t"><div style="width:${(p.p * 100).toFixed(1)}%"></div></div><b>${(p.p * 100).toFixed(p.p >= 0.995 || p.p < 0.005 ? 1 : 0)}%</b></div>`).join("")}`
+    : r.radius != null
+    ? `<div class="clu-sub">${esc(m.live_label)} · joins within ${r.radius}</div>${r.distances.map((d) => `<div class="clu-prob${d.key === r.key ? " me" : ""}"><span>${sw(d.key)}${esc(d.name)}</span>
+        <div class="t"><div style="width:${Math.min(100, (100 * d.d) / (2 * r.radius)).toFixed(1)}%"></div><i class="clu-eps" title="eps = ${r.radius}"></i></div><b>${dec(d.d, 2)}</b></div>`).join("")}`
     : `<div class="clu-facts" style="margin-top:14px"><span>Next closest group</span><b>${esc(r.next.name)}</b></div>`;
+  const others = (r.others || []).map((o) => `<span class="clu-other">${esc(o.name)}: ${sw(o.key)}<b>${esc(o.group)}</b></span>`).join("");
+  const text = m.how || (r.probabilities ? "The mixture gives every booking a probability for each group; the group is the most likely one." : "K-Means puts the booking in the group whose centre is nearest, after turning the 14 inputs into 32 numbers.");
   out.innerHTML = `<div class="clu-name">${esc(r.name)}</div>
-    <div class="muted">${esc(m.name)} group ${r.number} of ${m.groups.length}${agree ? ` · ${agree}` : ""}</div>${how}
-    ${explain(r.probabilities ? "The mixture gives every booking a probability for each group; the group is the most likely one." : "K-Means puts the booking in the group whose centre is nearest, after turning the 14 inputs into 32 numbers.")}`;
+    <div class="muted">${esc(m.name)} · ${r.key === "noise" ? "no group" : `group ${r.number} of ${realGroups(m).length}`}</div>${how}
+    ${others ? `<div class="clu-sub">Other models</div><div class="clu-others">${others}</div>` : ""}
+    ${explain(text)}`;
   const t = r.typical, b = r.booking;
+  if (m.fitted_label) document.getElementById("clu-typical").textContent = "Typical = the group's bookings the model was run on";
   cmp.innerHTML = `<table class="clu-cmp"><thead><tr><th></th><th>Your booking</th><th>Typical in group</th></tr></thead><tbody>
     <tr><td>Booked ahead</td><td><b>${int(b.lead)} days</b></td><td>${int(t.lead_median)} days</td></tr>
     <tr><td>Nights</td><td><b>${b.nights}</b></td><td>${int(t.nights_median)}</td></tr>
@@ -286,33 +296,36 @@ function paintStrip(m, w) {
   const pos = Math.max(0, Math.min(1, (cur - w.x[0] + 0.5 * (w.x[1] - w.x[0])) / (w.x[n - 1] - w.x[0] + (w.x[1] - w.x[0]))));
   const ticks = w.feature === "LeadTime" ? [0, 100, 200, 300, 400] : w.x;
   document.getElementById("clu-strip").innerHTML = `<div class="clu-strip">
-      ${runs.map((r) => `<div class="${r.k ? `clu-${r.k}` : "clu-none"}" style="width:${(100 * r.n / n).toFixed(2)}%" title="${r.k ? esc(names[r.k]) : "Not grouped (0 nights)"} from ${r.from}">${r.n / n >= 0.3 ? esc(r.k ? names[r.k] : "Not grouped") : ""}</div>`).join("")}
+      ${runs.map((r) => `<div class="${r.k ? `clu-${r.k}` : "clu-none"}" style="width:${(100 * r.n / n).toFixed(2)}%" title="${r.k ? esc(names[r.k]) : "Not grouped (no adult or 0 nights)"} from ${r.from}">${r.n / n >= 0.3 ? esc(r.k ? names[r.k] : "Not grouped") : ""}</div>`).join("")}
       <div class="clu-marker" style="left:calc(${(pos * 100).toFixed(2)}% - 1.5px)"></div></div>
-    <div class="clu-ticks">${ticks.map((t) => `<span>${t}</span>`).join("")}</div>
+    <div class="clu-ticks${w.feature === "LeadTime" ? "" : " even"}" style="--n:${ticks.length}">${ticks.map((t) => `<span>${t}</span>`).join("")}</div>
     <div style="margin-top:8px">${[...new Set(w.groups)].map((k) => `<span class="clu-chip">${k ? sw(k) + esc(names[k]) : '<i class="clu-sw clu-none"></i>Not grouped'}</span>`).join("")}</div>`;
 }
 
 /* ---------- report card and page ---------- */
 const PARAMS = { n_clusters: "Groups", n_components: "Groups", n_init: "Starts (best kept)", init: "Start method",
-  covariance_type: "Covariance type", reg_covar: "Regularisation", random_state: "Random seed" };
+  covariance_type: "Covariance type", reg_covar: "Regularisation", random_state: "Random seed",
+  eps: "Radius (eps)", min_samples: "Bookings to form a crowd", linkage: "Linkage", new_bookings: "New bookings" };
 
 function reportCard(m) {
   const t = m.test, b = m.baseline || {};
   const gain = b.Silhouette != null ? t.Silhouette - b.Silhouette : null;
   return `<div class="card" style="margin:14px 0"><div class="card-head"><div><h2>From the report</h2>
-      <div class="muted">${int(m.test_rows)} test bookings the model never saw · fixed, does not change with your file</div></div></div>
+      <div class="muted">${int(m.test_rows)} test bookings ${m.fitted_label ? "(the algorithm was run on them, as in his results)" : "the model never saw"} · fixed, does not change with your file</div></div></div>
     <div class="grid kpis" style="margin:0;box-shadow:none">
       ${kpi("Test silhouette", dec(t.Silhouette), "−1 to 1, higher = better separated")}
       ${kpi("Davies–Bouldin", dec(t.DaviesBouldin, 2), "lower = better separated")}
       ${gain == null ? "" : kpi("Tuned vs default", `${gain >= 0 ? "+" : "−"}${dec(Math.abs(gain))}`, `silhouette · ${esc(b.label || "default")} ${dec(b.Silhouette)}`, gain >= 0 ? "good" : "bad")}
-      ${kpi("Training bookings", int(m.training_rows), `fitted in ${m.training_time_s} s`)}
+      ${t.NoisePct != null ? kpi("Fits no group", `${dec(t.NoisePct, 1)}%`, "noise, left out of the scores") : ""}
+      ${kpi(m.fitted_label || "Training bookings", int(m.training_rows), m.fitted_note || `fitted in ${m.training_time_s} s`)}
       ${kpi("Inputs", `14 → ${m.inputs_transformed}`, "fields → numbers after encoding")}
     </div>
     ${explain("<b>Silhouette</b> compares each booking's distance to its own group with the nearest other group. <b>Davies–Bouldin</b> compares how spread out the groups are with how far apart they are. Both were measured on test bookings kept aside from training.", "What these numbers mean")}</div>
   <div class="grid two">
     <div class="card"><h2>Settings</h2><table><tbody>${Object.entries(m.params).map(([k, v]) => `<tr><td>${esc(PARAMS[k] || k)}</td><td class="num code">${esc(v)}</td></tr>`).join("")}</tbody></table></div>
     <div class="card"><h2>How it was chosen</h2><p class="sub" style="margin-bottom:14px">${esc(m.selection)}</p>
-      <div class="note">${svg(ICONS.check, 16)}<div>Same group as Mohamed's code (general clustering) for ${pct(m.verified.same_share, 0)} of the test bookings.</div></div>
+      <div class="note">${svg(ICONS.check, 16)}<div>Same group as ${esc(m.verified.source || "Mohamed's code (general clustering)")} for ${pct(m.verified.same_share, m.verified.same_share < 1 ? 1 : 0)} of the test bookings.</div></div>
+      ${m.how ? `<div class="note" style="margin-top:8px">${svg(ICONS.alert, 16)}<div><b>New bookings.</b> ${esc(m.how)}</div></div>` : ""}
       <table style="margin-top:12px"><tbody><tr><td>Saved file</td><td class="num code">${esc(m.file)}</td></tr>
         <tr><td>One booking takes</td><td class="num">${m.single_prediction_ms} ms</td></tr><tr><td>Exported</td><td class="num">${esc(m.exported_at)}</td></tr></tbody></table></div></div>`;
 }

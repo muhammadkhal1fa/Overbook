@@ -31,7 +31,7 @@ sys.path.insert(0, str(APP_DIR))
 from backend.core import predictor  # noqa: E402
 
 EXPORTERS = {"regression": "regression/export.py", "classification": "classification/src/step7_export.py",
-             "clustering": "general clustering/export_for_app.py"}
+             "clustering": ["general clustering/export_for_app.py", "clustering/export.py"]}  # K-Means/GMM, DBSCAN/agglomerative
 
 
 def cmd_export(args):
@@ -46,11 +46,14 @@ def cmd_export(args):
                 extra += [flag, str(value)]
     import runpy
     argv = sys.argv
-    sys.argv = [str(APP_DIR.parent / script), *extra]
-    try:
-        runpy.run_path(sys.argv[0], run_name="__main__")
-    finally:
-        sys.argv = argv
+    for one in (script if isinstance(script, list) else [script]):
+        for name in [m for m in sys.modules if m == "src" or m.startswith("src.")]:
+            del sys.modules[name]  # each folder has its own "src" package
+        sys.argv = [str(APP_DIR.parent / one), *extra]
+        try:
+            runpy.run_path(sys.argv[0], run_name="__main__")
+        finally:
+            sys.argv = argv
 
 
 def cmd_models(args):

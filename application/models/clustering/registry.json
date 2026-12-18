@@ -93,17 +93,17 @@
       "NegativePct": 7.2
     },
     "training_rows": 55111,
-    "training_time_s": 4.78,
+    "training_time_s": 5.74,
     "inputs_transformed": 32,
     "verified": {
       "against": "general clustering/src/kmeans_gmm (same settings, fitted in this export)",
       "same_share": 1.0,
       "max_probability_difference": null
     },
-    "single_prediction_ms": 9.5,
+    "single_prediction_ms": 6.8,
     "sklearn_version": "1.8.0",
     "converged": true,
-    "exported_at": "2026-12-18 19:35"
+    "exported_at": "2026-12-18 20:49"
   },
   {
     "id": "gmm",
@@ -200,16 +200,254 @@
       "NegativePct": 1.64
     },
     "training_rows": 55111,
-    "training_time_s": 1.83,
+    "training_time_s": 1.24,
     "inputs_transformed": 32,
     "verified": {
       "against": "general clustering/src/kmeans_gmm (same settings, fitted in this export)",
       "same_share": 1.0,
       "max_probability_difference": 0.0
     },
-    "single_prediction_ms": 11.6,
+    "single_prediction_ms": 6.6,
     "sklearn_version": "1.8.0",
     "converged": true,
-    "exported_at": "2026-12-18 19:35"
+    "exported_at": "2026-12-18 20:49"
+  },
+  {
+    "id": "dbscan",
+    "task": "clustering",
+    "variant": "Tuned",
+    "file": "dbscan.joblib",
+    "file_mb": 0.19,
+    "name": "DBSCAN",
+    "family": "density",
+    "visual": "radius",
+    "summary": "Groups bookings that sit in dense crowds; lone bookings fit no group",
+    "params": {
+      "eps": 1.75,
+      "min_samples": 50
+    },
+    "selection": "eps 0.5-2.0 and min_samples 5-100 tried on validation bookings; kept the highest silhouette with 2-15 groups, at most 20% noise and no group over 90%",
+    "baseline": {
+      "label": "Default DBSCAN (420 groups, 52% noise)",
+      "Silhouette": 0.8345321685786499,
+      "DaviesBouldin": 0.4741015616315889,
+      "NoisePct": 52.1993410214168
+    },
+    "how": "DBSCAN's own rule: a booking within 1.75 of a core booking of a group joins it; further from every core booking, it fits no group.",
+    "live_label": "Distance to each group's nearest core booking",
+    "groups": [
+      {
+        "number": 1,
+        "key": "two",
+        "name": "Two adults",
+        "short": "2 adults",
+        "bookings": 8724,
+        "share": 0.7186161449752883,
+        "lead_median": 95.0,
+        "nights_median": 3.0,
+        "adults_mean": 2.0,
+        "kids_pct": 6.2815222375057305,
+        "requests_pct": 38.70930765703805,
+        "online_ta_pct": 49.22054103622192,
+        "repeated_pct": 1.5130674002751032,
+        "weekend_pct": 25.386343566111346,
+        "top_segment": "Online TA",
+        "top_meal": "BB",
+        "canceled_pct": 47.97111416781293,
+        "adr_mean": 103.14084157277536,
+        "adults_mode": 2,
+        "adults_mode_share": 1.0
+      },
+      {
+        "number": 2,
+        "key": "solo",
+        "name": "Solo travellers",
+        "short": "Solo",
+        "bookings": 1993,
+        "share": 0.164168039538715,
+        "lead_median": 39.0,
+        "nights_median": 2.0,
+        "adults_mean": 1.0,
+        "kids_pct": 0.8529854490717512,
+        "requests_pct": 17.962870045158052,
+        "online_ta_pct": 27.797290516808832,
+        "repeated_pct": 5.5193176116407425,
+        "weekend_pct": 24.640288629249994,
+        "top_segment": "Online TA",
+        "top_meal": "BB",
+        "canceled_pct": 33.91871550426493,
+        "adr_mean": 94.7947414234511,
+        "adults_mode": 1,
+        "adults_mode_share": 1.0
+      },
+      {
+        "number": 3,
+        "key": "three",
+        "name": "Three adults",
+        "short": "3 adults",
+        "bookings": 530,
+        "share": 0.04365733113673806,
+        "lead_median": 84.0,
+        "nights_median": 3.0,
+        "adults_mean": 3.0,
+        "kids_pct": 0.18867924528301888,
+        "requests_pct": 62.45283018867924,
+        "online_ta_pct": 95.66037735849056,
+        "repeated_pct": 0.0,
+        "weekend_pct": 27.241689128481582,
+        "top_segment": "Online TA",
+        "top_meal": "BB",
+        "canceled_pct": 41.509433962264154,
+        "adr_mean": 156.1866037735849,
+        "adults_mode": 3,
+        "adults_mode_share": 1.0
+      },
+      {
+        "number": 4,
+        "key": "noise",
+        "name": "Fits no group (noise)",
+        "short": "Noise",
+        "noise": true,
+        "bookings": 893,
+        "share": 0.07355848434925864,
+        "lead_median": 35.0,
+        "nights_median": 3.0,
+        "adults_mean": 1.883538633818589,
+        "kids_pct": 21.948488241881297,
+        "requests_pct": 65.17357222844345,
+        "online_ta_pct": 41.76931690929451,
+        "repeated_pct": 10.638297872340425,
+        "weekend_pct": 26.562774378621057,
+        "top_segment": "Online TA",
+        "top_meal": "BB",
+        "canceled_pct": 28.77939529675252,
+        "adr_mean": 126.97147713950761,
+        "adults_mode": 2,
+        "adults_mode_share": 0.4087346024636058
+      }
+    ],
+    "test": {
+      "Silhouette": 0.1492478671062102,
+      "DaviesBouldin": 1.9507576308667696,
+      "NoisePct": 7.355848434925864
+    },
+    "test_rows": 12140,
+    "reported_test": {
+      "Silhouette": 0.1492478671062102,
+      "DaviesBouldin": 1.9507576308667696,
+      "groups": 3,
+      "NoisePct": 7.355848434925864
+    },
+    "training_rows": 12140,
+    "training_time_s": 0.12,
+    "fitted_label": "Bookings it was run on",
+    "fitted_note": "his test set",
+    "seen_label": "Bookings it was run on",
+    "fitted_rows_file": "dbscan_rows.npy",
+    "inputs_transformed": 32,
+    "verified": {
+      "against": "clustering/src/clustering (same settings, run in this export)",
+      "source": "Abdallah's code (clustering)",
+      "same_share": 1.0
+    },
+    "single_prediction_ms": 17.9,
+    "sklearn_version": "1.8.0",
+    "exported_at": "2026-12-18 20:49"
+  },
+  {
+    "id": "agglomerative",
+    "task": "clustering",
+    "variant": "Tuned",
+    "file": "agglomerative.joblib",
+    "file_mb": 0.15,
+    "name": "Agglomerative",
+    "family": "hierarchy",
+    "visual": "votes",
+    "summary": "Merges the closest bookings step by step until two groups are left",
+    "params": {
+      "n_clusters": 2,
+      "linkage": "ward",
+      "new_bookings": "15 nearest"
+    },
+    "selection": "2-10 groups with ward, average and complete linkage tried on validation bookings; kept the highest silhouette with no group over 90% (same as the default)",
+    "baseline": {
+      "label": "Default agglomerative (2 groups, ward)",
+      "Silhouette": 0.15144732987825726,
+      "DaviesBouldin": 2.022933647481519
+    },
+    "how": "Agglomerative clustering cannot place a new booking, so it takes the group most of its 15 nearest test bookings are in.",
+    "live_label": "Share of the 15 nearest bookings in each group",
+    "groups": [
+      {
+        "number": 1,
+        "key": "two",
+        "name": "Two or more adults",
+        "short": "2+ adults",
+        "bookings": 10096,
+        "share": 0.8316309719934102,
+        "lead_median": 88.0,
+        "nights_median": 3.0,
+        "adults_mean": 2.0472464342313788,
+        "kids_pct": 7.240491283676703,
+        "requests_pct": 42.650554675118855,
+        "online_ta_pct": 51.43621236133122,
+        "repeated_pct": 2.198890649762282,
+        "weekend_pct": 25.566060554902194,
+        "top_segment": "Online TA",
+        "top_meal": "BB",
+        "canceled_pct": 46.008320126782884,
+        "adr_mean": 107.9309366281387,
+        "adults_mode": 2,
+        "adults_mode_share": 0.9002575277337559
+      },
+      {
+        "number": 2,
+        "key": "solo",
+        "name": "Solo travellers",
+        "short": "Solo",
+        "bookings": 2044,
+        "share": 0.1683690280065898,
+        "lead_median": 41.0,
+        "nights_median": 2.0,
+        "adults_mean": 1.0,
+        "kids_pct": 1.5166340508806262,
+        "requests_pct": 16.731898238747554,
+        "online_ta_pct": 26.174168297455967,
+        "repeated_pct": 5.626223091976517,
+        "weekend_pct": 24.76627294753518,
+        "top_segment": "Online TA",
+        "top_meal": "BB",
+        "canceled_pct": 33.9041095890411,
+        "adr_mean": 95.16709709709708,
+        "adults_mode": 1,
+        "adults_mode_share": 1.0
+      }
+    ],
+    "test": {
+      "Silhouette": 0.15144732987825726,
+      "DaviesBouldin": 2.022933647481519
+    },
+    "test_rows": 12140,
+    "reported_test": {
+      "Silhouette": 0.1514473298782572,
+      "DaviesBouldin": 2.022933647481519,
+      "groups": 2,
+      "NoisePct": 0.0
+    },
+    "training_rows": 12140,
+    "training_time_s": 3.83,
+    "fitted_label": "Bookings it was run on",
+    "fitted_note": "his test set",
+    "seen_label": "Bookings it was run on",
+    "fitted_rows_file": "agglomerative_rows.npy",
+    "inputs_transformed": 32,
+    "verified": {
+      "against": "clustering/src/clustering (same settings, run in this export)",
+      "source": "Abdallah's code (clustering)",
+      "same_share": 0.9952224052718287
+    },
+    "single_prediction_ms": 8.0,
+    "sklearn_version": "1.8.0",
+    "exported_at": "2026-12-18 20:49"
   }
 ]
