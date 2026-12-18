@@ -261,5 +261,69 @@
     "sklearn_version": "1.8.0",
     "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05",
     "exported_at": "2026-12-18T12:12:03+00:00"
+  },
+  {
+    "id": "lgbm_pca",
+    "name": "LightGBM + PCA (95% var) (pca)",
+    "variant": "PCA",
+    "family": "boosting",
+    "summary": "Predicts whether a booking will be canceled (Canceled or No-Show).",
+    "algorithm": "LGBMClassifier",
+    "file": "lgbm_pca.joblib",
+    "default": false,
+    "threshold": 0.3235345755963347,
+    "threshold_note": "chosen on out-of-fold training predictions to maximise F1; the test set was not used",
+    "target": "IsCanceled",
+    "cv": {
+      "roc_auc": 0.807640099105128,
+      "f1": 0.6908049677233528,
+      "brier": 0.16946046934133757,
+      "log_loss": 0.5070432159912578
+    },
+    "test": {
+      "status": "cv_only"
+    },
+    "test_source": "cv_only",
+    "validation": {
+      "roc_auc": 0.807640099105128,
+      "f1": 0.6908049677233528
+    },
+    "training_rows": 63073,
+    "features": 17,
+    "sklearn_version": "1.8.0",
+    "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05",
+    "exported_at": "2026-12-18T19:31:08+00:00"
+  },
+  {
+    "id": "lgbm_lda",
+    "name": "LightGBM + LDA (1D) (lda)",
+    "variant": "LDA",
+    "family": "boosting",
+    "summary": "Predicts whether a booking will be canceled (Canceled or No-Show).",
+    "algorithm": "LGBMClassifier",
+    "file": "lgbm_lda.joblib",
+    "default": false,
+    "threshold": 0.33558285486277933,
+    "threshold_note": "chosen on out-of-fold training predictions to maximise F1; the test set was not used",
+    "target": "IsCanceled",
+    "cv": {
+      "roc_auc": 0.782099784751155,
+      "f1": 0.6734365772032286,
+      "brier": 0.1793022931720632,
+      "log_loss": 0.5349466338090967
+    },
+    "test": {
+      "status": "cv_only"
+    },
+    "test_source": "cv_only",
+    "validation": {
+      "roc_auc": 0.782099784751155,
+      "f1": 0.6734365772032286
+    },
+    "training_rows": 63073,
+    "features": 17,
+    "sklearn_version": "1.8.0",
+    "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05",
+    "exported_at": "2026-12-18T19:33:31+00:00"
   }
 ]

@@ -304,6 +304,14 @@ function clfUpdateTree(box, ex) {
       <g class="node on leaf"><circle cx="${x}" cy="${ly}" r="11"/></g>
       <text class="leaf-label" x="${x + 18}" y="${ly + 5}">${fmtLeaf(ex.leaf.value)}</text>
       <text class="leaf-note" x="${x + 18}" y="${ly + 21}">${leafNote}</text>`;
+  } else if (m.id === "lgbm_pca") {
+    step2 = `<b>PCA + Boosting.</b> Standardised one-hot booking features are compressed via PCA (retaining 95% variance into orthogonal components), then ${esc(alg)} builds leaf-wise gradient-boosted trees on those components.`;
+    step3 = `<b>Probability.</b> The trees' sum is turned into a chance of cancellation between 0% and 100%. The cut-off (${pct(m.threshold, 1)}) was chosen on out-of-fold training predictions to maximise F1; the test set was not used.`;
+    tip = `PCA reduces correlated one-hot features into orthogonal principal components before LightGBM boosts over them.`;
+  } else if (m.id === "lgbm_lda") {
+    step2 = `<b>LDA + Boosting.</b> Standardised one-hot booking features are projected onto a single supervised Linear Discriminant axis separating canceled and kept stays, then ${esc(alg)} builds boosted trees along that axis.`;
+    step3 = `<b>Probability.</b> The trees' sum is turned into a chance of cancellation between 0% and 100%. The cut-off (${pct(m.threshold, 1)}) was chosen on out-of-fold training predictions to maximise F1; the test set was not used.`;
+    tip = `LDA compresses all features into one class-separating axis before LightGBM boosts along it.`;
   } else {
     tail = `<text class="leaf-label" x="${x + 16}" y="${y + 40}">${fmtLeaf(ex.leaf.value)}</text>
       <text class="leaf-note" x="${x + 16}" y="${y + 56}">${leafNote}</text>`;
@@ -491,6 +499,14 @@ function howItWorks(m) {
     step2 = `<b>Boosting.</b> ${esc(alg)} builds gradient-boosted trees one after another depth-wise with native categorical splits; each tree corrects the mistakes of the ones before it.`;
     step3 = `<b>Probability.</b> The trees' sum is passed through a logistic link to produce a chance of cancellation between 0% and 100%. The cut-off (${pct(m.threshold, 1)}) was chosen on out-of-fold training predictions to maximise F1; the test set was not used.`;
     tip = `Boosting starts from a simple guess and adds small trees that fix the remaining errors. It predicts a probability, not the final outcome; the cut-off decides which bookings get flagged.`;
+  } else if (m.id === "lgbm_pca") {
+    step2 = `<b>PCA + Boosting.</b> Standardised one-hot booking features are compressed via PCA (retaining 95% variance into orthogonal components), then ${esc(alg)} builds leaf-wise gradient-boosted trees on those components.`;
+    step3 = `<b>Probability.</b> The trees' sum is turned into a chance of cancellation between 0% and 100%. The cut-off (${pct(m.threshold, 1)}) was chosen on out-of-fold training predictions to maximise F1; the test set was not used.`;
+    tip = `PCA reduces correlated one-hot features into orthogonal principal components before LightGBM boosts over them.`;
+  } else if (m.id === "lgbm_lda") {
+    step2 = `<b>LDA + Boosting.</b> Standardised one-hot booking features are projected onto a single supervised Linear Discriminant axis separating canceled and kept stays, then ${esc(alg)} builds boosted trees along that axis.`;
+    step3 = `<b>Probability.</b> The trees' sum is turned into a chance of cancellation between 0% and 100%. The cut-off (${pct(m.threshold, 1)}) was chosen on out-of-fold training predictions to maximise F1; the test set was not used.`;
+    tip = `LDA compresses all features into one class-separating axis before LightGBM boosts along it.`;
   } else {
     step2 = `<b>Boosting.</b> ${esc(alg)} builds many small trees one after another; each tree corrects the mistakes of the ones before it. LightGBM grows trees leaf-first, which suits these dense, mostly categorical booking tables.`;
     step3 = `<b>Probability.</b> The trees' sum is turned into a chance of cancellation between 0% and 100%. The cut-off (${pct(m.threshold, 1)}) was chosen on out-of-fold training predictions to maximise F1; the test set was not used.`;
@@ -556,7 +572,8 @@ export async function pageClassification(id) {
         (t.status === "pending_final_audit" ? " (final holdout audit pending)" : "") +
         " · fixed, does not change with your file";
   const switcher = modelSwitcher(task, m.id, list.models);
-  const variantPill = `<span class="pill${m.variant === "Baseline" ? "" : " accent"}">${esc(m.variant)}</span>`;
+  const pillTone = m.variant === "Tuned" ? " accent" : (m.variant === "PCA" || m.variant === "LDA" ? " warm" : "");
+  const variantPill = `<span class="pill${pillTone}">${esc(m.variant)}</span>`;
   const championPill = m.default ? '<span class="pill good">Champion</span>' : "";
   if (!dataset.id()) {
     view.innerHTML = `<div class="page">

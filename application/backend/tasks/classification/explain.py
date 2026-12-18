@@ -10,6 +10,7 @@ Supports all four model families served by the app:
   a typical booking.
 """
 import json
+import re
 from functools import lru_cache
 
 import numpy as np
@@ -77,6 +78,29 @@ UNITS = {
     "StaysInWeekendNights": " nights",
 }
 CURRENCY = {"ADR", "TotalStayCost"}
+_PCA_RE = re.compile(r"^pca(\d+)$")
+
+
+def _feature_label(col):
+    if col in LABELS:
+        return LABELS[col]
+    if col == "lineardiscriminantanalysis0":
+        return "LDA Discriminant Axis"
+    m = _PCA_RE.match(col)
+    if m:
+        return f"PCA Component {int(m.group(1)) + 1}"
+    return col
+
+
+def _short_feature_label(col):
+    if col in SHORT_LABELS:
+        return SHORT_LABELS[col]
+    if col == "lineardiscriminantanalysis0":
+        return "LDA Axis"
+    m = _PCA_RE.match(col)
+    if m:
+        return f"PC{int(m.group(1)) + 1}"
+    return _feature_label(col)
 
 
 def _sigmoid(z):
@@ -145,12 +169,12 @@ def _cat_split_text(col, cats, took_yes, booking_val=None):
 
 
 def _num_question(col, op, thr):
-    short = SHORT_LABELS.get(col, LABELS.get(col, col))
+    short = _short_feature_label(col)
     return f"{short} {op} {_fmt_num(col, thr)}?"
 
 
 def _num_split_text(col, thr, took_left, op_left="≤", op_right=">"):
-    label = LABELS.get(col, col)
+    label = _feature_label(col)
     if col == "IsCompany":
         return f"{label} is {'No' if took_left else 'Yes'}"
     op = op_left if took_left else op_right
@@ -508,7 +532,7 @@ def _format_shap(shap_vec, xt_df):
     for feat, val_log in grouped.items():
         items.append({
             "feature": feat,
-            "label": LABELS.get(feat, feat),
+            "label": _feature_label(feat),
             "value": _shown(row[feat]) if feat in row else "–",
             "log_odds": float(val_log),
             "direction": "up" if val_log >= 0 else "down",
@@ -518,8 +542,8 @@ def _format_shap(shap_vec, xt_df):
 
 
 def _explain_boosted(model_id, model, X, tree_index, family):
-    prep, clf = model.steps[0][1], model.steps[-1][1]
-    xt = prep.transform(X)
+    clf = model.steps[-1][1]
+    xt = model[:-1].transform(X) if len(model.steps) > 1 else X
     trees = _cached_lgbm_trees(model_id) if family == "lgbm" else _cached_xgb_trees(model_id)
 
     row_dict = xt.iloc[0].to_dict()

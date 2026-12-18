@@ -62,6 +62,8 @@ REGISTRY_ORDER = (
     "rf_baseline",
     "logreg_tuned",
     "logreg_baseline",
+    "lgbm_pca",
+    "lgbm_lda",
 )
 
 DISPLAY = {
@@ -73,6 +75,8 @@ DISPLAY = {
     "lgbm_tuned": ("LightGBM", "Tuned", "boosting"),
     "xgboost_baseline": ("XGBoost", "Baseline", "boosting"),
     "xgboost_tuned": ("XGBoost", "Tuned", "boosting"),
+    "lgbm_pca": ("LightGBM + PCA (95% var)", "PCA", "boosting"),
+    "lgbm_lda": ("LightGBM + LDA (1D)", "LDA", "boosting"),
 }
 
 
