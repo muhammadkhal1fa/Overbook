@@ -1,19 +1,4 @@
-"""Final test-set evaluation of the Random Forest (decision R4 in regression_report.md).
 
-The untuned and the tuned forest are refitted on the whole training period (arrivals before 2017-05-01,
-exact duplicates dropped) and scored ONCE on the test set: arrivals May-Aug 2017, never used for any decision.
-
-Rule fixed in advance (report §14.4): the tuned configuration chosen on the validation windows (FINAL_PARAMS in
-random_forest_tuned.py) is the final model whatever this script shows. Nothing here changes a setting.
-The simple rules from R2 are scored too, as reference points only.
-
-Also: the overfitting / underfitting check on the test set, and an error analysis of the predictions
-(by month, room type, segment and price level; error sizes; largest errors; actual vs predicted).
-
-Run from anywhere:  python "random_forest_test.py"   (about 1-2 minutes)
-Everything shown on the HTML page is also printed in the terminal.
-Writes random_forest_test_results.html and random_forest_test_predictions.csv next to this file.
-"""
 import html
 import json
 import sys
@@ -28,24 +13,30 @@ import preprocessing as pp
 from preprocessing_report import CSS, bar_chart, kpi, signed_eur, table
 from random_forest_tuned import (CACHE, FINAL_PARAMS, N_TREES, VAL, describe, fit_check, fit_section_html,
                                  fit_verdict, forest, load_windows, print_fit, score, section)
-from random_forest_untuned import untuned_forest
+#import all of these functions from the tuned random
+from random_forest_untuned import untuned_forest # import the tuned random forest
 
 OUT = pp.HERE / "random_forest_test_results.html"
 PREDICTIONS = pp.HERE / "random_forest_test_predictions.csv"
 UNTUNED, TUNED = "Untuned Random Forest", "Tuned Random Forest"
 FORESTS = {UNTUNED: untuned_forest, TUNED: lambda: forest(**FINAL_PARAMS)}
-PRICE_BANDS = [-np.inf, 50, 100, 150, 200, np.inf]
+PRICE_BANDS = [-np.inf, 50, 100, 150, 200, np.inf] # we r dividing the adr into ranges
 PRICE_LABELS = ["under €50", "€50–100", "€100–150", "€150–200", "€200 and more"]
 
 
-def by_group(keys, y, pred, order=None, min_bookings=0):
+def by_group(keys, y, pred, order=None, min_bookings=0): # the last table in html
+    #keys category
+    #y actual adr
+    # pred predicted
+    #order optional order
+    # min booking
     """MAE and bias of one model's predictions per group of bookings."""
     df = pd.DataFrame({"Group": np.asarray(keys), "y": np.asarray(y), "e": np.asarray(pred) - np.asarray(y)})
     out = df.groupby("Group", observed=True).agg(
         Bookings=("y", "size"), **{"Actual mean": ("y", "mean")}, MAE=("e", lambda e: e.abs().mean()),
         Bias=("e", "mean"))
-    out["Predicted mean"] = out["Actual mean"] + out.Bias
-    out = out[out.Bookings >= min_bookings]
+    out["Predicted mean"] = out["Actual mean"] + out.Bias# calc predicted mean
+    out = out[out.Bookings >= min_bookings]# remove groups with too few bookings
     if order is not None:
         out = out.reindex([g for g in order if g in out.index])
     else:
@@ -53,7 +44,7 @@ def by_group(keys, y, pred, order=None, min_bookings=0):
     out = out.rename_axis("Group").reset_index()
     return out[["Group", "Bookings", "Actual mean", "Predicted mean", "MAE", "Bias"]]
 
-
+# scatter is for visualization
 def scatter(actual, pred, width=820, height=440, vmax=400, n=3000):
     """Actual vs predicted ADR for a random sample of test bookings; points on the diagonal are perfect."""
     rng = np.random.default_rng(pp.RANDOM_STATE)
@@ -102,14 +93,14 @@ def main():
 
     # 2. The test evaluation: every model fitted on the whole training period, scored once on the test set
     print("Fitting on the whole training period and scoring on the test set ...", flush=True)
-    rows, preds = [], {}
+    rows, preds = [], {} # first table in html
     for name, make in {**bl.LADDER, **FORESTS}.items():
         start = time.perf_counter()
         model = make().fit(X_fit, y_fit)
         seconds = time.perf_counter() - start
         preds[name] = model.predict(X_test)
         rows.append({"Model": name, **bl.regression_scores(y_test, preds[name]),
-                     **{f"Train {k}": v for k, v in bl.regression_scores(y_fit, model.predict(X_fit)).items()},
+                     **{f"Train {k}": v for k, v in bl.regression_scores(y_fit, model.predict(X_fit)).items()}, # calc score
                      "Training time (s)": seconds})
     results = pd.DataFrame(rows)
     res = results.set_index("Model")
@@ -128,7 +119,7 @@ def main():
     print("Overfitting / underfitting check on the test set ...", flush=True)
     fit_rows = pd.DataFrame([{"Model": name, **fit_check(make, X_fit, y_fit, X_test, y_test)}
                              for name, make in FORESTS.items()])
-    grid = pd.read_csv(CACHE)
+    grid = pd.read_csv(CACHE) # load csv file
     grid_params = grid.params.map(json.loads)
     restricted_mae = min(mae for p, mae in zip(grid_params, grid.MAE)
                          if p["min_samples_leaf"] != 1 or p["max_depth"] == 15)
@@ -137,10 +128,11 @@ def main():
                           chosen_val_mae=validation[TUNED].MAE)
 
     # 4. Error analysis of the tuned forest (with the untuned forest's MAE per month alongside)
-    p_t, p_u = preds[TUNED], preds[UNTUNED]
-    err = p_t - y_test.to_numpy()
+    p_t, p_u = preds[TUNED], preds[UNTUNED] #p-t store the tuned test predictions,p-u untuned
+    err = p_t - y_test.to_numpy() # conver the actual into numpy array
+    #error = predicted - actual
     months = [m for m in pp.MONTHS if m in set(test.ArrivalDateMonth)]
-    groups = {
+    groups = { # third table we need to know where does random forest fails
         "Arrival month": by_group(test.ArrivalDateMonth, y_test, p_t, order=months),
         "Reserved room type (at least 100 test bookings)": by_group(test.ReservedRoomType, y_test, p_t, min_bookings=100),
         "Market segment": by_group(test.MarketSegment, y_test, p_t),

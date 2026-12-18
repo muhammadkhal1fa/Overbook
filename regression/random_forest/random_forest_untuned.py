@@ -1,22 +1,10 @@
-"""Untuned Random Forest for ADR (decisions R1-R4 in regression_report.md, §14).
 
-R1  Model: RandomForestRegressor with scikit-learn defaults, random_state=42, n_jobs=-1.
-R2  Compared against the baseline ladder: Dummy -> room type -> room type x month x segment.
-R3  Metrics: MAE (main), RMSE, R², bias, plus training time as a cost measure.
-R4  Scored on the three validation windows only; the May-Aug 2017 test set is NOT used here.
-Also shown: the same metrics on the training rows, to compare training error with validation error.
-
-Run from anywhere:  python "random_forest_untuned.py"
-H2.csv is found automatically (preprocessing.py reads data/H2.csv at the project root).
-Everything shown on the HTML page is also printed in the terminal.
-Writes random_forest_untuned_results.html next to this file.
-"""
-import sys
-from datetime import datetime
+import sys #to configure how text is printed in terminal
+from datetime import datetime# to show when the html report was generated
 
 import pandas as pd
-from sklearn.ensemble import RandomForestRegressor
-from sklearn.pipeline import Pipeline
+from sklearn.ensemble import RandomForestRegressor #regressor because the trarget in numerical
+from sklearn.pipeline import Pipeline #connects the preprocessing with the model
 
 import baselines as bl
 import preprocessing as pp
@@ -24,54 +12,65 @@ from preprocessing_report import CSS, bar_chart, kpi, signed_eur, table
 
 OUT = pp.HERE / "random_forest_untuned_results.html"
 FOREST = "Untuned Random Forest"
-VAL = ["MAE", "RMSE", "R2", "Bias"]
-TRAIN = [f"Train {m}" for m in VAL]
+VAL = ["MAE", "RMSE", "R2", "Bias"] # evaluation metrics
+TRAIN = [f"Train {m}" for m in VAL]# to make it train mae,train rmse
+#we have training metrics and validation metrics
 
 
-def untuned_forest():
+def untuned_forest():#to create and return untuned random forest pipeline
     """R1: encoder + forest in one pipeline, so the encoder is fitted on training rows only."""
     return Pipeline([
-        ("prep", pp.build_preprocessor()),
-        ("rf", RandomForestRegressor(random_state=pp.RANDOM_STATE, n_jobs=-1)),
+        ("prep", pp.build_preprocessor()),#prep is the name of step
+        ("rf", RandomForestRegressor(random_state=pp.RANDOM_STATE, n_jobs=-1)),#to create the random forest model(rf)
     ])
+# it is untuned so we r using the defaults Hyperparameter from sklearns	Default	Meaning
+#n_estimators	100	
+#max_depth	None	
+#min_samples_leaf	1	
+#min_samples_split	2	
+#max_features	1.0
+#n_jobs=-1 use all cpu cores
+#random_state 42 it is a seed to make pick same rows each time
 
 
-def train_vs_validation(df):
+def train_vs_validation(df):#df table contain info (data frame)
+    # we wanna compare how ell the model performs on training and on validation
     """Side-by-side training and validation scores, plus the gap (validation MAE - training MAE)."""
-    out = pd.DataFrame({"Model": df.Model})
+    out = pd.DataFrame({"Model": df.Model})# create new table first column model name copied form df
     if "Window" in df:
-        out["Window"] = df.Window
-    for m in VAL:
-        out[f"Training {m}"] = df[f"Train {m}"]
-        out[f"Validation {m}"] = df[m]
-    out["MAE gap"] = df.MAE - df["Train MAE"]
+        out["Window"] = df.Window#window column
+    for m in VAL: # val defined as mae and so on
+        out[f"Training {m}"] = df[f"Train {m}"] # column training mae
+        out[f"Validation {m}"] = df[m]#validation mae
+    out["MAE gap"] = df.MAE - df["Train MAE"] # validation - training
     return out
 
 
 def section(title):
-    print(f"\n{'=' * 100}\n{title}\n{'=' * 100}")
+    print(f"\n{'=' * 100}\n{title}\n{'=' * 100}") # print heading in terminal
 
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")  # Windows console defaults to cp1252
-    pd.set_option("display.width", 250)
-    pd.set_option("display.max_columns", 30)
-    raw = pp.load_data()
-    cleaned, _, _ = pp.clean_target(raw)
-    train, _ = pp.split_train_test(cleaned)  # R4: the test part is deliberately thrown away here
+    pd.set_option("display.width", 250)#tell pandas to use wider display when printing
+    pd.set_option("display.max_columns", 30)# display up to 30 columns
+    raw = pp.load_data()#calls load data from preprocessing (opening csv data )
+    cleaned, _, _ = pp.clean_target(raw) # calls cleaning function and - because the function return 3 results and we only need 1
+    train, _ = pp.split_train_test(cleaned)  # split the cleaned dataset into training and final test but here we only use the train
 
-    models = {**bl.LADDER, FOREST: untuned_forest}
+    models = {**bl.LADDER, FOREST: untuned_forest}# b1 baseline ladder is dictionary with the models
+    # ** copies the dictionary into newone and here we r passing the function untuned_forest
     print("Training and scoring 4 models on 3 validation windows ...", flush=True)
-    results = bl.evaluate_on_windows(models, train)
-    results["Window"] = results.Window.str.replace(" to ", " → ")
+    results = bl.evaluate_on_windows(models, train) 
+    results["Window"] = results.Window.str.replace(" to ", " → ")# formatting
 
     summary = (results.groupby("Model", sort=False)[VAL + TRAIN + ["Training time (s)"]]
-               .mean().reset_index())  # equal weight per window
-    forest = summary[summary.Model == FOREST].iloc[0]
-    best_rule = summary[summary.Model != FOREST].sort_values("MAE").iloc[0]
+               .mean().reset_index())  # so we mean the 3 mae numbers for each model
+    forest = summary[summary.Model == FOREST].iloc[0] #to get forest.mae as example
+    best_rule = summary[summary.Model != FOREST].sort_values("MAE").iloc[0] # we take the lowest mae to compare it to random forest
     dummy = summary.iloc[0]
-    tv_summary = train_vs_validation(summary)
-    tv_windows = train_vs_validation(results)
+    tv_summary = train_vs_validation(summary)#it creates the table with training vs validation
+    tv_windows = train_vs_validation(results)# it creates the table of windows
 
     # ---------- terminal: everything the HTML page shows ----------
     section("ADR Regression — Untuned Random Forest (validation windows May 2016 – Apr 2017; test set not used)")
@@ -97,10 +96,10 @@ def main():
     print(tv_windows.round(3).to_string(index=False))
 
     # ---------- results page ----------
-    money = lambda v: f"€{v:,.2f}"
-    three = lambda v: f"{v:.3f}"
+    money = lambda v: f"€{v:,.2f}"#euro
+    three = lambda v: f"{v:.3f}"#decima;
     fmt = {"MAE": money, "RMSE": money, "R2": three, "Bias": signed_eur, "Training time (s)": three,
-           "MAE gap": money}
+           "MAE gap": money} # formatting
     for m in VAL:
         f = {"MAE": money, "RMSE": money, "R2": three, "Bias": signed_eur}[m]
         fmt[f"Training {m}"] = fmt[f"Validation {m}"] = f
@@ -113,7 +112,7 @@ def main():
         kpi("Training vs validation MAE", f"{money(forest['Train MAE'])} / {money(forest.MAE)}",
             "learned rows vs future rows"),
         kpi("Training time", f"{forest['Training time (s)']:.1f} s", "mean per window; varies between runs"),
-    ])
+    ]) #hold the html content
 
     def tip(r):
         return (f"{r.Model}\nMAE €{r.MAE:.2f} · RMSE €{r.RMSE:.2f} · R² {r.R2:.3f} · bias {signed_eur(r.Bias)}"

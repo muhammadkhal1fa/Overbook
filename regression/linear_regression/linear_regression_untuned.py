@@ -1,27 +1,11 @@
-"""Untuned Linear Regression for ADR (decision L1 in regression_report.md, §16.1).
 
-L1  Model: scikit-learn LinearRegression with default settings, the same 14 features as the Random Forest.
-    Encoding as decided in §10, except that the arrival month is one-hot encoded (a linear formula would
-    otherwise treat December as twelve times January).
-Same protocol as the Random Forest (§14): compared against the same simple rules, MAE main metric with RMSE,
-R², bias and training time, scored on its own two validation windows (decision L2: Aug-Nov 2016, Dec 2016-Apr 2017); the May-Aug 2017 test set is NOT used.
-Also shown: training vs validation error, and the amounts (€) the formula learned per feature.
-
-This folder holds its own copies of preprocessing.py, baselines.py and preprocessing_report.py, so nothing here
-can change the Random Forest. The script warns if a copy differs from the Random Forest folder's version
-(it only reads that folder).
-
-Run from anywhere:  python "linear_regression_untuned.py"
-Everything shown on the HTML page is also printed in the terminal.
-Writes linear_regression_untuned_results.html next to this file.
-"""
 import html
 import sys
 import time
 from datetime import datetime
 
 import pandas as pd
-from sklearn.compose import ColumnTransformer
+from sklearn.compose import ColumnTransformer # apply different preprocessing operations to diff column
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LinearRegression
 from sklearn.pipeline import Pipeline
@@ -34,69 +18,72 @@ from preprocessing_report import CSS, bar_chart, kpi, signed_eur, table
 OUT = pp.HERE / "linear_regression_untuned_results.html"
 MODEL = "Untuned Linear Regression"
 VAL = ["MAE", "RMSE", "R2", "Bias"]
-TRAIN = [f"Train {m}" for m in VAL]
+TRAIN = [f"Train {m}" for m in VAL] # create train mae , train rmse and so onhw
 SHARED_COPIES = ["preprocessing.py", "baselines.py", "preprocessing_report.py"]
 GROUPS = {"ReservedRoomType": "Room type", "ArrivalDateMonth": "Arrival month", "MarketSegment": "Market segment",
-          "DistributionChannel": "Distribution channel", "Meal": "Meal"}
+          "DistributionChannel": "Distribution channel", "Meal": "Meal"} # categorical features whose coefficients we want to explain later
 
 
 def lr_preprocessor():
-    """Decision L1: the shared encoding (§10) with the arrival month one-hot instead of numbered."""
     return ColumnTransformer([
-        ("one_hot", OneHotEncoder(handle_unknown="ignore", sparse_output=False), pp.ONE_HOT + ["ArrivalDateMonth"]),
+        ("one_hot", OneHotEncoder(handle_unknown="ignore", sparse_output=False), pp.ONE_HOT + ["ArrivalDateMonth"]),#ignore the unknow category and produces 0 for its column
         ("agent", OneHotEncoder(handle_unknown="infrequent_if_exist",
                                 min_frequency=pp.AGENT_MIN_BOOKINGS, sparse_output=False), ["Agent"]),
-        ("numeric", SimpleImputer(strategy="median"), pp.NUMERIC),
+        ("numeric", SimpleImputer(strategy="median"), pp.NUMERIC),# fill the missing with the median
     ])
+# here we encode the month as hot encoding not ordinal as in random
 
 
 # Decision L2 (report §16.2): Linear Regression's own two validation windows. The first starts at the earliest month
 # whose training data contains all 12 months and at least one month from two different years (checked on training
-# data only, before any model was scored); the remaining nine months before the test are split into a window as long
-# as the test (4 months) and the rest. The shared preprocessing.py (and the Random Forest's windows) are unchanged.
 LR_WINDOWS = [("2016-08-01", "2016-12-01"), ("2016-12-01", "2017-05-01")]
 
 
 def lr_folds(train):
     """Expanding windows for Linear Regression: fit on earlier arrivals (duplicates dropped), validate on the window.
     Stops with an error if a window breaks the structural rule of decision L2 or touches the test period."""
-    for start, end in LR_WINDOWS:
+    for start, end in LR_WINDOWS: # loop through the window
         fit = pp.drop_training_duplicates(train[train.ArrivalDate < start])
         val = train[(train.ArrivalDate >= start) & (train.ArrivalDate < end)]
-        assert fit.ArrivalDate.max() < val.ArrivalDate.min(), "a training booking comes after a validation booking"
-        assert val.ArrivalDate.max() < pd.Timestamp(pp.TEST_START), "a test-period booking is in a validation window"
-        assert fit.ArrivalDateMonth.nunique() == 12, f"window {start}: training data lacks some months"
+        assert fit.ArrivalDate.max() < val.ArrivalDate.min() # training comes before validation
+        assert val.ArrivalDate.max() < pd.Timestamp(pp.TEST_START) # validation before the test
+        assert fit.ArrivalDateMonth.nunique() == 12, f"window {start}: training data lacks some months"# check training contain all
         assert (fit.groupby("ArrivalDateMonth").ArrivalDateYear.nunique() > 1).any(), \
             f"window {start}: no month appears in two years, so year and month are entangled"
-        yield f"{start} to {end}", fit, val
+        # counr how many years each month appear in it
+        # Check that all 12 arrival months exist in the training data.
+        # Also, check that at least one month appears in more than one year.
+        # This overlap helps Linear Regression distinguish the effect of the month
+        # (seasonality) from the effect of the year.
+        # Without this overlap, month and year effects may be difficult to separate.
+        yield f"{start} to {end}", fit, val # return the window
 
 
 def evaluate(models, train):
     """Like baselines.evaluate_on_windows, but on the Linear Regression windows (decision L2)."""
     rows = []
-    for window, fit, val in lr_folds(train):
+    for window, fit, val in lr_folds(train): # loop through the windows , train and validation
         X_fit, y_fit = pp.prepare_features(fit)
         X_val, y_val = pp.prepare_features(val)
-        for name, make in models.items():
-            start = time.perf_counter()
-            model = make().fit(X_fit, y_fit)
-            seconds = time.perf_counter() - start
-            rows.append({"Model": name, "Window": window, **bl.regression_scores(y_val, model.predict(X_val)),
+        for name, make in models.items(): # models is dictionary containing models we want to compare
+            start = time.perf_counter() # record the starting time before training
+            model = make().fit(X_fit, y_fit) # create new model and train it using the training data
+            seconds = time.perf_counter() - start # calculate how many seconds did the model take to train
+            rows.append({"Model": name, "Window": window, **bl.regression_scores(y_val, model.predict(X_val)), #regression score compare prediction with actual
                          **{f"Train {k}": v for k, v in bl.regression_scores(y_fit, model.predict(X_fit)).items()},
-                         "Training time (s)": seconds, "Training rows": len(y_fit), "Validation rows": len(y_val)})
+                         "Training time (s)": seconds, "Training rows": len(y_fit), "Validation rows": len(y_val)}) # row append saves everything
     return pd.DataFrame(rows)
 
 
 def untuned_linear():
-    """L1: encoder + LinearRegression in one pipeline, so the encoder is fitted on training rows only."""
-    return Pipeline([("prep", lr_preprocessor()), ("lr", LinearRegression())])
+    return Pipeline([("prep", lr_preprocessor()), ("lr", LinearRegression())]) # we wanna build the pipeline
 
 
-def check_copies():
+def check_copies(): # We want to make sure both experiments use identical shared preprocessing and baseline code. Otherwise, differences in results might come from different code rather than differences between the models.
     """Warn if a shared file in this folder differs from the Random Forest folder's version (read only)."""
     other = pp.HERE.parent / "random_forest"
     notes = []
-    for name in SHARED_COPIES:
+    for name in SHARED_COPIES: # shared copies contain preprocessing , baseline,preprocessing report
         theirs = other / name
         if not theirs.exists():
             notes.append(f"{name}: no Random Forest version found to compare with")
@@ -106,32 +93,36 @@ def check_copies():
 
 
 def coefficients(model):
-    """The € amounts a fitted pipeline learned. One-hot groups are shown relative to the group's average category,
-    because with every category encoded only the differences between categories are fixed by the data."""
-    names = model[0].get_feature_names_out()
-    coef = pd.Series(model[-1].coef_, index=names)
+     # model 0 is the preprocessing step and model -1 is the liner regression step
+    names = model[0].get_feature_names_out() # get the name of features after preprocessing
+    coef = pd.Series(model[-1].coef_, index=names) # retrieve the weights learned by linear regression
     rows = []
-    for col, label in GROUPS.items():
-        part = coef[coef.index.str.startswith(f"one_hot__{col}_")]
-        part = part - part.mean()
-        cats = [n.split(f"one_hot__{col}_", 1)[1] for n in part.index]
+    for col, label in GROUPS.items(): # loop through the categorical group
+        part = coef[coef.index.str.startswith(f"one_hot__{col}_")]# select only the coefficients belong to current cateorigal feature
+        # ex col= market segment so the coefficients
+        # MarketSegment_Online TA
+        #MarketSegment_Direct
+        #MarketSegment_Groups
+        #It ignores coefficients belonging to other features.
+        part = part - part.mean() # center them around their average
+        cats = [n.split(f"one_hot__{col}_", 1)[1] for n in part.index] # remove the prefix
         if col == "ArrivalDateMonth":
-            order = [cats.index(m) for m in pp.MONTHS if m in cats]
+            order = [cats.index(m) for m in pp.MONTHS if m in cats] # put the month in calendar order
             part, cats = part.iloc[order], [cats[i] for i in order]
-        rows += [{"Group": label, "Feature": c, "Amount (€)": v} for c, v in zip(cats, part)]
+        rows += [{"Group": label, "Feature": c, "Amount (€)": v} for c, v in zip(cats, part)] # add each category adn its centered coeff
     for col in pp.NUMERIC:
-        rows.append({"Group": "Numbers (per +1)", "Feature": col, "Amount (€)": coef[f"numeric__{col}"]})
+        rows.append({"Group": "Numbers (per +1)", "Feature": col, "Amount (€)": coef[f"numeric__{col}"]}) # add numerical coeff and not centered around avg as categorical coeff is the weight
     return pd.DataFrame(rows)
 
 
-def train_vs_validation(df):
-    out = pd.DataFrame({"Model": df.Model})
-    if "Window" in df:
+def train_vs_validation(df): # it recieves dataframe containing model evaluation results
+    out = pd.DataFrame({"Model": df.Model}) # create new datframe we r building comparison table 3rd table in html
+    if "Window" in df: # check if windo exists
         out["Window"] = df.Window
-    for m in VAL:
+    for m in VAL: # loop throgh the evaluation metrics
         out[f"Training {m}"] = df[f"Train {m}"]
         out[f"Validation {m}"] = df[m]
-    out["MAE gap"] = df.MAE - df["Train MAE"]
+    out["MAE gap"] = df.MAE - df["Train MAE"] # large mae gap can indicate overfitting
     return out
 
 
@@ -150,29 +141,32 @@ def main():
 
     models = {**bl.LADDER, MODEL: untuned_linear}
     print("Training and scoring 4 models on 2 validation windows ...", flush=True)
-    results = evaluate(models, train)
-    results["Window"] = results.Window.str.replace(" to ", " → ")
-    summary = results.groupby("Model", sort=False)[VAL + TRAIN + ["Training time (s)"]].mean().reset_index()
-    lr = summary[summary.Model == MODEL].iloc[0]
-    best_rule = summary[summary.Model != MODEL].sort_values("MAE").iloc[0]
+    results = evaluate(models, train) # loop through the windows and train and predict adr and calc metrics 
+    results["Window"] = results.Window.str.replace(" to ", " → ") # format the window name
+    summary = results.groupby("Model", sort=False)[VAL + TRAIN + ["Training time (s)"]].mean().reset_index()# avg the mae
+    lr = summary[summary.Model == MODEL].iloc[0] # lr contain the avg performance of linear regression
+    best_rule = summary[summary.Model != MODEL].sort_values("MAE").iloc[0] # exclude the linear egression and select the baseline with lowest mae
     dummy = summary.iloc[0]
     tv_summary = train_vs_validation(summary)
     tv_windows = train_vs_validation(results)
+    # to make second table
 
     # What the formula learned: fitted on each window's training rows (the latest window has the most data)
     coef_by_window, n_cols = [], []
-    for name, fit, _ in lr_folds(train):
+    for name, fit, _ in lr_folds(train):# we dont test because this block of code study the weights learned from training
         X_fit, y_fit = pp.prepare_features(fit)
         model = untuned_linear().fit(X_fit, y_fit)
-        n_cols.append(len(model[0].get_feature_names_out()))
-        latest_coefs = coefficients(model)
+        n_cols.append(len(model[0].get_feature_names_out()))#count encoded features
+        latest_coefs = coefficients(model)#extract weights
         coef_by_window.append(latest_coefs.set_index(["Group", "Feature"])["Amount (€)"].rename(
-            f"Trained before {name.split(' to ')[0]}"))
-    coefs = pd.concat(coef_by_window, axis=1).reset_index()
+            f"Trained before {name.split(' to ')[0]}")) # store the coef for this window
+    coefs = pd.concat(coef_by_window, axis=1).reset_index() # combine coef side by side
     latest = coefs.columns[-1]
-    numbers = coefs[coefs.Group == "Numbers (per +1)"]
+    numbers = coefs[coefs.Group == "Numbers (per +1)"] # numerical features the last table
     # categories from the latest window only, in their natural order (calendar order for months)
     groups = latest_coefs[latest_coefs.Group != "Numbers (per +1)"].rename(columns={"Amount (€)": latest})
+    #- Numerical coefficients: both windows.
+    #Categorical coefficients: latest window only.
 
     # ---------- terminal: everything the HTML page shows ----------
     section("ADR Regression — Untuned Linear Regression (validation windows Aug 2016 – Apr 2017; test set not used)")

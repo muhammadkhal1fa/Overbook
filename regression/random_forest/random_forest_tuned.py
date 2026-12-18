@@ -1,16 +1,4 @@
-"""Tuned Random Forest for ADR: grid search over 189 combinations (tuning decisions in regression_report.md).
 
-T1  Search space: max_features x min_samples_leaf x max_depth x max_samples (7 x 3 x 3 x 3 = 189),
-    n_estimators fixed at 300; criterion compared once, on the best combination only.
-T2  Search method: grid search (every combination is tried).
-Ranking: mean validation MAE over the three time-based windows (R3, R4). The May-Aug 2017 test set is NOT used.
-
-Run from anywhere:  python "random_forest_tuned.py"   (about 30-60 minutes the first time)
-Progress is saved after every combination in random_forest_tuning_grid.csv: if the run stops, running
-the script again continues where it stopped. Delete that file to start the search from scratch.
-Everything shown on the HTML page is also printed in the terminal.
-Writes random_forest_tuned_results.html next to this file.
-"""
 import html
 import json
 import sys
@@ -18,26 +6,26 @@ import time
 from datetime import datetime
 
 import pandas as pd
-from sklearn.ensemble import RandomForestRegressor
-from sklearn.model_selection import ParameterGrid
+from sklearn.ensemble import RandomForestRegressor # random forest algorithm
+from sklearn.model_selection import ParameterGrid # generates every possible combination of hyperparameters
 from sklearn.pipeline import Pipeline
 
 import baselines as bl
 import preprocessing as pp
 from preprocessing_report import CSS, bar_chart, kpi, signed_eur, table
-from random_forest_untuned import untuned_forest
+from random_forest_untuned import untuned_forest # impoer the untuned model we made to compare
 
 OUT = pp.HERE / "random_forest_tuned_results.html"
 CACHE = pp.HERE / "random_forest_tuning_grid.csv"
-N_TREES = 300
+N_TREES = 300 # we use 300 trees
 GRID = {
     "max_features": [1.0, 0.5, 0.33, 0.2, "sqrt", 0.07, 0.05],
     "min_samples_leaf": [1, 2, 5],
-    "max_depth": [None, 30, 15],
-    "max_samples": [None, 0.8, 0.5],
+    "max_depth": [None, 30, 15], # deeper may lead to overfitting
+    "max_samples": [None, 0.8, 0.5], # training samples
 }
+# so 180 combinations=7x3x3x3
 # Edge check: the best grid value of max_features (0.05, about 3-4 columns) was the smallest one tried,
-# so fewer columns per split are tested too (whole numbers = exact column counts). The other settings are
 # fixed at the values every top grid result used (leaves of 1 booking, no max_samples limit).
 EDGE_GRID = {
     "max_features": [1, 2, 3],
@@ -45,70 +33,65 @@ EDGE_GRID = {
     "max_depth": [None, 30],
     "max_samples": [None],
 }
-# The frozen final configuration (chosen by the rule "lowest mean validation MAE", confirmed in the report §15.7).
-# The test-set script uses exactly these settings; main() warns if a new search would choose something else.
-FINAL_PARAMS = {"max_depth": 30, "max_features": 2, "max_samples": None, "min_samples_leaf": 1}
+#i did it because the best values where the smallest so we tested 1 , 2 ,3
+FINAL_PARAMS = {"max_depth": 30, "max_features": 2, "max_samples": None, "min_samples_leaf": 1} #final hyper parameters
 SETTINGS = list(GRID)
 VAL = ["MAE", "RMSE", "R2", "Bias"]
 
 
-def forest(**params):
-    """Encoder + forest in one pipeline, so the encoder is refitted on each window's training rows only."""
+def forest(**params):#**params means can receive different settings example forest(max_depth=30, max_features=2, min_samples_leaf=1, max_samples=None)
     return Pipeline([
         ("prep", pp.build_preprocessor()),
         ("rf", RandomForestRegressor(n_estimators=N_TREES, random_state=pp.RANDOM_STATE, n_jobs=-1, **params)),
     ])
 
 
-def load_windows(train):
-    """The three validation windows, with the checks from the pre-run checklist."""
+def load_windows(train): # the function prepares the window
     windows = []
-    for name, fit, val in pp.time_validation_folds(train):
-        assert fit.ArrivalDate.max() < val.ArrivalDate.min(), "a training booking comes after a validation booking"
-        assert val.ArrivalDate.max() < pd.Timestamp(pp.TEST_START), "a test-set booking is in a validation window"
-        windows.append((name.replace(" to ", " → "), *pp.prepare_features(fit), *pp.prepare_features(val)))
+    for name, fit, val in pp.time_validation_folds(train):# this function is in the preprocessing.py and .fit is the historical training
+        assert fit.ArrivalDate.max() < val.ArrivalDate.min() #checks the training ends before the validation
+        assert val.ArrivalDate.max() < pd.Timestamp(pp.TEST_START) #checks the validation ends before the testing
+        windows.append((name.replace(" to ", " → "), *pp.prepare_features(fit), *pp.prepare_features(val))) # * means unpack the two returned values in to tuple
     return windows
 
 
 def score(make, windows, with_training=False):
-    """Fit a fresh model on each window's training rows and score it on that window's validation rows."""
+    #we use make because we want a fresh model for every model
+    #this function train the model and evaluate the prediction
     rows = []
     for name, X_fit, y_fit, X_val, y_val in windows:
-        start = time.perf_counter()
+        start = time.perf_counter() # measure training time
         model = make().fit(X_fit, y_fit)
-        seconds = time.perf_counter() - start
+        seconds = time.perf_counter() - start # how many seconds did it take to train
         row = {"Window": name, **bl.regression_scores(y_val, model.predict(X_val)), "Training time (s)": seconds}
         if with_training:
             row.update({f"Train {k}": v for k, v in bl.regression_scores(y_fit, model.predict(X_fit)).items()})
         rows.append(row)
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows) # convert the result into pandas data frame
+# 189 x 3 =567 model fits
 
 
 def fit_check(make, X_fit, y_fit, X_new, y_new):
-    """Three errors for one fitted forest: on the bookings it learned from (training), on bookings from the same
-    period that each tree did not see (out-of-bag, OOB), and on later bookings (validation or test).
-    training -> OOB = memorising (overfitting); OOB -> later bookings = how much the future differs from the past."""
+    #oob is the out of bag error
+    #oob booking are the booking r not used
     model = make()
-    model.set_params(rf__oob_score=True)
+    model.set_params(rf__oob_score=True)# allow the oob evaluation on randomforest
     model.fit(X_fit, y_fit)
-    train_mae = float((model.predict(X_fit) - y_fit).abs().mean())
-    oob_mae = float(abs(model[-1].oob_prediction_ - y_fit.to_numpy()).mean())
-    new_mae = float((model.predict(X_new) - y_new).abs().mean())
+    train_mae = float((model.predict(X_fit) - y_fit).abs().mean()) #calc mae
+    oob_mae = float(abs(model[-1].oob_prediction_ - y_fit.to_numpy()).mean())#calc oob mae
+    new_mae = float((model.predict(X_new) - y_new).abs().mean()) # on later unseend data whatever is validatiob or test
     return {"Training rows": len(y_fit), "Train MAE": train_mae, "OOB MAE": oob_mae, "Later MAE": new_mae,
             "Memorising gap": oob_mae - train_mae, "Future gap": new_mae - oob_mae}
 
 
 def fit_verdict(model_row, rule_name, rule_row, best_limited, limited_name, later_label="validation",
                 chosen_val_mae=None):
-    """Plain-language answers to: underfitting? overfitting? what is the main source of error?
-    model_row: mean fit_check of the model; rule_row: the best simple rule's Train MAE / MAE on the same data;
-    best_limited: best validation MAE among grid settings that restrict the trees (larger leaves, shallow trees);
-    chosen_val_mae: the model's own validation MAE (defaults to model_row's later error). The restriction
-    question is always answered from the validation grid, never by trying settings on the test set."""
+    # this function answer two questions overfitting and underfitting 
+    # and if we limit complexity of trees will this improve the performance
     m = model_row
     chosen_val_mae = m["Later MAE"] if chosen_val_mae is None else chosen_val_mae
-    under = m["Train MAE"] >= rule_row["Train MAE"] or m["Later MAE"] >= rule_row["MAE"]
-    limiting_helps = best_limited < chosen_val_mae
+    under = m["Train MAE"] >= rule_row["Train MAE"] or m["Later MAE"] >= rule_row["MAE"] # compare it with simple baseline
+    limiting_helps = best_limited < chosen_val_mae # check if the restricted tree achieve lower mae than selected forest
     return [
         ("Underfitting?",
          "Yes" if under else "No",
@@ -129,7 +112,7 @@ def fit_verdict(model_row, rule_name, rule_row, best_limited, limited_name, late
          f"from memorising."),
     ]
 
-
+#htmllllllllllllll
 def fit_section_html(title, sub, fit_mean, fit_rows, verdict, later_label):
     """HTML block for the overfitting / underfitting check (shared with the test-set script)."""
     money = lambda v: f"€{v:,.2f}"
@@ -153,7 +136,7 @@ def fit_section_html(title, sub, fit_mean, fit_rows, verdict, later_label):
 differing from the training period. Underfitting would show as high error already on the training bookings.</p>
 <details><summary>Per window / details</summary>{table(fit_rows.rename(columns=rename), fmt)}</details></section>"""
 
-
+#htmllllllllllll
 def print_fit(fit_mean, fit_rows, verdict, later_label):
     rename = {"Later MAE": f"{later_label} MAE"}
     print(fit_mean.rename(columns=rename).round(3).to_string(index=False))
@@ -168,53 +151,53 @@ def describe(params):
     return ", ".join(f"{k}={v}" for k, v in params.items())
 
 
-def run_grid(windows, grid_spec=GRID):
-    combos = list(ParameterGrid(grid_spec))
-    keys = {json.dumps(p, sort_keys=True) for p in combos}
-    finished = set(pd.read_csv(CACHE)["params"]) & keys if CACHE.exists() else set()
+def run_grid(windows, grid_spec=GRID):# window and the hyperparameter combination we want to test
+    combos = list(ParameterGrid(grid_spec))#generate all combinations 
+    keys = {json.dumps(p, sort_keys=True) for p in combos}#create unique keys for combinations
+    finished = set(pd.read_csv(CACHE)["params"]) & keys if CACHE.exists() else set() # to avoid repeating experiments that are already finished
     if finished:
         print(f"Continuing: {len(finished)} of {len(combos)} combinations already in {CACHE.name} "
               f"(delete that file to start from scratch)")
-    start_all = time.perf_counter()
-    for i, params in enumerate(combos, 1):
-        key = json.dumps(params, sort_keys=True)
-        if key in finished:
+    start_all = time.perf_counter() # total search time
+    for i, params in enumerate(combos, 1): # loop through all combinations
+        key = json.dumps(params, sort_keys=True)# create unique key
+        if key in finished: # skip completed
             continue
-        per = score(lambda: forest(**params), windows)
+        per = score(lambda: forest(**params), windows) # to train and evaluate the current configuration once per window
         row = {"params": key, **per[VAL + ["Training time (s)"]].mean().to_dict(),
                **{f"MAE window {j + 1}": m for j, m in enumerate(per.MAE)}}
-        pd.DataFrame([row]).to_csv(CACHE, mode="a", header=not CACHE.exists(), index=False)
+        pd.DataFrame([row]).to_csv(CACHE, mode="a", header=not CACHE.exists(), index=False)# save the result to csv
         print(f"[{i:3d}/{len(combos)}] {describe(params):75s} MAE {row['MAE']:.3f}  "
               f"windows {' / '.join(f'{m:.2f}' for m in per.MAE)}  "
               f"({per['Training time (s)'].sum():.0f} s; {time.perf_counter() - start_all:.0f} s so far)", flush=True)
     grid = pd.read_csv(CACHE)
     grid = grid[grid.params.isin(keys)].drop_duplicates(subset="params").copy()  # only this grid's combinations
     for k in grid_spec:
-        grid[k] = [str(json.loads(p)[k]) for p in grid.params]
-    return grid.sort_values("MAE").reset_index(drop=True)
+        grid[k] = [str(json.loads(p)[k]) for p in grid.params]# loop throgh the hyper parameter 
+    return grid.sort_values("MAE").reset_index(drop=True)# sort and return the result
 
 
 def section(title):
     print(f"\n{'=' * 110}\n{title}\n{'=' * 110}")
 
 
-def main(grid_spec=GRID, edge_spec=EDGE_GRID):
+def main(grid_spec=GRID, edge_spec=EDGE_GRID): #i pass the main search and the sammal follow up search
     sys.stdout.reconfigure(encoding="utf-8")  # Windows console defaults to cp1252
     pd.set_option("display.width", 250)
     pd.set_option("display.max_columns", 30)
     pd.set_option("display.max_rows", 300)
-    cleaned, _, _ = pp.clean_target(pp.load_data())
+    cleaned, _, _ = pp.clean_target(pp.load_data())#clean target ADR
     train, _ = pp.split_train_test(cleaned)  # the test part is deliberately thrown away here
-    windows = load_windows(train)
+    windows = load_windows(train) # load windows
 
-    n_combos = len(ParameterGrid(grid_spec))
+    n_combos = len(ParameterGrid(grid_spec)) # generate all combination and count them and store the total
     section(f"Grid search: {n_combos} combinations x {len(windows)} windows, {N_TREES} trees each")
-    grid = run_grid(windows, grid_spec)
+    grid = run_grid(windows, grid_spec)#run the grid search
     section(f"Edge check: {len(ParameterGrid(edge_spec))} combinations with fewer columns per split")
-    edge = run_grid(windows, edge_spec)
-    candidates = pd.concat([grid.assign(Search="main grid"), edge.assign(Search="edge check")]).sort_values("MAE")
-    best = candidates.iloc[0]
-    best_params = json.loads(best.params)
+    edge = run_grid(windows, edge_spec) # run edge grid
+    candidates = pd.concat([grid.assign(Search="main grid"), edge.assign(Search="edge check")]).sort_values("MAE") # combine both searches
+    best = candidates.iloc[0] # take the best
+    best_params = json.loads(best.params)# represent the parameters of best search
     window_mae_cols = [f"MAE window {j + 1}" for j in range(len(windows))]
     grid["Rank"] = range(1, len(grid) + 1)
     grid_view = grid[["Rank"] + list(grid_spec) + VAL + window_mae_cols + ["Training time (s)"]]
@@ -231,8 +214,8 @@ def main(grid_spec=GRID, edge_spec=EDGE_GRID):
         "Tuned Random Forest (squared_error)": lambda: forest(**best_params),
         "Tuned Random Forest (absolute_error)": lambda: forest(**best_params, criterion="absolute_error"),
     }
-    per_window = pd.concat([score(make, windows, with_training=True).assign(Model=name)
-                            for name, make in finalists.items()], ignore_index=True)
+    per_window = pd.concat([score(make, windows, with_training=True).assign(Model=name) # call score function to evaluate
+                            for name, make in finalists.items()], ignore_index=True) # loop through the models in finalists then combine to make first table in html
     final = per_window.groupby("Model", sort=False).mean(numeric_only=True).reset_index()
     final["MAE gap"] = final.MAE - final["Train MAE"]
     untuned, tuned, tuned_abs = (final.iloc[i] for i in range(3))
@@ -242,22 +225,25 @@ def main(grid_spec=GRID, edge_spec=EDGE_GRID):
     # Overfitting / underfitting check: training vs out-of-bag vs validation, per window
     print("Overfitting / underfitting check (training, out-of-bag, validation) ...", flush=True)
     checked = {"Untuned Random Forest": untuned_forest, "Tuned Random Forest": lambda: forest(**best_params)}
-    fit_rows = pd.DataFrame([{"Model": name, "Window": w, **fit_check(make, Xf, yf, Xv, yv)}
+    fit_rows = pd.DataFrame([{"Model": name, "Window": w, **fit_check(make, Xf, yf, Xv, yv)} 
                              for name, make in checked.items() for w, Xf, yf, Xv, yv in windows])
-    fit_mean = fit_rows.groupby("Model", sort=False).mean(numeric_only=True).reset_index()
+    fit_mean = fit_rows.groupby("Model", sort=False).mean(numeric_only=True).reset_index() # give avg mae
     rules = bl.evaluate_on_windows(bl.LADDER, train).groupby("Model", sort=False)[["Train MAE", "MAE"]].mean()
-    best_rule = rules.MAE.idxmin()
+    best_rule = rules.MAE.idxmin() # name baseline with lowest mae
     restricted = grid[(grid.min_samples_leaf != "1") | (grid.max_depth == "15")]
     verdict = fit_verdict(fit_mean.iloc[1], best_rule, rules.loc[best_rule], restricted.MAE.min(),
-                          "min_samples_leaf 2 or 5, or max_depth 15")
-    if best_params != FINAL_PARAMS:
+                          "min_samples_leaf 2 or 5, or max_depth 15") 
+    if best_params != FINAL_PARAMS: 
         print(f"WARNING: this search selects {describe(best_params)}, not the frozen FINAL_PARAMS "
               f"{describe(FINAL_PARAMS)} used by the test-set script.")
 
     # Effect of each setting: average and best MAE over all combinations that use that value
     effects = {k: (grid.groupby(k).MAE.agg(["mean", "min"]).reindex([str(v) for v in grid_spec[k]])
                    .reset_index().rename(columns={k: "Value", "mean": "Mean MAE", "min": "Best MAE"}))
-               for k in grid_spec}
+               for k in grid_spec} # grid_spec has the four hyperparameters
+    # to make the third tabble in html 
+    # mean avg mae across all congigurations of this value
+    # help u to know best setting for each parameter
 
     # ---------- terminal: everything the HTML page shows ----------
     section("ADR Regression — Tuned Random Forest (validation windows May 2016 – Apr 2017; test set not used)")

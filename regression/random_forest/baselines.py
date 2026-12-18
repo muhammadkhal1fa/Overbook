@@ -1,8 +1,4 @@
-"""Simple baselines the Random Forest must beat (decision R2 in regression_report.md).
 
-Ladder: Dummy (training mean) -> room type average -> room type x month x segment average.
-Run directly to print all six candidate rules on the three validation windows.
-"""
 import sys
 import time
 
@@ -15,11 +11,7 @@ import preprocessing as pp
 
 
 class GroupMeanRegressor:
-    """Predicts the training-mean ADR of the booking's group.
-
-    Groups not seen in training fall back to broader groups by dropping the last key,
-    then to the overall training mean. Every average comes from training data only.
-    """
+   
 
     def __init__(self, keys):
         self.keys = list(keys)
@@ -72,25 +64,22 @@ def regression_scores(y_true, y_pred):
 
 
 def evaluate_on_windows(models, train):
-    """Fit each model on each expanding window's training rows and score it on that window's validation rows.
-
-    Training time (decision R3) is the wall-clock time of fit() only, in seconds; it varies between runs.
-    Columns "Train MAE" etc. score the model on the same rows it learned from (always optimistic);
-    the unprefixed MAE, RMSE, R2, Bias are the validation scores used for every decision.
-    """
+  
     rows = []
-    for window, fit, val in pp.time_validation_folds(train):
-        X_fit, y_fit = pp.prepare_features(fit)
-        X_val, y_val = pp.prepare_features(val)
-        for name, make in models.items():
-            start = time.perf_counter()
-            model = make().fit(X_fit, y_fit)
-            seconds = time.perf_counter() - start
-            on_training = regression_scores(y_fit, model.predict(X_fit))
+    for window, fit, val in pp.time_validation_folds(train): # loop run over three windows
+        #time validation folds produce window , fit(historical training),val(booking bta3et el validation)
+        X_fit, y_fit = pp.prepare_features(fit)# x input and y is the actual adr
+        X_val, y_val = pp.prepare_features(val) # we validate on x-val and predict y-val then compare with y-fit
+        for name, make in models.items():#loop over 4 models
+            start = time.perf_counter() # measure execution time
+            model = make().fit(X_fit, y_fit) # make create a fresh model .fit train the model
+            seconds = time.perf_counter() - start # calc how many seconds the fitting process took
+            on_training = regression_scores(y_fit, model.predict(X_fit)) # model.predict we give the model the features and predict it then compare with y-fit
+            # regression_score turn the error into 4 numbers (mae ,rmse,...) training metrics
             rows.append({"Model": name, "Window": window, **regression_scores(y_val, model.predict(X_val)),
                          **{f"Train {k}": v for k, v in on_training.items()},
                          "Training time (s)": seconds})
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows) # convert the resukt into pandas dataframe
 
 
 def main():
