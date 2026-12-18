@@ -1,4 +1,7 @@
 # Experiment runner: cross-validation matrix, Optuna tuning, threshold sweep, holdout audit.
+
+### ======================== SECTION 0: IMPORTS, CONSTANTS & DEFAULT PATHS — stdlib/ML imports, ROOT/RESULTS/DEFAULT_* paths, DIMREDUCE_MODELS, TUNE_TRIALS & TUNE_BASE_VARIANTS (imported by classification.main) ======================== ###
+
 from __future__ import annotations
 
 import argparse
@@ -70,6 +73,8 @@ TUNE_BASE_VARIANTS = {
     "xgboost": "xgboost_baseline",
 }
 
+
+### ======================== SECTION 1: SHARED METRICS, TRIPLE VIEWS, F1 THRESHOLD, BLOCK BOOTSTRAP & ECE — load_dev, metric_view, fine_block_sizes, compute_all_views, find_f1_threshold, _sorted_blocks, _resample_block_indices, block_bootstrap_ci, expected_calibration_error (called by Sections 2-6) ======================== ###
 
 def load_dev(path: Path) -> pd.DataFrame:
     # Read the development CSV and verify schema and leakage constraints.
@@ -218,6 +223,8 @@ def expected_calibration_error(y_true: np.ndarray, proba: np.ndarray, bins: int 
         error += float(mask.mean()) * abs(float(y_true[mask].mean()) - float(proba[mask].mean()))
     return error
 
+
+### ======================== SECTION 2: 3x5 PAIRED CV MATRIX RUNNER — append_jsonl, trial_id, run_fold, read_existing_trial_ids, write_metrics_table, cmd_matrix (main 'matrix' -> cmd_matrix -> StratifiedGroupKFold -> run_fold -> build_pipeline & compute_all_views) ======================== ###
 
 def append_jsonl(path: Path, record: dict[str, Any]) -> None:
     # Append one trial metadata dictionary as a single JSON line to ``path``.
@@ -459,6 +466,8 @@ def cmd_matrix(args) -> int:
     return 0
 
 
+### ======================== SECTION 3: OPTUNA HYPERPARAMETER TUNING — suggest_params, cmd_tune using TUNE_TRIALS & TUNE_BASE_VARIANTS (main 'tune' -> cmd_tune -> optuna.create_study/optimize -> objective -> suggest_params & build_pipeline) ======================== ###
+
 def suggest_params(family: str, trial: Any) -> dict[str, Any]:
     # Sample pipeline ``model__...`` hyperparameters from an Optuna ``trial``.
     if family == "logreg":
@@ -621,6 +630,8 @@ def cmd_tune(args) -> int:
     return 0
 
 
+### ======================== SECTION 4: DIMENSIONALITY REDUCTION (RAW vs PCA vs LDA) — cmd_dimreduce using DIMREDUCE_MODELS (main 'dimreduce' -> cmd_dimreduce -> PCA curve + make_pipeline[raw|pca|lda] -> build_preprocessor, build_model & compute_all_views) ======================== ###
+
 def cmd_dimreduce(args) -> int:
     # Compare raw ``scaled_ohe`` features against PCA (95% variance) and LDA on baselines.
     import matplotlib
@@ -736,6 +747,8 @@ def cmd_dimreduce(args) -> int:
     print(f"outputs -> {out}")
     return 0
 
+
+### ======================== SECTION 5: CALIBRATION & THRESHOLD SWEEP — load_predictions, cmd_sweep (main 'sweep' -> cmd_sweep -> load_predictions -> expected_calibration_error, block_bootstrap_ci & find_f1_threshold) ======================== ###
 
 def load_predictions(results: Path, variant: str, seed: int) -> dict[str, Any]:
     # Load and concatenate all per-fold out-of-fold ``.npz`` predictions for one variant.
@@ -885,6 +898,8 @@ def cmd_sweep(args) -> int:
     print(f"sweep        -> {out / 'threshold_sweep.md'}")
     return 0
 
+
+### ======================== SECTION 6: SINGLE-USE LOCKED HOLDOUT AUDIT — save_curves, cmd_audit (main 'audit' -> cmd_audit -> SHA-256 lock check -> build_pipeline -> compute_all_views, block_bootstrap_ci, save_curves & permutation_importance) ======================== ###
 
 def save_curves(y_true: np.ndarray, proba: np.ndarray, out: Path, threshold: float) -> list[str]:
     # Plot and save holdout ROC, precision-recall, and confusion-matrix figures.
@@ -1079,6 +1094,8 @@ def cmd_audit(args) -> int:
     print(f"audit -> {audit_path}")
     return 0
 
+
+### ======================== SECTION 7: CLI ENTRYPOINT & SUBCOMMAND ROUTER — main -> matrix | tune | dimreduce | sweep | audit -> cmd_* (invoked via __main__ or classification/main.py) ======================== ###
 
 def main(argv=None) -> int:
     # Parse CLI arguments for ``run.py`` and dispatch to the requested experiment subcommand.
