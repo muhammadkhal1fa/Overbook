@@ -266,14 +266,33 @@ function schedule(m, wait = 70) {
 }
 
 function howItWorks(m) {
+  const alg = m.algorithm || "Model";
+  let step2, step3, tip;
+  if (m.family === "linear" || alg === "LogisticRegression") {
+    step2 = `<b>Linear model.</b> ${esc(alg)} assigns one weight to each scaled numeric column and one-hot encoded category, then sums them into log-odds.`;
+    step3 = `<b>Probability.</b> The logistic (sigmoid) function converts those log-odds into a chance of cancellation between 0% and 100%. The cut-off (${pct(m.threshold, 1)}) was chosen on out-of-fold training predictions to maximise F1; the test set was not used.`;
+    tip = `Logistic regression is a linear probability model: each input shifts the log-odds up or down, and the sigmoid turns the total into a probability between 0% and 100%.`;
+  } else if (m.family === "forest" || alg === "RandomForestClassifier") {
+    step2 = `<b>Bagging.</b> ${esc(alg)} grows hundreds of independent decision trees on bootstrap samples of the training bookings and averages their predictions.`;
+    step3 = `<b>Probability.</b> Each tree outputs a leaf cancellation rate and the forest averages them into a chance of cancellation between 0% and 100%. The cut-off (${pct(m.threshold, 1)}) was chosen on out-of-fold training predictions to maximise F1; the test set was not used.`;
+    tip = `A random forest averages many de-correlated trees to reduce variance. It predicts a probability, not the final outcome; the cut-off decides which bookings get flagged.`;
+  } else if (m.id && m.id.startsWith("xgboost") || alg === "XGBClassifier") {
+    step2 = `<b>Boosting.</b> ${esc(alg)} builds gradient-boosted trees one after another depth-wise with native categorical splits; each tree corrects the mistakes of the ones before it.`;
+    step3 = `<b>Probability.</b> The trees' sum is passed through a logistic link to produce a chance of cancellation between 0% and 100%. The cut-off (${pct(m.threshold, 1)}) was chosen on out-of-fold training predictions to maximise F1; the test set was not used.`;
+    tip = `Boosting starts from a simple guess and adds small trees that fix the remaining errors. It predicts a probability, not the final outcome; the cut-off decides which bookings get flagged.`;
+  } else {
+    step2 = `<b>Boosting.</b> ${esc(alg)} builds many small trees one after another; each tree corrects the mistakes of the ones before it. LightGBM grows trees leaf-first, which suits these dense, mostly categorical booking tables.`;
+    step3 = `<b>Probability.</b> The trees' sum is turned into a chance of cancellation between 0% and 100%. The cut-off (${pct(m.threshold, 1)}) was chosen on out-of-fold training predictions to maximise F1; the test set was not used.`;
+    tip = `Boosting starts from a simple guess and adds small trees that fix the remaining errors. It predicts a probability, not the final outcome; the cut-off decides which bookings get flagged.`;
+  }
   return `<div class="card" style="margin-bottom:14px"><div class="card-head"><div><h2>How this model works</h2></div></div>
     <ol class="how-steps">
       <li><b>Features.</b> Of the 17 raw pre-booking fields, 16 are passed through and <code>ArrivalDateYear</code> is used only to derive <code>ArrivalDayOfWeek</code> and grouping keys. With 6 engineered features (<code>TotalNights</code>, <code>TotalStayCost</code>, <code>ArrivalMonthSin</code>, <code>ArrivalMonthCos</code>, <code>ArrivalDayOfWeek</code>, and <code>Agent_MarketSegment</code>), the model uses 22 model columns.</li>
-      <li><b>Boosting.</b> ${esc(m.algorithm || "Gradient-boosted trees")} builds many small trees one after another; each tree corrects the mistakes of the ones before it. LightGBM grows trees leaf-first, which suits these dense, mostly categorical booking tables.</li>
-      <li><b>Probability.</b> The trees' sum is turned into a chance of cancellation between 0% and 100%. The cut-off (${pct(m.threshold, 1)}) was chosen on out-of-fold training predictions to maximise F1; the test set was not used.</li>
+      <li>${step2}</li>
+      <li>${step3}</li>
       <li><b>Inputs used.</b> Only information known when the guest books: no post-booking fields (assigned room, booking changes, reservation status) are ever shown to the model.</li>
     </ol>
-    ${explain(`Boosting starts from a simple guess and adds small trees that fix the remaining errors. It predicts a probability, not the final outcome; the cut-off decides which bookings get flagged.`)}</div>`;
+    ${explain(tip)}</div>`;
 }
 
 async function paintKpis(task, m) {
@@ -298,27 +317,42 @@ async function paintKpis(task, m) {
   ].join("");
 }
 
+function modelSwitcher(task, currentId, models) {
+  if (!models || models.length <= 1) return "";
+  return `<div class="tabs" role="navigation" aria-label="Classification models" style="flex-wrap:wrap;margin-bottom:14px">
+    ${models.map((x) => `<a class="tab${x.id === currentId ? " active" : ""}" href="#/${task}/${encodeURIComponent(x.id)}" style="text-decoration:none">${esc(x.name)}${x.default ? ' <span class="pill good" style="margin-left:4px">Champion</span>' : ""}</a>`).join("")}
+  </div>`;
+}
+
 export async function pageClassification(id) {
   loading(5);
   const task = "classification";
-  const m = await api(`/api/models/${task}/${encodeURIComponent(id)}`);
+  const [m, list] = await Promise.all([
+    api(`/api/models/${task}/${encodeURIComponent(id)}`),
+    api(`/api/models/${task}`).catch(() => ({ models: [] })),
+  ]);
   const t = m.test || {};
   const cv = m.cv || {};
-  const hasHoldout = Boolean(m.test && m.test.roc_auc != null && m.test.status !== "pending_final_audit");
+  const hasHoldout = Boolean(m.test && m.test.roc_auc != null && m.test_source === "locked_holdout");
   const reportMetrics = hasHoldout ? t : cv;
   const metricPrefix = hasHoldout ? "Holdout" : "Cross-val";
   const reportSubtitle = hasHoldout
     ? "Locked holdout test set · fixed, does not change with your file"
-    : "Development split, out-of-fold over 3 seeds × 5 folds" +
-      (t.status === "pending_final_audit" ? " (final holdout audit pending)" : "") +
-      " · fixed, does not change with your file";
+    : m.test_source === "cv_only"
+      ? "5-fold out-of-fold CV (locked holdout reserved for CV champion LightGBM)"
+      : "Development split, out-of-fold over 3 seeds × 5 folds" +
+        (t.status === "pending_final_audit" ? " (final holdout audit pending)" : "") +
+        " · fixed, does not change with your file";
+  const switcher = modelSwitcher(task, m.id, list.models);
+  const championPill = m.default ? '<span class="pill good">Champion</span>' : "";
   if (!dataset.id()) {
     view.innerHTML = `<div class="page">
       <div class="page-head"><div style="display:flex;gap:16px;align-items:center">
         <div class="model-icon" style="margin:0">${modelIcon(m)}</div>
         <div><div class="eyebrow"><a href="#/${task}">Classification</a> / ${esc(m.name)}</div>
-          <div style="display:flex;gap:10px;align-items:center"><h1>${esc(m.name)}</h1><span class="pill">${esc(m.variant)}</span></div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h1>${esc(m.name)}</h1><span class="pill">${esc(m.variant)}</span>${championPill}</div>
           <p class="sub">${esc(m.summary || "")}</p></div></div></div>
+      ${switcher}
       ${uploadFirst("Upload a CSV of bookings on the Data page. This model's scores, live prediction and accuracy on your file then appear here.")}</div>`;
     return;
   }
@@ -326,8 +360,9 @@ export async function pageClassification(id) {
     <div class="page-head"><div style="display:flex;gap:16px;align-items:center">
       <div class="model-icon" style="margin:0">${modelIcon(m)}</div>
       <div><div class="eyebrow"><a href="#/${task}">Classification</a> / ${esc(m.name)}</div>
-        <div style="display:flex;gap:10px;align-items:center"><h1>${esc(m.name)}</h1><span class="pill">${esc(m.variant)}</span></div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h1>${esc(m.name)}</h1><span class="pill">${esc(m.variant)}</span>${championPill}</div>
         <p class="sub">${esc(m.summary || "")}</p></div></div></div>
+    ${switcher}
     <div class="grid kpis" id="file-kpis">${'<div class="skeleton"></div>'.repeat(4)}</div>
     ${howItWorks(m)}
     <div class="card" style="margin-bottom:14px">
@@ -357,7 +392,9 @@ export async function pageClassification(id) {
           <tr><td>Exported</td><td class="num">${esc(m.exported_at)}</td></tr>
         </tbody></table>
         <div class="note" style="margin-top:12px">${svg(ICONS.check, 16)}<div>${esc(m.threshold_note || "Threshold chosen without the test set.")}</div></div>
-        <div class="note" style="margin-top:10px">${svg(ICONS.check, 16)}<div>The saved model reproduces the classification script's probabilities exactly (locked holdout audit: 16,087 bookings, <code>lock_verified: true</code>).</div></div>
+        <div class="note" style="margin-top:10px">${svg(ICONS.check, 16)}<div>${hasHoldout
+          ? "The saved model reproduces the classification script's probabilities exactly (locked holdout audit: 16,087 bookings, <code>lock_verified: true</code>)."
+          : "Evaluated via 5-fold grouped cross-validation on 63,073 development bookings; the locked holdout is reserved for the CV champion LightGBM."}</div></div>
       </div>
       <div class="card"><h2>What the model is used for</h2>
         <p class="sub">Score a booking the moment it is made and flag the risky ones for an earlier confirmation call or overbooking planning. The model ranks bookings by cancellation risk; it does not decide policy — the cut-off (${pct(m.threshold, 1)}) balances catching cancellations against false alarms.</p>

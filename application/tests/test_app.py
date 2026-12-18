@@ -183,29 +183,43 @@ class RandomSplitModels(unittest.TestCase):
 
 
 class Classification(unittest.TestCase):
-    """The cancellation model is registered and served by the same app."""
+    """All four tuned cancellation models are registered and served by the same app."""
 
     CLF = "classification"
+    TUNED_MODELS = ["lgbm_tuned", "xgboost_tuned", "rf_tuned", "logreg_tuned"]
 
     @classmethod
     def setUpClass(cls):
         cls.client = TestClient(app)
 
     def test_model_is_registered(self):
-        models = predictor.models(self.CLF)
-        self.assertEqual([m["id"] for m in models], ["lgbm_tuned"])
+        resp = self.client.get(f"/api/models/{self.CLF}")
+        self.assertEqual(resp.status_code, 200)
+        models = resp.json()["models"]
+        self.assertEqual([m["id"] for m in models], self.TUNED_MODELS)
         self.assertAlmostEqual(models[0]["threshold"], 0.366686, places=6)
+        self.assertTrue(models[0]["default"])
+        self.assertEqual(models[0]["test_source"], "locked_holdout")
+        for m in models[1:]:
+            self.assertFalse(m["default"])
+            self.assertEqual(m["test_source"], "cv_only")
+            self.assertEqual(m["test"]["status"], "cv_only")
+            self.assertIsNotNone(m["cv"]["roc_auc"])
         self.assertEqual(len(predictor.schema(self.CLF)["features"]), 17)
 
     def test_live_prediction_returns_probability_and_label(self):
-        r = self.client.post(f"/api/predict/{self.CLF}/lgbm_tuned", json={"booking": {"LeadTime": 30, "Adults": 2}})
-        self.assertEqual(r.status_code, 200)
-        body = r.json()
-        self.assertGreaterEqual(body["probability"], 0.0)
-        self.assertLessEqual(body["probability"], 1.0)
-        self.assertEqual(body["label"], int(body["probability"] >= body["threshold"]))
-        self.assertAlmostEqual(body["threshold"], 0.366686, places=6)
-        self.assertTrue(0.0 <= body["probability"] <= 1.0)
+        for model_id in self.TUNED_MODELS:
+            r = self.client.post(
+                f"/api/predict/{self.CLF}/{model_id}",
+                json={"booking": {"LeadTime": 30, "Adults": 2}},
+            )
+            self.assertEqual(r.status_code, 200)
+            body = r.json()
+            self.assertGreaterEqual(body["probability"], 0.0)
+            self.assertLessEqual(body["probability"], 1.0)
+            self.assertEqual(body["label"], int(body["probability"] >= body["threshold"]))
+            if model_id == "lgbm_tuned":
+                self.assertAlmostEqual(body["threshold"], 0.366686, places=6)
 
     def test_company_column_derives_iscompany(self):
         rows = [{**predictor.booking_defaults(self.CLF), "Company": "NULL"},

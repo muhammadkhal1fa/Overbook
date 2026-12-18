@@ -53,6 +53,8 @@ from classification.schema import (  # noqa: E402
     TARGET,
 )
 
+REGISTRY_ORDER = ("lgbm_tuned", "xgboost_tuned", "rf_tuned", "logreg_tuned")
+
 DISPLAY = {
     "logreg_baseline": ("Logistic Regression", "Baseline", "linear"),
     "logreg_tuned": ("Logistic Regression", "Tuned", "linear"),
@@ -104,17 +106,22 @@ def input_schema(train: pd.DataFrame) -> dict:
     }
 
 
-def load_holdout_metrics(audit_path: Path | None) -> tuple[dict, str]:
+def load_holdout_metrics(audit_path: Path | None, variant: str | None = None) -> tuple[dict, str]:
     """Read locked-holdout evaluation metrics from ``final_audit.json`` when available.
 
-    Expects ``audit_path`` pointing to the single-use final audit JSON (or ``None``).
-    Returns ``(metrics_dict, "locked_holdout")`` if ``metrics_at_tuned_threshold`` is
-    present, or ``({"status": "pending_final_audit"}, "pending_final_audit")`` otherwise.
+    Expects ``audit_path`` pointing to the single-use final audit JSON (or ``None``) and
+    optional ``variant`` identifier. Returns ``(metrics_dict, "locked_holdout")`` only
+    when ``audit_path`` exists, ``variant`` is ``None`` or matches ``audit["variant"]``,
+    and ``metrics_at_tuned_threshold`` is present. Returns ``({"status": "cv_only"}, "cv_only")``
+    when ``audit_path`` exists for a different champion variant, or
+    ``({"status": "pending_final_audit"}, "pending_final_audit")`` when no audit file exists.
 
     Invariant: keeps locked holdout test scores strictly separate from CV scores.
     """
     if audit_path is not None and audit_path.exists():
         audit = json.loads(audit_path.read_text(encoding="utf-8"))
+        if variant is not None and audit.get("variant") != variant:
+            return {"status": "cv_only"}, "cv_only"
         metrics = audit.get("metrics_at_tuned_threshold")
         if isinstance(metrics, dict) and metrics:
             return {k: metrics[k] for k in HOLDOUT_METRIC_KEYS if k in metrics}, "locked_holdout"
@@ -146,7 +153,7 @@ def registry_entry(
     }
     if pr_auc is not None:
         cv["pr_auc"] = pr_auc
-    test, test_source = load_holdout_metrics(audit_path)
+    test, test_source = load_holdout_metrics(audit_path, variant=variant)
     return {
         "id": variant,
         "name": f"{name} ({label.lower()})",
@@ -155,7 +162,7 @@ def registry_entry(
         "summary": "Predicts whether a booking will be canceled (Canceled or No-Show).",
         "algorithm": info.get("algorithm"),
         "file": f"{variant}.joblib",
-        "default": True,
+        "default": variant == "lgbm_tuned",
         "threshold": threshold,
         "threshold_note": "chosen on out-of-fold training predictions to maximise F1; the test set was not used",
         "target": TARGET,
@@ -225,14 +232,16 @@ def main() -> None:
     if threshold is None:
         threshold = float(info.get("threshold") or 0.5)
 
-    # Upsert the exported model entry and mark only this exported variant as the default.
+    # Upsert the exported model entry, preserve lgbm_tuned as the sole default, and keep canonical ordering.
     audit_path = Path(args.audit) if args.audit else None
     entry = registry_entry(variant, info, threshold, args.pr_auc, audit_path=audit_path)
     registry_path = out_dir / "registry.json"
     registry = json.loads(registry_path.read_text(encoding="utf-8")) if registry_path.exists() else []
     registry = [m for m in registry if m.get("id") != variant] + [entry]
     for model in registry:
-        model["default"] = model["id"] == variant
+        model["default"] = model.get("id") == "lgbm_tuned"
+    order_rank = {name: idx for idx, name in enumerate(REGISTRY_ORDER)}
+    registry.sort(key=lambda m: order_rank.get(m.get("id"), len(REGISTRY_ORDER)))
     registry_path.write_text(json.dumps(registry, indent=2), encoding="utf-8")
 
     # Precompute hashes of development rows so the UI can detect training-set duplicates at inference time.

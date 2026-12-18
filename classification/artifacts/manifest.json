@@ -1,7 +1,7 @@
 {
   "task": "classification",
   "target": "IsCanceled",
-  "generated_at": "2026-12-18T11:07:26.318241+00:00",
+  "generated_at": "2026-12-18T11:23:11.360659+00:00",
   "models": {
     "lgbm_tuned": {
       "artifact": "lgbm_tuned.joblib",
@@ -15,6 +15,48 @@
       "cv_f1": 0.716911383658663,
       "cv_brier": 0.15312506579998822,
       "cv_log_loss": 0.4625462497855854,
+      "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05"
+    },
+    "xgboost_tuned": {
+      "artifact": "xgboost_tuned.joblib",
+      "sha256": "b481c443d8530194f07588ae42c84498b01d06e7baff2cf684252348b6ca6a2f",
+      "algorithm": "XGBClassifier",
+      "threshold": 0.3108067810535431,
+      "features": 17,
+      "rows": 63073,
+      "sklearn_version": "1.8.0",
+      "cv_roc_auc": 0.8372100448812667,
+      "cv_f1": 0.7160892016485038,
+      "cv_brier": 0.15472000392373722,
+      "cv_log_loss": 0.4668740647466818,
+      "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05"
+    },
+    "rf_tuned": {
+      "artifact": "rf_tuned.joblib",
+      "sha256": "bda5e650757851036e01d03879be24c3651193966986c902c2ea8189f9005487",
+      "algorithm": "RandomForestClassifier",
+      "threshold": 0.38382231604916106,
+      "features": 17,
+      "rows": 63073,
+      "sklearn_version": "1.8.0",
+      "cv_roc_auc": 0.8326420792355756,
+      "cv_f1": 0.7115767598926314,
+      "cv_brier": 0.15810936028330466,
+      "cv_log_loss": 0.4764471506803171,
+      "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05"
+    },
+    "logreg_tuned": {
+      "artifact": "logreg_tuned.joblib",
+      "sha256": "373382183df73ab6ce1e10421cdd1977802862a64e8c6e50bc37d92f3d1e20d8",
+      "algorithm": "LogisticRegression",
+      "threshold": 0.3716470268649598,
+      "features": 17,
+      "rows": 63073,
+      "sklearn_version": "1.8.0",
+      "cv_roc_auc": 0.7962867434997634,
+      "cv_f1": 0.6822008010318377,
+      "cv_brier": 0.1737619664482667,
+      "cv_log_loss": 0.5230753698769965,
       "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05"
     }
   }

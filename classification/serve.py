@@ -131,28 +131,30 @@ def save_artifact(result: dict[str, Any], out_dir=None) -> Path:
     joblib.dump(payload, artifact_path, compress=3)
 
     digest = sha256_file(artifact_path)
+    manifest_path = out / "manifest.json"
+    existing = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
+    models = dict(existing.get("models") or {})
+    models[name] = {
+        "artifact": artifact_path.name,
+        "sha256": digest,
+        "algorithm": result["algorithm"],
+        "threshold": float(result["threshold"]),
+        "features": len(PREBOOKING_COLUMNS),
+        "rows": int(result["rows"]),
+        "sklearn_version": result["sklearn_version"],
+        "cv_roc_auc": result["cv_metrics"]["roc_auc"],
+        "cv_f1": result["cv_metrics"]["f1"],
+        "cv_brier": result["cv_metrics"]["brier"],
+        "cv_log_loss": result["cv_metrics"]["log_loss"],
+        "data_sha256": result["data_sha256"],
+    }
     manifest = {
         "task": "classification",
         "target": TARGET,
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "models": {
-            name: {
-                "artifact": artifact_path.name,
-                "sha256": digest,
-                "algorithm": result["algorithm"],
-                "threshold": float(result["threshold"]),
-                "features": len(PREBOOKING_COLUMNS),
-                "rows": int(result["rows"]),
-                "sklearn_version": result["sklearn_version"],
-                "cv_roc_auc": result["cv_metrics"]["roc_auc"],
-                "cv_f1": result["cv_metrics"]["f1"],
-                "cv_brier": result["cv_metrics"]["brier"],
-                "cv_log_loss": result["cv_metrics"]["log_loss"],
-                "data_sha256": result["data_sha256"],
-            }
-        },
+        "models": models,
     }
-    (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return artifact_path
 
 
