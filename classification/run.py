@@ -76,7 +76,14 @@ TUNE_BASE_VARIANTS = {
 
 
 def load_dev(path: Path) -> pd.DataFrame:
-    """Read the development CSV and check the columns we expect."""
+    """Read the development CSV and verify schema and leakage constraints.
+
+    Expects ``path`` pointing to ``train.csv``. Checks that all ``PREBOOKING_COLUMNS``
+    and ``TARGET`` exist and runs ``assert_no_leakage`` on feature columns. Returns the
+    loaded ``pd.DataFrame``, or raises ``SystemExit`` if required columns are missing.
+
+    Invariant: enforces pre-booking-only features on development data.
+    """
     frame = pd.read_csv(path)
     missing = [column for column in PREBOOKING_COLUMNS + [TARGET] if column not in frame.columns]
     if missing:
@@ -91,7 +98,14 @@ def metric_view(
     threshold: float = 0.5,
     sample_weight: np.ndarray | None = None,
 ) -> dict[str, float]:
-    """All metrics for one set of predicted probabilities."""
+    """Compute binary classification metrics for one set of predicted probabilities.
+
+    Expects binary ground-truth labels ``y_true``, predicted positive probabilities
+    ``proba``, a decision cutoff ``threshold`` (default ``0.5``), and optional per-row
+    ``sample_weight``. Clips probabilities to ``[1e-12, 1 - 1e-12]`` for log-loss.
+    Returns a dict of floats: ``roc_auc``, ``pr_auc``, ``f1``, ``brier``, ``log_loss``,
+    ``accuracy``, ``precision``, ``recall``, and ``positive_rate``.
+    """
     y_true = np.asarray(y_true, dtype=int)
     proba = np.asarray(proba, dtype=float)
     pred = (proba >= threshold).astype(int)
@@ -111,18 +125,26 @@ def metric_view(
 
 
 def fine_block_sizes(fine_keys) -> np.ndarray:
-    """How many rows share each fine group key (e.g. a reservation)."""
+    """Count how many rows share each fine group key (e.g., identical booking block).
+
+    Expects a 1D sequence/array ``fine_keys``. Returns a float NumPy array aligned with
+    ``fine_keys`` giving each row's block multiplicity, used for ``1 / size`` weighting.
+    """
     values = pd.Series(np.asarray(fine_keys))
     return values.map(values.value_counts()).to_numpy(dtype=float)
 
 
 def compute_all_views(y_true, proba, fine_keys, threshold: float = 0.5) -> dict[str, Any]:
-    """Score predictions three ways.
+    """Score predictions under three complementary row/group weighting schemes.
 
-    - ``row_weighted``: every row counts once.
-    - ``block_uniform``: every fine group counts once (weight 1 / group size),
-      so one big reservation cannot dominate the score.
-    - ``singleton_only``: only rows that appear once in the data.
+    Expects labels ``y_true``, predicted probabilities ``proba``, reservation-level
+    ``fine_keys``, and decision cutoff ``threshold``. Computes:
+    - ``row_weighted``: every booking row has weight 1.
+    - ``block_uniform``: every fine group has equal total weight (``1 / group_size``)
+      so large multi-room bookings cannot dominate the score.
+    - ``singleton_only``: metrics restricted to rows with fine group size 1.
+
+    Returns a dict mapping each view name to its metric dictionary (plus ``n_singletons``).
     """
     y = np.asarray(y_true, dtype=int)
     p = np.asarray(proba, dtype=float)
@@ -143,7 +165,14 @@ def compute_all_views(y_true, proba, fine_keys, threshold: float = 0.5) -> dict[
 
 
 def find_f1_threshold(y_true: np.ndarray, proba: np.ndarray) -> tuple[float, float]:
-    """Exact F1-optimal probability threshold from the precision-recall curve."""
+    """Find the exact probability threshold maximizing F1 along the precision-recall curve.
+
+    Expects binary labels ``y_true`` and predicted probabilities ``proba``. Returns
+    ``(best_threshold, best_f1)``, falling back to ``(0.5, 0.0)`` when only one class
+    is present or no thresholds are produced.
+
+    Invariant: run on development out-of-fold predictions only, never on holdout.
+    """
     y = np.asarray(y_true, dtype=int)
     p = np.asarray(proba, dtype=float)
     if len(np.unique(y)) < 2:
@@ -159,6 +188,12 @@ def find_f1_threshold(y_true: np.ndarray, proba: np.ndarray) -> tuple[float, flo
 
 
 def _sorted_blocks(coarse_keys: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Sort row indices into contiguous blocks by ``coarse_keys`` for fast resampling.
+
+    Expects a 1D array ``coarse_keys``. Returns ``(order, unique, lengths)`` where
+    ``order`` is the stable-sorted index permutation, ``unique`` are the distinct block
+    keys, and ``lengths`` is the row count per block.
+    """
     order = np.argsort(coarse_keys, kind="stable")
     sorted_keys = coarse_keys[order]
     unique, _, lengths = np.unique(sorted_keys, return_index=True, return_counts=True)
@@ -171,6 +206,12 @@ def _resample_block_indices(
     lengths: np.ndarray,
     rng: np.random.Generator,
 ) -> np.ndarray:
+    """Draw one block-bootstrap sample of row indices by sampling coarse blocks with replacement.
+
+    Expects ``order`` and ``lengths`` from ``_sorted_blocks``, the number of distinct
+    blocks ``n_blocks``, and NumPy ``rng``. Returns a 1D integer array of resampled
+    row indices.
+    """
     drawn = rng.integers(0, n_blocks, size=n_blocks)
     counts = np.bincount(drawn, minlength=n_blocks)
     multiplicity = np.repeat(counts, lengths)
@@ -178,10 +219,15 @@ def _resample_block_indices(
 
 
 def block_bootstrap_ci(y_true, proba, fine_keys, coarse_keys, n_boot: int = 2000, seed: int = 42) -> dict[str, Any]:
-    """95% confidence intervals by resampling whole coarse groups (e.g. a booker).
+    """Estimate 95% confidence intervals by resampling whole coarse groups with replacement.
 
-    Each bootstrap sample draws coarse groups with replacement, which respects
-    the fact that bookings from the same agent/customer are correlated.
+    Expects labels ``y_true``, predicted probabilities ``proba``, reservation-level
+    ``fine_keys`` (for ``1 / group_size`` weights), booker-level ``coarse_keys``,
+    bootstrap count ``n_boot``, and random ``seed``. Returns a dict containing
+    ``n_blocks``, ``n_rows``, ``row_weighted_roc_auc``, and ``block_uniform_roc_auc``.
+
+    Invariant: respects correlation among bookings from the same booker/agent and skips
+    degenerate bootstrap draws with a single class.
     """
     y = np.asarray(y_true, dtype=int)
     p = np.asarray(proba, dtype=float)
@@ -200,6 +246,7 @@ def block_bootstrap_ci(y_true, proba, fine_keys, coarse_keys, n_boot: int = 2000
         block_aucs.append(float(roc_auc_score(yy, pp, sample_weight=weights[idx])))
 
     def ci(values: list[float]) -> dict[str, Any]:
+        """Summarize bootstrap replicates into mean, std, 2.5%/97.5% bounds, and count."""
         arr = np.asarray(values, dtype=float)
         return {
             "mean": float(arr.mean()) if len(arr) else None,
@@ -218,7 +265,12 @@ def block_bootstrap_ci(y_true, proba, fine_keys, coarse_keys, n_boot: int = 2000
 
 
 def expected_calibration_error(y_true: np.ndarray, proba: np.ndarray, bins: int = 10) -> float:
-    """Average gap between predicted probability and observed cancellation rate."""
+    """Compute the binned Expected Calibration Error (ECE) of predicted probabilities.
+
+    Buckets ``proba`` into ``bins`` equal-width intervals over ``[0, 1]`` and sums each
+    non-empty bin's ``|observed_rate - mean_predicted_prob|`` weighted by bin fraction.
+    Returns the scalar ECE float.
+    """
     edges = np.linspace(0.0, 1.0, bins + 1)
     index = np.clip(np.digitize(proba, edges[1:-1]), 0, bins - 1)
     error = 0.0
@@ -231,11 +283,21 @@ def expected_calibration_error(y_true: np.ndarray, proba: np.ndarray, bins: int 
 
 
 def append_jsonl(path: Path, record: dict[str, Any]) -> None:
+    """Append one trial metadata dictionary as a single JSON line to ``path``.
+
+    Expects output ``path`` and ``record`` dict (keys are sorted, non-JSON objects fall
+    back to ``str``). Returns ``None``.
+    """
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(record, sort_keys=True, default=str) + "\n")
 
 
 def trial_id(variant: str, seed: int, fold: int) -> str:
+    """Build the canonical trial identifier ``"{variant}__seed{seed}__fold{fold}"``.
+
+    Expects model ``variant`` name, CV ``seed``, and 0-based ``fold`` index. Returns
+    the formatted identifier string used for trial JSON and prediction ``.npz`` files.
+    """
     return f"{variant}__seed{seed}__fold{fold}"
 
 
@@ -252,7 +314,16 @@ def run_fold(
     out: Path,
     data_sha256: str,
 ) -> dict[str, Any]:
-    """Train one variant on one fold and score it on the held-out fold."""
+    """Train one model variant on a single CV fold and save its out-of-fold predictions.
+
+    Builds and fits ``build_pipeline(variant, seed=seed)`` on ``(X_train, y_train)``,
+    predicts on ``X_val``, evaluates all three views against ``y_val`` and ``fine_val``,
+    computes ``block_bootstrap_ci`` on ``seed == 42``, writes predictions to
+    ``out / 'predictions'`` and metadata to ``out / 'trials'``. Returns the trial
+    record dict (capturing any exception traceback without crashing the matrix).
+
+    Invariant: preprocessing and estimation are fit exclusively on ``X_train``.
+    """
     tid = trial_id(variant, seed, fold)
     started = time.perf_counter()
     record: dict[str, Any] = {
@@ -310,7 +381,11 @@ def run_fold(
 
 
 def read_existing_trial_ids(out: Path) -> set[str]:
-    """Trial IDs already written, so the matrix can resume where it stopped."""
+    """Collect previously recorded trial IDs from ``out`` so ``matrix`` can resume cleanly.
+
+    Reads ``trial_id`` entries from ``out / 'trials.jsonl'`` (skipping malformed lines)
+    and stems from ``out / 'trials/*.json'``. Returns a set of existing trial ID strings.
+    """
     existing: set[str] = set()
     jsonl_path = out / "trials.jsonl"
     if jsonl_path.exists() and jsonl_path.stat().st_size > 0:
@@ -329,6 +404,11 @@ def read_existing_trial_ids(out: Path) -> set[str]:
 
 
 def write_metrics_table(records: list[dict[str, Any]], path: Path) -> None:
+    """Write a Markdown summary table of trial metrics and wall times to ``path``.
+
+    Expects a list of trial ``records`` returned by ``run_fold`` and destination ``path``.
+    Returns ``None``.
+    """
     header = "| trial | family | fold | status | roc_auc | pr_auc | f1 | brier | log_loss | wall_s |"
     lines = [header, "| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
     for record in records:
@@ -350,6 +430,16 @@ def write_metrics_table(records: list[dict[str, Any]], path: Path) -> None:
 
 
 def cmd_matrix(args) -> int:
+    """Run the grouped cross-validation matrix across variants, seeds, and folds.
+
+    Expects CLI ``args`` (``data``, ``out``, ``folds``, ``seed``, ``seeds``, ``family``,
+    ``variant``). Loads development rows, splits via ``StratifiedGroupKFold`` on
+    ``coarse_group_key``, skips any trial IDs already on disk, appends results to
+    ``trials.jsonl``, and updates ``matrix_manifest.json`` and ``last_run_metrics.md``.
+    Returns ``0`` on completion or ``1`` if validation fails or all new trials fail.
+
+    Invariant: development data only; coarse booker groups never cross train/val folds.
+    """
     data_path = Path(args.data)
     if not data_path.exists():
         print(f"BLOCKED: development CSV not found: {data_path}")
@@ -467,7 +557,12 @@ def cmd_matrix(args) -> int:
 
 
 def suggest_params(family: str, trial: Any) -> dict[str, Any]:
-    """Map an Optuna trial to ``model__...`` hyperparameters for one family."""
+    """Sample pipeline ``model__...`` hyperparameters from an Optuna ``trial``.
+
+    Expects model ``family`` (``"logreg"``, ``"rf"``, ``"lgbm"``, or ``"xgboost"``) and
+    an Optuna ``trial``. Returns a parameter dict suitable for ``Pipeline.set_params``,
+    or raises ``ValueError`` for an unrecognized family.
+    """
     if family == "logreg":
         penalty = trial.suggest_categorical("penalty", ["l2", "l1"])
         return {
@@ -513,10 +608,16 @@ def suggest_params(family: str, trial: Any) -> dict[str, Any]:
 
 
 def cmd_tune(args) -> int:
-    """Search hyperparameters per family with Optuna (TPE sampler, median pruner).
+    """Run per-family Optuna hyperparameter tuning using 5-fold grouped CV on dev data.
 
-    Objective: mean 5-fold coarse-grouped out-of-fold ROC-AUC on development rows.
-    Each family gets its own SQLite study, so an interrupted run resumes.
+    Expects CLI ``args`` (``data``, ``out``, ``family``, ``folds``, ``seed``, ``trials``,
+    ``fresh``). Optimizes mean out-of-fold ROC-AUC via ``TPESampler`` and
+    ``MedianPruner`` over ``StratifiedGroupKFold(coarse_group_key)`` splits, persisting
+    SQLite studies, ``<family>_optuna.json``, and ``<family>_trials.csv``. Returns ``0``
+    on success or ``1`` if data is missing or zero trials complete.
+
+    Invariant: CV-only hyperparameter selection on ``train.csv``; study names include the
+    data SHA-256 prefix, fold count, and seed so stale studies are never reused.
     """
     import optuna
     from sklearn.base import clone
@@ -543,6 +644,7 @@ def cmd_tune(args) -> int:
         n_trials = args.trials if args.trials is not None else TUNE_TRIALS[family]
 
         def objective(trial, base=base, family=family):
+            """Evaluate one Optuna ``trial`` across grouped CV folds and return mean ROC-AUC."""
             params = suggest_params(family, trial)
             fold_scores: list[float] = []
             for step, (train_idx, val_idx) in enumerate(fold_indices, start=1):
@@ -563,6 +665,7 @@ def cmd_tune(args) -> int:
             storage_path.unlink()
 
         def persist(study, trial=None):
+            """Optuna callback that writes ranked trial results to ``<family>_optuna.json``."""
             completed = [t for t in study.trials if t.value is not None]
             if not completed:
                 return
@@ -631,7 +734,15 @@ def cmd_tune(args) -> int:
 
 
 def cmd_dimreduce(args) -> int:
-    """Compare raw features, PCA and LDA on the baseline models (dev data only)."""
+    """Compare raw ``scaled_ohe`` features against PCA (95% variance) and LDA on baselines.
+
+    Expects CLI ``args`` (``data``, ``out``, ``folds``, ``seed``, ``models``). Fits PCA
+    and LDA strictly inside each ``StratifiedGroupKFold`` training fold on development
+    data, writes ``pca-variance.csv``, ``pca-variance.png``, ``dimreduce_comparison.csv``,
+    and ``dimreduce_summary.json``. Returns ``0``.
+
+    Invariant: development data only; preprocessors and reducers never see validation rows.
+    """
     import matplotlib
 
     matplotlib.use("Agg")
@@ -681,6 +792,7 @@ def cmd_dimreduce(args) -> int:
     plt.close(fig)
 
     def make_pipeline(model_name: str, condition: str) -> Pipeline:
+        """Build an unfitted ``scaled_ohe`` pipeline with optional ``raw``, ``pca``, or ``lda`` step."""
         steps = [("preprocess", build_preprocessor("scaled_ohe"))]
         if condition == "pca":
             steps.append(("reduce", PCA(n_components=0.95, random_state=args.seed)))
@@ -746,7 +858,12 @@ def cmd_dimreduce(args) -> int:
 
 
 def load_predictions(results: Path, variant: str, seed: int) -> dict[str, Any]:
-    """Load and concatenate the out-of-fold predictions of one variant."""
+    """Load and concatenate all per-fold out-of-fold ``.npz`` predictions for one variant.
+
+    Expects ``results`` directory, ``variant`` name, and ``seed``. Returns a dict with
+    concatenated ``y_true``, ``proba``, ``folds`` count, and optional ``fine_keys`` and
+    ``coarse_keys`` (or raises ``SystemExit`` if no matching files exist).
+    """
     pattern = f"{variant}__seed{seed}__fold*.npz"
     files = sorted((results / "predictions").glob(pattern))
     if not files:
@@ -770,7 +887,16 @@ def load_predictions(results: Path, variant: str, seed: int) -> dict[str, Any]:
 
 
 def cmd_sweep(args) -> int:
-    """Calibration numbers, calibration curve, and threshold sweep on OOF predictions."""
+    """Compute calibration diagnostics and sweep decision thresholds on OOF predictions.
+
+    Expects CLI ``args`` (``results``, ``out``, ``variant``, ``champion``, ``seed``,
+    ``bookings``). Scores Brier, log-loss, 10-bin ECE, and block-bootstrap CIs for the
+    tuned variants, plots ``calibration_curve.png``, and sweeps thresholds ``0.10..0.90``
+    plus the exact F1-optimal cutoff for ``args.champion``, writing ``calibration.json``,
+    ``threshold_sweep.json``, and ``threshold_sweep.md``. Returns ``0``.
+
+    Invariant: operates strictly on development out-of-fold predictions; holdout is untouched.
+    """
     import matplotlib
 
     matplotlib.use("Agg")
@@ -824,6 +950,7 @@ def cmd_sweep(args) -> int:
     fig.savefig(out / "calibration_curve.png", dpi=150, bbox_inches="tight")
     plt.close(fig)
 
+    # Sweep thresholds on the champion's dev OOF predictions, scaling counts to args.bookings.
     champion = args.champion or (args.variant[0] if args.variant else "lgbm_tuned")
     prediction = load_predictions(results, champion, args.seed)
     y_true, proba, folds = prediction["y_true"], prediction["proba"], prediction["folds"]
@@ -894,7 +1021,12 @@ def cmd_sweep(args) -> int:
 
 
 def save_curves(y_true: np.ndarray, proba: np.ndarray, out: Path, threshold: float) -> list[str]:
-    """Save ROC, precision-recall and confusion-matrix plots for the holdout audit."""
+    """Plot and save holdout ROC, precision-recall, and confusion-matrix figures.
+
+    Expects binary labels ``y_true``, predicted probabilities ``proba``, output directory
+    ``out``, and decision cutoff ``threshold``. Saves ``holdout_roc.png``,
+    ``holdout_pr.png``, and ``holdout_confusion.png`` and returns their file paths.
+    """
     import matplotlib
 
     matplotlib.use("Agg")
@@ -940,9 +1072,18 @@ def save_curves(y_true: np.ndarray, proba: np.ndarray, out: Path, threshold: flo
 
 
 def cmd_audit(args) -> int:
-    """Single final evaluation of the chosen variant on the locked holdout.
+    """Run the single, final evaluation of the chosen champion on the locked holdout split.
 
-    Requires ``--confirm-final`` because the holdout is meant to be read once.
+    Expects CLI ``args`` (``confirm_final``, ``force_overwrite``, ``results``, ``data``,
+    ``holdout``, ``lock``, ``variant``, ``threshold``, ``seed``, ``n_repeats``). Fits
+    ``args.variant`` once on full development data, scores ``args.holdout``, evaluates
+    metrics at ``0.5`` and ``args.threshold``, computes block-bootstrap CIs, saves curves
+    and permutation importances, and writes ``final_audit/final_audit.json``. Returns
+    ``0`` on success, ``1`` on missing files/variant or lock mismatch, or ``2`` if refused.
+
+    Invariant: enforces single-use holdout governance — requires ``--confirm-final``,
+    verifies ``holdout.lock.json`` (``LOCKED`` + SHA-256), enforces ``assert_no_leakage``,
+    and refuses to overwrite an existing ``final_audit.json`` without ``--force-overwrite``.
     """
     if not args.confirm_final:
         print("REFUSED: final holdout audit requires --confirm-final. Selection must be finished first.")
@@ -962,6 +1103,7 @@ def cmd_audit(args) -> int:
             print(f"BLOCKED: required file missing: {path}")
             return 1
 
+    # Verify the holdout file is still locked and unmodified before reading any holdout labels.
     lock = json.loads(lock_path.read_text(encoding="utf-8"))
     current_hash = sha256_file(holdout_path)
     if lock.get("status") != "LOCKED" or current_hash != str(lock.get("holdout_sha256", "")):
@@ -981,6 +1123,7 @@ def cmd_audit(args) -> int:
         print("BLOCKED: --variant is required (choose the champion from the development results)")
         return 1
 
+    # Fit the chosen champion once on all development rows and score the locked holdout once.
     y_dev = dev[TARGET].to_numpy(dtype=int)
     y_hold = holdout[TARGET].to_numpy(dtype=int)
     pipeline = build_pipeline(variant, seed=args.seed)
@@ -1089,6 +1232,12 @@ def cmd_audit(args) -> int:
 
 
 def main(argv=None) -> int:
+    """Parse CLI arguments for ``run.py`` and dispatch to the requested experiment subcommand.
+
+    Optionally accepts ``argv`` (defaults to ``sys.argv``). Supports ``matrix``,
+    ``tune``, ``dimreduce``, ``sweep``, and ``audit``. Returns the integer exit code
+    from the chosen subcommand handler.
+    """
     parser = argparse.ArgumentParser(
         prog="run.py",
         description="Cross-validation matrix, Optuna tuning, PCA/LDA comparison, threshold sweep, holdout audit.",

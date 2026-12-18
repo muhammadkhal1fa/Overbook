@@ -44,24 +44,62 @@ PREDICTION_POINT = "the instant the guest clicks Book Now"
 
 
 def ensure_dir(path):
+    """Create parent directories for a file path if they do not exist.
+
+    Args:
+        path: File path (string or ``Path``) whose parent directory should exist.
+
+    Returns:
+        ``Path`` object for ``path``.
+    """
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     return target
 
 
 def save_json(obj, path):
+    """Serialise a Python object as pretty-printed UTF-8 JSON on disk.
+
+    Args:
+        obj: JSON-serialisable object (non-JSON types fall back to ``str``).
+        path: Destination file path.
+
+    Returns:
+        String representation of the written file path.
+    """
     target = ensure_dir(path)
     target.write_text(json.dumps(obj, indent=2, default=str), encoding="utf-8")
     return str(target)
 
 
 def save_csv(df, path):
+    """Write a DataFrame to CSV without the pandas row index.
+
+    Args:
+        df: ``pd.DataFrame`` to save.
+        path: Destination CSV file path.
+
+    Returns:
+        String representation of the written file path.
+    """
     target = ensure_dir(path)
     df.to_csv(target, index=False)
     return str(target)
 
 
 def sha256_file(path):
+    """Compute the SHA-256 hex digest of a file in 1 MiB chunks.
+
+    Args:
+        path: Path to the file to hash.
+
+    Returns:
+        Lowercase hexadecimal SHA-256 digest string.
+
+    Invariant:
+        Used to fingerprint ``holdout.csv`` and generated artifacts so any
+        accidental tamper or drift is detectable.
+    """
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
@@ -70,6 +108,20 @@ def sha256_file(path):
 
 
 def load_raw(path):
+    """Load the raw H2 CSV with every column read verbatim as strings.
+
+    Args:
+        path: Path to the raw H2 CSV file.
+
+    Returns:
+        ``pd.DataFrame`` containing the exact 31 ``SOURCE_COLUMNS`` in canonical
+        order. Raises ``ValueError`` if expected columns are missing or extra
+        columns are present.
+
+    Invariant:
+        Reads with ``dtype=str`` and ``keep_default_na=False`` so pandas does
+        not coerce ``"NA"`` or agent IDs before ``normalise_frame`` runs.
+    """
     df = pd.read_csv(path, dtype=str, keep_default_na=False)
     missing = set(SOURCE_COLUMNS) - set(df.columns)
     extra = set(df.columns) - set(SOURCE_COLUMNS)
@@ -81,6 +133,19 @@ def load_raw(path):
 
 
 def normalise(raw):
+    """Clean raw H2 rows, derive ``IsCompany``, and cast the target to integers.
+
+    Args:
+        raw: Raw string DataFrame returned by ``load_raw``.
+
+    Returns:
+        Normalised ``pd.DataFrame`` with numeric columns parsed, ``IsCompany``
+        encoded as ``0``/``1``, and rows missing the target dropped.
+
+    Invariant:
+        ``IsCompany`` is derived from ``Company`` before the leakage firewall
+        drops the raw ``Company`` identifier (privacy/ID-proxy guard).
+    """
     df = normalise_frame(raw, NUMERIC_SOURCE_COLUMNS)
     df["IsCompany"] = df["Company"].notna().astype(int)
     df = df.loc[df[TARGET].notna()].reset_index(drop=True)
@@ -92,14 +157,21 @@ def drop_impossible_glitches(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, 
     """Drop only impossible PMS glitch rows while keeping valid edge cases.
 
     Drops:
-    - zero guests (Adults + Children + Babies == 0: nobody in the room)
-    - Babies > 4 (typos such as 9 or 10)
-    - ADR > 1000 or ADR < 0 (typos such as 5400)
+    - zero guests (``Adults + Children + Babies == 0``: nobody in the room)
+    - ``Babies > 4`` (typos such as 9 or 10)
+    - ``ADR > 1000`` or ``ADR < 0`` (typos such as 5400 or negative rates)
 
     Keeps:
-    - ADR == 0 (real complimentary / package bookings)
-    - Adults == 0 with Children + Babies > 0 (family rooms)
+    - ``ADR == 0`` (real complimentary / package bookings)
+    - ``Adults == 0`` with ``Children + Babies > 0`` (family rooms)
     - all valid room bookings (one row = one room booking)
+
+    Args:
+        df: Normalised booking DataFrame from ``normalise``.
+
+    Returns:
+        Tuple of ``(cleaned_df, report_dict)`` where ``cleaned_df`` resets its
+        index and ``report_dict`` records exact dropped counts per rule.
     """
     adults = df["Adults"].fillna(0.0)
     children = df["Children"].fillna(0.0)
@@ -126,7 +198,20 @@ def drop_impossible_glitches(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, 
 
 
 def apply_leakage(df):
-    """Record the post-booking / leakage columns and remove them from the frame."""
+    """Record post-booking / leakage columns and remove them from the frame.
+
+    Args:
+        df: Cleaned DataFrame containing source columns plus ``IsCompany``.
+
+    Returns:
+        Tuple of ``(filtered_df, audit_report)`` where ``filtered_df`` keeps
+        only pre-booking features and ``TARGET``, and ``audit_report`` lists
+        every dropped and kept column.
+
+    Invariant:
+        Calls ``assert_no_leakage`` on the remaining feature columns so no
+        ``BANNED`` column can survive into downstream modelling tables.
+    """
     banned = [column for column in df.columns if column in BANNED]
     dropped = [column for column in banned if column != TARGET]
     kept = [column for column in df.columns if column not in dropped]
@@ -144,6 +229,14 @@ def apply_leakage(df):
 
 
 def release_lock(path):
+    """Restore read/write permissions on an existing lock-protected file before overwriting.
+
+    Args:
+        path: Path to the file (typically ``holdout.csv``) to unlock.
+
+    Returns:
+        None. Silently ignores OS permission errors if unsupported.
+    """
     try:
         if os.path.exists(path):
             os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
@@ -152,6 +245,14 @@ def release_lock(path):
 
 
 def apply_lock(path):
+    """Mark a file read-only on disk to guard against accidental modification.
+
+    Args:
+        path: Path to the file (typically ``holdout.csv``) to lock.
+
+    Returns:
+        None. Silently ignores OS permission errors if unsupported.
+    """
     try:
         os.chmod(path, stat.S_IREAD)
     except OSError:
@@ -159,17 +260,41 @@ def apply_lock(path):
 
 
 def split_grouped(clean, train_output, holdout_output, output=None, lock_output=None, seed=42, n_splits=5):
-    """Grouped stratified split: one coarse group is held out, the rest becomes train."""
+    """Split clean bookings into stratified grouped train and holdout CSVs.
+
+    Runs ``StratifiedGroupKFold`` grouped by ``coarse_group_key``; fold 0
+    becomes the locked holdout set and the remaining ``n_splits - 1`` folds
+    become the training set.
+
+    Args:
+        clean: Clean pre-booking DataFrame with ``PREBOOKING_COLUMNS`` and ``TARGET``.
+        train_output: Output CSV path for the training split.
+        holdout_output: Output CSV path for the holdout split (set read-only).
+        output: Optional path to write the split manifest JSON.
+        lock_output: Optional path to write the holdout lock JSON.
+        seed: Random seed passed to ``StratifiedGroupKFold``.
+        n_splits: Number of folds (default 5 -> ~80% train / ~20% holdout).
+
+    Returns:
+        Dictionary containing split counts, target rates, group counts,
+        singleton counts, and the ``holdout.csv`` SHA-256 hash.
+
+    Invariant:
+        Asserts zero overlap between train and holdout on both
+        ``coarse_group_key`` and ``fine_group_key`` before locking holdout.
+    """
     y = clean[TARGET].to_numpy(dtype=int)
     coarse = coarse_group_key(clean)
     X = np.zeros((len(clean), 1))
     splitter = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
     folds = [test for _, test in splitter.split(X, y, coarse)]
+    # Fold 0 is held out permanently; folds 1..k-1 form the development train split.
     holdout_index = np.sort(folds[0])
     train_index = np.sort(np.concatenate(folds[1:]))
     train = clean.iloc[train_index].reset_index(drop=True)
     holdout = clean.iloc[holdout_index].reset_index(drop=True)
 
+    # Hard check that neither multi-room agency blocks nor identical rows span the split.
     coarse_overlap = set(coarse_group_key(train).tolist()) & set(coarse_group_key(holdout).tolist())
     if coarse_overlap:
         raise AssertionError(f"coarse_group_key overlap between train and holdout: {len(coarse_overlap)} groups")
@@ -177,12 +302,21 @@ def split_grouped(clean, train_output, holdout_output, output=None, lock_output=
     if fine_overlap:
         raise AssertionError(f"fine_group_key overlap between train and holdout: {len(fine_overlap)} groups")
 
+    # Unlock an earlier holdout file before rewriting, then re-lock read-only.
     release_lock(holdout_output)
     save_csv(train, train_output)
     save_csv(holdout, holdout_output)
     apply_lock(holdout_output)
 
     def singletons(frame):
+        """Count fine-grained booking groups that appear only once in ``frame``.
+
+        Args:
+            frame: DataFrame containing ``PREBOOKING_COLUMNS``.
+
+        Returns:
+            Integer count of fine groups with size 1.
+        """
         sizes = pd.Series(fine_group_key(frame)).value_counts()
         return int((sizes == 1).sum())
 
@@ -212,6 +346,20 @@ def split_grouped(clean, train_output, holdout_output, output=None, lock_output=
 
 
 def build_pipeline_spec(train_path, output=None):
+    """Document the unfitted feature and preprocessing contract for ``train.csv``.
+
+    Args:
+        train_path: Path to the training CSV produced by ``split_grouped``.
+        output: Optional JSON path to write ``pipeline_spec.json``.
+
+    Returns:
+        Dictionary describing source columns, engineered columns,
+        preprocessing branches, and absent banned columns (``fitted=False``).
+
+    Invariant:
+        Reads only ``train.csv`` (never holdout) and asserts no leakage columns
+        exist before writing the spec.
+    """
     frame = pd.read_csv(train_path)
     missing = [column for column in PREBOOKING_COLUMNS + [TARGET] if column not in frame.columns]
     if missing:
@@ -241,7 +389,16 @@ def build_pipeline_spec(train_path, output=None):
 
 
 def describe_frame(df, target=None):
-    """Basic column-by-column profile (saved as profile.json)."""
+    """Build a column-by-column summary profile of a DataFrame (saved as ``profile.json``).
+
+    Args:
+        df: DataFrame to inspect.
+        target: Optional target column name to include class counts for.
+
+    Returns:
+        Dictionary with row/column counts, per-column dtype/null/cardinality
+        stats, up to 5 sample values per column, and target distribution.
+    """
     details = []
     for column in df.columns:
         series = df[column]
@@ -268,7 +425,16 @@ def describe_frame(df, target=None):
 
 
 def block_diagnostics(frame):
-    """Describe booking group structure: fine/coarse block counts."""
+    """Measure fine and coarse booking-group structure and fine-only split leakage.
+
+    Args:
+        frame: Cleaned booking DataFrame containing ``PREBOOKING_COLUMNS`` and ``TARGET``.
+
+    Returns:
+        Dictionary reporting total fine/coarse groups, singleton count, maximum
+        fine-block size, and how many coarse agency blocks would span a naive
+        fine-only split (demonstrating why coarse grouping is required).
+    """
     fine = pd.Series(fine_group_key(frame))
     coarse = pd.Series(coarse_group_key(frame))
     sizes = fine.value_counts()
@@ -289,14 +455,34 @@ def block_diagnostics(frame):
 
 
 def run_prepare(input_path, outdir, output=None, target=TARGET, seed=42, n_splits=5):
+    """Execute the full data-preparation chain from raw CSV to locked splits.
+
+    Runs in sequence: inspect raw CSV -> normalise types -> drop PMS glitches ->
+    apply leakage firewall -> grouped stratified split -> build pipeline spec ->
+    write SHA-256 ``run_manifest.json``.
+
+    Args:
+        input_path: Path to the raw H2 CSV file.
+        outdir: Output directory for processed CSVs and JSON audit artifacts.
+        output: Optional override path for ``run_manifest.json``.
+        target: Name of the binary target column (defaults to ``TARGET``).
+        seed: Random seed for ``StratifiedGroupKFold``.
+        n_splits: Number of folds for the grouped train/holdout split.
+
+    Returns:
+        Manifest dictionary summarising row counts, statuses, and SHA-256
+        checksums of every generated file.
+    """
     out = Path(outdir)
     out.mkdir(parents=True, exist_ok=True)
     statuses = []
 
+    # 1. Inspect raw CSV verbatim before any type coercion.
     raw = load_raw(input_path)
     save_json(describe_frame(raw, target), out / "profile.json")
     statuses.append("inspect:ok")
 
+    # 2. Normalise strings/numbers, filter impossible PMS glitches, and save clean_raw.csv.
     frame = normalise(raw)
     rows_after_normalise = len(frame)
     target_rate_raw = round(float(frame[TARGET].mean()), 6)
@@ -309,6 +495,7 @@ def run_prepare(input_path, outdir, output=None, target=TARGET, seed=42, n_split
     diagnostics["glitch_filter"] = glitch_report
     save_csv(frame, out / "clean_raw.csv")
 
+    # 3. Enforce leakage firewall and keep only the 17 pre-booking columns + target.
     clean, leakage_report = apply_leakage(frame)
     clean = clean[PREBOOKING_COLUMNS + [TARGET]]
     save_csv(clean, out / "clean.csv")
@@ -316,6 +503,7 @@ def run_prepare(input_path, outdir, output=None, target=TARGET, seed=42, n_split
     save_json(diagnostics, out / "clean_report.json")
     statuses.append("leakage:ok")
 
+    # 4. Create grouped train/holdout splits and lock holdout.csv read-only.
     lock = split_grouped(
         clean,
         out / "train.csv",
@@ -327,9 +515,11 @@ def run_prepare(input_path, outdir, output=None, target=TARGET, seed=42, n_split
     )
     statuses.append("split:ok")
 
+    # 5. Record unfitted pipeline specification from train.csv only.
     build_pipeline_spec(out / "train.csv", out / "pipeline_spec.json")
     statuses.append("pipeline-spec:ok")
 
+    # 6. Inventory all output files with byte sizes and SHA-256 digests.
     manifest_path = output or str(out / "run_manifest.json")
     manifest = {
         "input": str(input_path),
@@ -366,11 +556,27 @@ def run_prepare(input_path, outdir, output=None, target=TARGET, seed=42, n_split
 
 
 def cmd_prepare(args):
+    """CLI handler that forwards parsed ``prepare`` arguments to ``run_prepare``.
+
+    Args:
+        args: Parsed ``argparse.Namespace`` for the ``prepare`` subcommand.
+
+    Returns:
+        Exit code ``0`` on success.
+    """
     run_prepare(args.input, args.outdir, args.output, args.target, args.seed, args.splits)
     return 0
 
 
 def main(argv=None):
+    """Parse CLI arguments and run the requested ``data.py`` subcommand.
+
+    Args:
+        argv: Optional list of CLI argument strings (defaults to ``sys.argv``).
+
+    Returns:
+        Integer process exit status returned by the subcommand handler.
+    """
     parser = argparse.ArgumentParser(prog="data.py", description="Clean, audit, split and featurize the H2 booking data.")
     sub = parser.add_subparsers(dest="command", required=True)
 

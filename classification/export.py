@@ -66,7 +66,14 @@ DISPLAY = {
 
 
 def input_schema(train: pd.DataFrame) -> dict:
-    """The app's input description, learned from the development training rows only."""
+    """Build the web app's input schema from development training rows only.
+
+    Inspects ``RAW_NUMERIC_PREBOOKING`` (min, max, median default, missing count) and
+    ``RAW_CATEGORICAL_PREBOOKING`` (allowed values, frequency counts, mode default) on
+    ``train``. Returns a JSON-serializable schema dictionary for ``input_schema.json``.
+
+    Invariant: learned solely from ``train.csv`` so holdout values never leak into defaults.
+    """
     columns = {}
     for column in RAW_NUMERIC_PREBOOKING:
         values = pd.to_numeric(train[column], errors="coerce")
@@ -98,7 +105,14 @@ def input_schema(train: pd.DataFrame) -> dict:
 
 
 def load_holdout_metrics(audit_path: Path | None) -> tuple[dict, str]:
-    """Read locked-holdout metrics from ``final_audit.json`` when available."""
+    """Read locked-holdout evaluation metrics from ``final_audit.json`` when available.
+
+    Expects ``audit_path`` pointing to the single-use final audit JSON (or ``None``).
+    Returns ``(metrics_dict, "locked_holdout")`` if ``metrics_at_tuned_threshold`` is
+    present, or ``({"status": "pending_final_audit"}, "pending_final_audit")`` otherwise.
+
+    Invariant: keeps locked holdout test scores strictly separate from CV scores.
+    """
     if audit_path is not None and audit_path.exists():
         audit = json.loads(audit_path.read_text(encoding="utf-8"))
         metrics = audit.get("metrics_at_tuned_threshold")
@@ -114,6 +128,15 @@ def registry_entry(
     pr_auc: float | None = None,
     audit_path: Path | None = DEFAULT_AUDIT,
 ) -> dict:
+    """Build one model-card entry for the web app's ``registry.json``.
+
+    Combines the manifest metadata ``info`` for ``variant``, the selected decision
+    ``threshold``, optional ``pr_auc``, and optional locked-holdout metrics loaded from
+    ``audit_path``. Returns the complete dictionary expected by the application backend.
+
+    Invariant: stores honest CV metrics under ``cv`` and locked holdout metrics under
+    ``test`` without mixing them, noting that ``threshold`` came from OOF CV only.
+    """
     name, label, family = DISPLAY.get(variant, (variant, "Tuned", "boosting"))
     cv = {
         "roc_auc": info.get("cv_roc_auc"),
@@ -149,6 +172,15 @@ def registry_entry(
 
 
 def main() -> None:
+    """Export a frozen trained classifier artifact and metadata for the web application.
+
+    Reads ``manifest.json`` in ``--artifact-dir``, verifies the artifact's SHA-256 hash,
+    copies the ``.joblib`` pipeline to ``--out``, writes ``input_schema.json`` and
+    ``registry.json``, and saves row fingerprints from ``--data`` to ``training_rows.npy``
+    so the app can flag rows seen during training. Returns ``None``.
+
+    Invariant: exports frozen artifacts only — nothing is tuned, refitted, or decided here.
+    """
     parser = argparse.ArgumentParser(description="Export the trained Task B champion into the app's model folder.")
     parser.add_argument("--artifact-dir", default=str(PROJECT / "classification" / "artifacts"))
     parser.add_argument("--data", default=str(PROJECT / "data" / "processed" / "train.csv"))
@@ -172,6 +204,7 @@ def main() -> None:
     if not source.exists():
         sys.exit(f"Artifact file is missing: {source}")
 
+    # Verify SHA-256 before copying so the exported pipeline matches the recorded manifest exactly.
     expected = info.get("sha256")
     if expected and sha256_file(source) != expected:
         sys.exit("Artifact SHA-256 does not match the manifest; refusing to export a different model.")
@@ -192,6 +225,7 @@ def main() -> None:
     if threshold is None:
         threshold = float(info.get("threshold") or 0.5)
 
+    # Upsert the exported model entry and mark only this exported variant as the default.
     audit_path = Path(args.audit) if args.audit else None
     entry = registry_entry(variant, info, threshold, args.pr_auc, audit_path=audit_path)
     registry_path = out_dir / "registry.json"
@@ -201,6 +235,7 @@ def main() -> None:
         model["default"] = model["id"] == variant
     registry_path.write_text(json.dumps(registry, indent=2), encoding="utf-8")
 
+    # Precompute hashes of development rows so the UI can detect training-set duplicates at inference time.
     from backend.core import predictor  # the app's own fingerprint function
 
     fingerprints = predictor.fingerprints("classification", train[list(PREBOOKING_COLUMNS)])

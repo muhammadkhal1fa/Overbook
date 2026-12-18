@@ -1,0 +1,206 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 760" width="1440" height="760" role="img" aria-label="Tuning, CV Evaluation, Threshold Calibration &amp; Locked Holdout Gate">
+  <defs>
+    <pattern id="dotGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1" fill="#CBD5E1" opacity="0.55"/>
+    </pattern>
+    <filter id="cardShadow" x="-4%" y="-6%" width="108%" height="116%">
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#2563EB"/></marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#D97706"/></marker>
+    <marker id="arrow-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#7C3AED"/></marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#0D9488"/></marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#DC2626"/></marker>
+    <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#059669"/></marker>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#475569"/></marker>
+  </defs>
+  <rect width="1440" height="760" fill="#F8FAFC"/>
+  <rect width="1440" height="760" fill="url(#dotGrid)"/>
+  <rect x="0" y="0" width="1440" height="78" fill="#FFFFFF"/>
+  <line x1="0" y1="78" x2="1440" y2="78" stroke="#E2E8F0" stroke-width="1.2"/>
+  <rect x="40" y="18" width="76" height="24" rx="6" fill="#0F172A"/>
+  <text x="78" y="34" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="11.5" font-weight="700" fill="#FFFFFF">LEVEL 3</text>
+  <text x="128" y="35" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="19.5" font-weight="700" fill="#0F172A">Tuning, CV Evaluation, Threshold Calibration &amp; Locked Holdout Gate</text>
+  <text x="40" y="60" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" fill="#64748B">All tuning, model selection, dim-reduction checks, and threshold picking run solely on 63,073 dev rows before single-use audit</text>
+  <rect x="1220.9" y="23" width="179.1" height="26" rx="13" fill="#ECFDF5" stroke="#059669" stroke-width="1.2"/>
+  <circle cx="1233.9" cy="36" r="4" fill="#059669"/>
+  <text x="1243.9" y="40" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#047857">Holdout Gate &amp; Export</text>
+  <rect x="1031.8000000000002" y="23" width="179.1" height="26" rx="13" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.2"/>
+  <circle cx="1044.8000000000002" cy="36" r="4" fill="#7C3AED"/>
+  <text x="1054.8000000000002" y="40" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#6D28D9">DimReduce &amp; Threshold</text>
+  <rect x="864.0000000000002" y="23" width="157.8" height="26" rx="13" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.2"/>
+  <circle cx="877.0000000000002" cy="36" r="4" fill="#2563EB"/>
+  <text x="887.0000000000002" y="40" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1D4ED8">Search &amp; CV Matrix</text>
+  <g class="arch-zone" data-box="40,96,400,594">
+    <rect x="40" y="96" width="400" height="594" rx="14" fill="#F8FAFF" stroke="#2563EB" stroke-width="1.4" stroke-dasharray="6 4" opacity="0.95"/>
+    <text x="58" y="120" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="0.06em" fill="#1D4ED8">1 · OPTUNA &amp; 3X5 CV MATRIX</text>
+    <text x="58" y="137" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="11" fill="#64748B">63,073 dev rows only</text>
+    <line x1="56" y1="146" x2="424" y2="146" stroke="#DBEAFE" stroke-width="1"/>
+  </g>
+  <g class="arch-zone" data-box="530,96,390,594">
+    <rect x="530" y="96" width="390" height="594" rx="14" fill="#FAF8FF" stroke="#7C3AED" stroke-width="1.4" stroke-dasharray="6 4" opacity="0.95"/>
+    <text x="548" y="120" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="0.06em" fill="#6D28D9">2 · DIMREDUCE &amp; CALIBRATION</text>
+    <text x="548" y="137" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="11" fill="#64748B">OOF dev predictions</text>
+    <line x1="546" y1="146" x2="904" y2="146" stroke="#EDE9FE" stroke-width="1"/>
+  </g>
+  <g class="arch-zone" data-box="1010,96,390,594">
+    <rect x="1010" y="96" width="390" height="594" rx="14" fill="#F5FDF9" stroke="#059669" stroke-width="1.4" stroke-dasharray="6 4" opacity="0.95"/>
+    <text x="1028" y="120" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="0.06em" fill="#047857">3 · HOLDOUT AUDIT &amp; EXPORT</text>
+    <text x="1028" y="137" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="11" fill="#64748B">16,087 locked -&gt; registry.json</text>
+    <line x1="1026" y1="146" x2="1384" y2="146" stroke="#D1FAE5" stroke-width="1"/>
+  </g>
+  <g class="arch-card" data-box="60,170,360,140" filter="url(#cardShadow)">
+    <rect x="60" y="170" width="360" height="140" rx="10" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5"/>
+    <rect x="60" y="170" width="360" height="6" rx="3" fill="#2563EB"/>
+    <rect x="60" y="173" width="360" height="4" fill="#2563EB"/>
+    <text x="76" y="199" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#0F172A">Hyperparameter Search</text>
+    <rect x="344.0" y="183" width="62.0" height="21" rx="5" fill="#DBEAFE"/>
+    <text x="375.0" y="197.5" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#1D4ED8">TUNE</text>
+    <line x1="74" y1="212" x2="406" y2="212" stroke="#F1F5F9" stroke-width="1.2"/>
+    <rect x="76" y="219.5" width="91.0" height="19.5" rx="4" fill="#EFF6FF" stroke="#DBEAFE" stroke-width="1"/>
+    <text x="83" y="233" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="11" font-weight="600" fill="#1D4ED8">run.py tune</text>
+    <text x="174.0" y="233" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">--fresh runs 175 Optuna trials</text>
+    <rect x="76" y="244.5" width="84.0" height="19.5" rx="4" fill="#EFF6FF" stroke="#DBEAFE" stroke-width="1"/>
+    <text x="83" y="258" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="11" font-weight="600" fill="#1D4ED8">4 families</text>
+    <text x="167.0" y="258" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">LogReg 40, RF 25, LGBM 60, XGB 50</text>
+    <rect x="76" y="269.5" width="77.0" height="19.5" rx="4" fill="#EFF6FF" stroke="#DBEAFE" stroke-width="1"/>
+    <text x="83" y="283" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="11" font-weight="600" fill="#1D4ED8">models.py</text>
+    <text x="160.0" y="283" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">Saves winners to TUNED_PARAMS</text>
+  </g>
+  <g class="arch-card" data-box="60,384,360,162" filter="url(#cardShadow)">
+    <rect x="60" y="384" width="360" height="162" rx="10" fill="#FFFFFF" stroke="#2563EB" stroke-width="2.2"/>
+    <rect x="60" y="384" width="360" height="6" rx="3" fill="#2563EB"/>
+    <rect x="60" y="387" width="360" height="4" fill="#2563EB"/>
+    <text x="76" y="413" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#0F172A">Cross-Validation Matrix</text>
+    <rect x="344.0" y="397" width="62.0" height="21" rx="5" fill="#DBEAFE"/>
+    <text x="375.0" y="411.5" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#1D4ED8">MATRIX</text>
+    <line x1="74" y1="426" x2="406" y2="426" stroke="#F1F5F9" stroke-width="1.2"/>
+    <rect x="76" y="433.5" width="105.0" height="19.5" rx="4" fill="#EFF6FF" stroke="#DBEAFE" stroke-width="1"/>
+    <text x="83" y="447" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="11" font-weight="600" fill="#1D4ED8">run.py matrix</text>
+    <text x="188.0" y="447" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">3 seeds x 5 folds = 120 trials</text>
+    <rect x="76" y="458.5" width="84.0" height="19.5" rx="4" fill="#EFF6FF" stroke="#DBEAFE" stroke-width="1"/>
+    <text x="83" y="472" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="11" font-weight="600" fill="#1D4ED8">8 variants</text>
+    <text x="167.0" y="472" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">Base + tuned across 4 families</text>
+    <rect x="76" y="483.5" width="70.0" height="19.5" rx="4" fill="#EFF6FF" stroke="#DBEAFE" stroke-width="1"/>
+    <text x="83" y="497" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="11" font-weight="600" fill="#1D4ED8">Champion</text>
+    <text x="153.0" y="497" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">lgbm_tuned: 0.8407 CV ROC-AUC</text>
+    <circle cx="82" cy="518" r="2.3" fill="#2563EB"/>
+    <text x="92" y="522" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">Holdout stays untouched &amp; SHA-256 locked</text>
+  </g>
+  <g class="arch-card" data-box="550,170,350,140" filter="url(#cardShadow)">
+    <rect x="550" y="170" width="350" height="140" rx="10" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.5"/>
+    <rect x="550" y="170" width="350" height="6" rx="3" fill="#7C3AED"/>
+    <rect x="550" y="173" width="350" height="4" fill="#7C3AED"/>
+    <text x="566" y="199" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#0F172A">Dimensionality Ablation</text>
+    <rect x="804.1" y="183" width="81.9" height="21" rx="5" fill="#EDE9FE"/>
+    <text x="845.1" y="197.5" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#6D28D9">DIMREDUCE</text>
+    <line x1="564" y1="212" x2="886" y2="212" stroke="#F1F5F9" stroke-width="1.2"/>
+    <rect x="566" y="219.5" width="126.0" height="19.5" rx="4" fill="#F5F3FF" stroke="#EDE9FE" stroke-width="1"/>
+    <text x="573" y="233" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="11" font-weight="600" fill="#6D28D9">run.py dimreduce</text>
+    <text x="699.0" y="233" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">On scaled_ohe dev folds</text>
+    <rect x="566" y="244.5" width="70.0" height="19.5" rx="4" fill="#F5F3FF" stroke="#EDE9FE" stroke-width="1"/>
+    <text x="573" y="258" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="11" font-weight="600" fill="#6D28D9">Ablation</text>
+    <text x="643.0" y="258" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">raw 326 vs PCA 34 vs LDA 1</text>
+    <circle cx="572" cy="279" r="2.3" fill="#7C3AED"/>
+    <text x="582" y="283" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">Full features beat PCA/LDA</text>
+  </g>
+  <g class="arch-card" data-box="550,384,350,162" filter="url(#cardShadow)">
+    <rect x="550" y="384" width="350" height="162" rx="10" fill="#FFFFFF" stroke="#7C3AED" stroke-width="2.2"/>
+    <rect x="550" y="384" width="350" height="6" rx="3" fill="#7C3AED"/>
+    <rect x="550" y="387" width="350" height="4" fill="#7C3AED"/>
+    <text x="566" y="413" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#0F172A">Threshold &amp; Calibration Sweep</text>
+    <rect x="824.0" y="397" width="62.0" height="21" rx="5" fill="#EDE9FE"/>
+    <text x="855.0" y="411.5" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#6D28D9">SWEEP</text>
+    <line x1="564" y1="426" x2="886" y2="426" stroke="#F1F5F9" stroke-width="1.2"/>
+    <rect x="566" y="433.5" width="98.0" height="19.5" rx="4" fill="#F5F3FF" stroke="#EDE9FE" stroke-width="1"/>
+    <text x="573" y="447" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="11" font-weight="600" fill="#6D28D9">run.py sweep</text>
+    <text x="671.0" y="447" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">Maximises F1 on OOF dev probs</text>
+    <rect x="566" y="458.5" width="77.0" height="19.5" rx="4" fill="#F5F3FF" stroke="#EDE9FE" stroke-width="1"/>
+    <text x="573" y="472" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="11" font-weight="600" fill="#6D28D9">Threshold</text>
+    <text x="650.0" y="472" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">0.366686 decision cutoff</text>
+    <rect x="566" y="483.5" width="91.0" height="19.5" rx="4" fill="#F5F3FF" stroke="#EDE9FE" stroke-width="1"/>
+    <text x="573" y="497" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="11" font-weight="600" fill="#6D28D9">Calibration</text>
+    <text x="664.0" y="497" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">ECE_10 = 0.0130 (well calibrated)</text>
+    <circle cx="572" cy="518" r="2.3" fill="#7C3AED"/>
+    <text x="582" y="522" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">Test set NOT used to pick threshold</text>
+  </g>
+  <g class="arch-card" data-box="1030,162,350,156" filter="url(#cardShadow)">
+    <rect x="1030" y="162" width="350" height="156" rx="10" fill="#FFFFFF" stroke="#059669" stroke-width="2.2"/>
+    <rect x="1030" y="162" width="350" height="6" rx="3" fill="#059669"/>
+    <rect x="1030" y="165" width="350" height="4" fill="#059669"/>
+    <text x="1046" y="191" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#0F172A">Single-Use Holdout Gate</text>
+    <rect x="1277.0" y="175" width="89.0" height="21" rx="5" fill="#D1FAE5"/>
+    <text x="1321.5" y="189.5" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#047857">AUDIT GATE</text>
+    <line x1="1044" y1="204" x2="1366" y2="204" stroke="#F1F5F9" stroke-width="1.2"/>
+    <rect x="1046" y="211.5" width="98.0" height="19.5" rx="4" fill="#ECFDF5" stroke="#D1FAE5" stroke-width="1"/>
+    <text x="1053" y="225" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="11" font-weight="600" fill="#047857">run.py audit</text>
+    <text x="1151.0" y="225" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">--confirm-final on 16,087 rows</text>
+    <rect x="1046" y="236.5" width="105.0" height="19.5" rx="4" fill="#ECFDF5" stroke="#D1FAE5" stroke-width="1"/>
+    <text x="1053" y="250" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="11" font-weight="600" fill="#047857">lock_verified</text>
+    <text x="1158.0" y="250" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">true (SHA-256 integrity pass)</text>
+    <rect x="1046" y="261.5" width="84.0" height="19.5" rx="4" fill="#ECFDF5" stroke="#D1FAE5" stroke-width="1"/>
+    <text x="1053" y="275" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="11" font-weight="600" fill="#047857">Test score</text>
+    <text x="1137.0" y="275" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">0.85008 ROC-AUC · 0.72824 F1</text>
+    <circle cx="1052" cy="296" r="2.3" fill="#059669"/>
+    <text x="1062" y="300" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">0.808 recall · 0.663 precision</text>
+  </g>
+  <g class="arch-card" data-box="1030,364,350,132" filter="url(#cardShadow)">
+    <rect x="1030" y="364" width="350" height="132" rx="10" fill="#FFFFFF" stroke="#059669" stroke-width="1.5"/>
+    <rect x="1030" y="364" width="350" height="6" rx="3" fill="#059669"/>
+    <rect x="1030" y="367" width="350" height="4" fill="#059669"/>
+    <text x="1046" y="393" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#0F172A">Production Refit &amp; Export</text>
+    <rect x="1304.0" y="377" width="62.0" height="21" rx="5" fill="#D1FAE5"/>
+    <text x="1335.0" y="391.5" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#047857">EXPORT</text>
+    <line x1="1044" y1="406" x2="1366" y2="406" stroke="#F1F5F9" stroke-width="1.2"/>
+    <rect x="1046" y="413.5" width="77.0" height="19.5" rx="4" fill="#ECFDF5" stroke="#D1FAE5" stroke-width="1"/>
+    <text x="1053" y="427" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="11" font-weight="600" fill="#047857">export.py</text>
+    <text x="1130.0" y="427" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">Refits lgbm_tuned on 63,073 dev</text>
+    <rect x="1046" y="438.5" width="77.0" height="19.5" rx="4" fill="#ECFDF5" stroke="#D1FAE5" stroke-width="1"/>
+    <text x="1053" y="452" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="11" font-weight="600" fill="#047857">Artifacts</text>
+    <text x="1130.0" y="452" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">lgbm_tuned.joblib, schema.json,</text>
+    <circle cx="1052" cy="473" r="2.3" fill="#059669"/>
+    <text x="1062" y="477" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">training_rows.npy (thresh 0.366686)</text>
+  </g>
+  <g class="arch-card" data-box="1030,542,350,132" filter="url(#cardShadow)">
+    <rect x="1030" y="542" width="350" height="132" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.5"/>
+    <rect x="1030" y="542" width="350" height="6" rx="3" fill="#D97706"/>
+    <rect x="1030" y="545" width="350" height="4" fill="#D97706"/>
+    <text x="1046" y="571" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#0F172A">Provenance Registry</text>
+    <rect x="1255.7" y="555" width="110.3" height="21" rx="5" fill="#FEF3C7"/>
+    <text x="1310.9" y="569.5" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#B45309">registry.json</text>
+    <line x1="1044" y1="584" x2="1366" y2="584" stroke="#F1F5F9" stroke-width="1.2"/>
+    <rect x="1046" y="591.5" width="84.0" height="19.5" rx="4" fill="#FFFBEB" stroke="#FEF3C7" stroke-width="1"/>
+    <text x="1053" y="605" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="11" font-weight="600" fill="#B45309">cv vs test</text>
+    <text x="1137.0" y="605" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">Pairs OOF CV with holdout test</text>
+    <rect x="1046" y="616.5" width="84.0" height="19.5" rx="4" fill="#FFFBEB" stroke="#FEF3C7" stroke-width="1"/>
+    <text x="1053" y="630" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="11" font-weight="600" fill="#B45309">Governance</text>
+    <text x="1137.0" y="630" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">test_source: locked_holdout</text>
+    <circle cx="1052" cy="651" r="2.3" fill="#D97706"/>
+    <text x="1062" y="655" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.8" fill="#334155">Includes data_sha256 &amp; threshold</text>
+  </g>
+  <path d="M 240 310 L 240 384" fill="none" stroke="#2563EB" stroke-width="2" marker-end="url(#arrow-blue)"/>
+  <rect x="193.0" y="336" width="94.0" height="21" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="240" y="350.5" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#475569">TUNED_PARAMS</text>
+  <path d="M 420 434 L 475.0 434.0 Q 485 434 485.0 424.0 L 485.0 250.0 Q 485 240 495.0 240.0 L 550 240" fill="none" stroke="#7C3AED" stroke-width="2" marker-end="url(#arrow-violet)"/>
+  <rect x="447.8" y="326" width="74.5" height="21" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="485" y="340.5" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#475569">dev folds</text>
+  <path d="M 420 480 L 550 480" fill="none" stroke="#7C3AED" stroke-width="2" marker-end="url(#arrow-violet)"/>
+  <rect x="447.8" y="449" width="74.5" height="21" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="485" y="463.5" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#475569">OOF probs</text>
+  <path d="M 900 434 L 955.0 434.0 Q 965 434 965.0 424.0 L 965.0 250.0 Q 965 240 975.0 240.0 L 1030 240" fill="none" stroke="#059669" stroke-width="2" marker-end="url(#arrow-emerald)"/>
+  <rect x="931.0" y="326" width="68.0" height="21" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="965" y="340.5" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#475569">0.366686</text>
+  <path d="M 900 476 L 955.0 476.0 Q 965 476 965.0 466.0 L 965.0 440.0 Q 965 430 975.0 430.0 L 1030 430" fill="none" stroke="#059669" stroke-width="2" marker-end="url(#arrow-emerald)"/>
+  <rect x="927.8" y="483" width="74.5" height="21" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="965" y="497.5" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#475569">threshold</text>
+  <path d="M 1205 318 L 1205 364" fill="none" stroke="#059669" stroke-width="2" marker-end="url(#arrow-emerald)"/>
+  <rect x="1177.0" y="330" width="56.0" height="21" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="1205" y="344.5" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#475569">pass</text>
+  <path d="M 1205 496 L 1205 542" fill="none" stroke="#D97706" stroke-width="2" marker-end="url(#arrow-amber)"/>
+  <rect x="1167.8" y="508" width="74.5" height="21" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="1205" y="522.5" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#475569">cv + test</text>
+  <rect x="40" y="712" width="1360" height="34" rx="8" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+  <rect x="48" y="718" width="110" height="22" rx="5" fill="#F1F5F9"/>
+  <text x="103.0" y="733" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#0F172A">GOVERNANCE</text>
+  <text x="170" y="733.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" fill="#475569">Holdout audit requires explicit --confirm-final and verifies SHA-256 lock_verified: true so test metrics remain a true single-shot evaluation.</text>
+</svg>

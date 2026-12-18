@@ -96,7 +96,22 @@ TUNED_PARAMS = {
 
 
 def build_model(name: str, seed: int = 42) -> Any:
-    """Create one unfitted classifier for the given variant name."""
+    """Instantiate one unfitted classifier for the given model variant name.
+
+    Args:
+        name: Variant identifier in ``VARIANT_NAMES`` (e.g. ``"logreg_baseline"``
+            or ``"lgbm_tuned"``).
+        seed: Random seed passed to the estimator for reproducible training.
+
+    Returns:
+        Unfitted scikit-learn-compatible classifier (``LogisticRegression``,
+        ``RandomForestClassifier``, ``LGBMClassifier``, or ``XGBClassifier``).
+        Raises ``ValueError`` if ``name`` is not in ``VARIANT_NAMES``.
+
+    Invariant:
+        ``lightgbm`` and ``xgboost`` are imported lazily inside their branches
+        so importing ``models.py`` does not fail when optional boosters are absent.
+    """
     if name == "logreg_baseline":
         return LogisticRegression(C=1.0, penalty="l2", solver="lbfgs", max_iter=2000, random_state=seed)
     if name == "logreg_tuned":
@@ -177,7 +192,21 @@ def build_model(name: str, seed: int = 42) -> Any:
 
 
 def build_pipeline(name: str, seed: int = 42) -> Pipeline:
-    """Full unfitted pipeline: feature engineering -> preprocessing -> model."""
+    """Create a complete unfitted ``Pipeline(preprocess -> model)`` for ``name``.
+
+    Args:
+        name: Variant identifier in ``VARIANT_NAMES``.
+        seed: Random seed forwarded to ``build_model``.
+
+    Returns:
+        Unfitted scikit-learn ``Pipeline`` pairing the variant's matching
+        ``build_preprocessor`` branch with its classifier. Raises ``ValueError``
+        if ``name`` is not in ``VARIANT_NAMES``.
+
+    Invariant:
+        Bundling feature engineering, preprocessing, and estimator in one
+        ``Pipeline`` enforces zero train/serve skew when serialised and served.
+    """
     if name not in VARIANT_NAMES:
         raise ValueError(f"unknown variant: {name}; expected one of {VARIANT_NAMES}")
     return Pipeline(
@@ -189,7 +218,19 @@ def build_pipeline(name: str, seed: int = 42) -> Pipeline:
 
 
 def select_variants(families: tuple[str, ...] = (), names: tuple[str, ...] = ()) -> list[str]:
-    """Resolve --family / --variant command-line filters into variant names."""
+    """Resolve CLI ``--family`` and ``--variant`` filters into a validated variant list.
+
+    Args:
+        families: Optional tuple of family names from ``FAMILIES``
+            (``"linear"``, ``"bagging"``, ``"boosting"``). Ignored when
+            ``names`` is non-empty.
+        names: Optional tuple of explicit variant names from ``VARIANT_NAMES``.
+
+    Returns:
+        Ordered list of matching variant names. Defaults to all 8
+        ``VARIANT_NAMES`` when both arguments are empty. Raises ``ValueError``
+        if any requested name is unknown or a family filter matches nothing.
+    """
     if names:
         for name in names:
             if name not in VARIANT_NAMES:

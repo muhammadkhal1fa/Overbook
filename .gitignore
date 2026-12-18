@@ -18,3 +18,4 @@ catboost_info/
 .commandcode/
 .freebuff/
 classification/experiments/*.log
+docs/CLASSIFICATION-FULL-REPORT.md

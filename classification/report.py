@@ -33,6 +33,7 @@ from classification.schema import PREBOOKING_COLUMNS
 RESULTS = ROOT / "classification" / "experiments" / "results" / "taskb"
 DATA_DIR = ROOT / "data" / "processed"
 ARTIFACT_DIR = ROOT / "classification" / "artifacts"
+DEFAULT_OUT = ROOT / "docs" / "classification" / "PIPELINE-REPORT.md"
 
 # Plain-English explanation of each engineered feature, for the report table.
 FEATURE_NOTES = {
@@ -59,6 +60,11 @@ FAMILY_LABELS = {
 
 
 def load_json(path: Path, default=None):
+    """Safely load a JSON file at ``path``, returning ``default`` if missing or invalid.
+
+    Expects a ``Path`` and an optional fallback value ``default`` (defaults to ``None``).
+    Returns the decoded JSON value, or ``default`` on missing file or ``JSONDecodeError``.
+    """
     if not path.exists():
         return default
     try:
@@ -68,6 +74,11 @@ def load_json(path: Path, default=None):
 
 
 def load_trials(results: Path) -> list[dict[str, Any]]:
+    """Load all valid JSON-lines trial records from ``results / 'trials.jsonl'``.
+
+    Expects the task results directory ``results``. Skips blank lines and malformed
+    JSON lines. Returns a list of trial record dicts (empty list if the file is absent).
+    """
     path = results / "trials.jsonl"
     if not path.exists():
         return []
@@ -83,6 +94,12 @@ def load_trials(results: Path) -> list[dict[str, Any]]:
 
 
 def fmt(value: Any, missing: str = "-") -> str:
+    """Format a metric value as a 4-decimal string for Markdown report tables.
+
+    Accepts any ``value`` and a fallback string ``missing``. Returns ``missing`` for
+    ``None``, ``NaN``, or ``inf`` floats; returns ``f"{value:.4f}"`` for finite floats
+    and ``str(value)`` for other types.
+    """
     if value is None:
         return missing
     if isinstance(value, float):
@@ -93,6 +110,12 @@ def fmt(value: Any, missing: str = "-") -> str:
 
 
 def _extract_cm(record: dict[str, Any], metrics: dict[str, Any]) -> tuple[int, int, int, int] | None:
+    """Extract ``(tn, fp, fn, tp)`` confusion-matrix counts from a trial record or metrics dict.
+
+    Checks ``record['confusion_matrix']`` and ``metrics`` for either lowercase/uppercase
+    dict keys, a 2x2 nested sequence, or flat ``tn/fp/fn/tp`` entries in ``metrics``.
+    Returns a 4-tuple of ints, or ``None`` if no confusion matrix is stored.
+    """
     cm = record.get("confusion_matrix")
     if cm is None:
         cm = metrics.get("confusion_matrix")
@@ -111,7 +134,15 @@ def _extract_cm(record: dict[str, Any], metrics: dict[str, Any]) -> tuple[int, i
 
 
 def variant_comparison_table(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Aggregate all 8 variants across seeds/folds from ``trials.jsonl`` records."""
+    """Aggregate successful CV trials per variant across all seeds and folds.
+
+    Expects ``records`` loaded from ``trials.jsonl``. Filters to ``status == "ok"`` rows,
+    averages finite evaluation metrics and wall times per variant, and sums any available
+    confusion matrices into ``"tn/fp/fn/tp"``. Returns a list of per-variant summary
+    dicts ordered by ``VARIANT_NAMES`` followed by any additional variants.
+
+    Invariant: summarizes development CV trials only.
+    """
     metric_keys = ("roc_auc", "pr_auc", "f1", "accuracy", "precision", "recall", "brier", "log_loss")
     grouped: dict[str, list[dict[str, Any]]] = {}
     for record in records:
@@ -170,6 +201,12 @@ def variant_comparison_table(records: list[dict[str, Any]]) -> list[dict[str, An
 
 
 def load_dimreduce_comparison(results: Path, summary: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Load the raw vs. PCA vs. LDA comparison rows from disk or fallback summary JSON.
+
+    Reads ``results / "dimreduce" / "dimreduce_comparison.csv"`` if present and non-empty,
+    otherwise falls back to ``summary["comparison"]``. Returns a list of row dicts (or
+    ``[]`` if dimensionality reduction has not been run).
+    """
     csv_path = results / "dimreduce" / "dimreduce_comparison.csv"
     if csv_path.exists():
         try:
@@ -185,7 +222,15 @@ def load_dimreduce_comparison(results: Path, summary: dict[str, Any] | None) -> 
 
 
 def paired_table(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Compare each family's tuned variant against its baseline on matching seed/fold."""
+    """Compare each model family's tuned variant against its baseline on matched folds.
+
+    Expects ``records`` from ``trials.jsonl`` and pairs baseline vs. tuned runs sharing
+    the same ``(seed, fold)`` key. Returns a list of per-family dicts containing mean
+    ROC-AUC for baseline and tuned, mean and std of fold deltas, win count, and status
+    (``"ok"`` or ``"not run"``).
+
+    Invariant: pairs strictly on identical development CV splits so comparisons are apples-to-apples.
+    """
     pairs = (
         ("logreg_baseline", "logreg_tuned"),
         ("rf_baseline", "rf_tuned"),
@@ -224,6 +269,16 @@ def paired_table(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def render_report(results: Path, data_dir: Path, artifacts: Path) -> str:
+    """Assemble the complete ``CLASSIFICATION-REPORT.md`` document from saved artifacts.
+
+    Reads data preparation, leakage, and holdout lock metadata from ``data_dir``; Optuna,
+    CV matrix, dimensionality reduction, calibration/sweep, and final audit outputs from
+    ``results``; and served artifact metadata from ``artifacts``. Returns the full
+    Markdown report as a string.
+
+    Invariant: reports development CV experiments (Sections 5-7) separately from the
+    locked single-use holdout audit (Section 8).
+    """
     clean_report = load_json(data_dir / "clean_report.json", {})
     leakage = load_json(data_dir / "leakage_audit.json", {})
     lock = load_json(data_dir / "holdout.lock.json", {})
@@ -433,6 +488,7 @@ def render_report(results: Path, data_dir: Path, artifacts: Path) -> str:
             models_to_show = list(DIMREDUCE_MODELS) + [m for m in seen_models if m not in DIMREDUCE_MODELS]
 
             def _cell_float(model_name: str, cond: str, field: str) -> str:
+                """Format a numeric metric ``field`` for ``(model_name, cond)`` or return ``"—"`` if absent."""
                 entry = by_model_cond.get((model_name, cond))
                 if not entry:
                     return "—"
@@ -445,6 +501,7 @@ def render_report(results: Path, data_dir: Path, artifacts: Path) -> str:
                     return "—"
 
             def _cell_int(model_name: str, cond: str, field: str) -> str:
+                """Format an integer count ``field`` for ``(model_name, cond)`` or return ``"—"`` if absent."""
                 entry = by_model_cond.get((model_name, cond))
                 if not entry:
                     return "—"
@@ -555,6 +612,12 @@ def render_report(results: Path, data_dir: Path, artifacts: Path) -> str:
 
 
 def cmd_write_report(args) -> int:
+    """CLI handler that renders and writes ``CLASSIFICATION-REPORT.md`` to ``args.out``.
+
+    Expects parsed CLI ``args`` (``results``, ``data_dir``, ``artifacts_dir``, ``out``).
+    Calls ``render_report``, ensures parent directories exist, writes the file, and
+    returns exit code ``0``.
+    """
     results = Path(args.results)
     data_dir = Path(args.data_dir)
     artifacts = Path(args.artifacts_dir)
@@ -566,6 +629,11 @@ def cmd_write_report(args) -> int:
 
 
 def main(argv=None) -> int:
+    """Parse CLI arguments for ``report.py`` and run the ``write-report`` subcommand.
+
+    Optionally accepts an argument list ``argv`` (defaults to ``sys.argv``). Returns the
+    integer exit code from the selected subcommand handler.
+    """
     parser = argparse.ArgumentParser(prog="report.py", description="Write the final classification report.")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -573,7 +641,7 @@ def main(argv=None) -> int:
     p.add_argument("--results", default=str(RESULTS))
     p.add_argument("--data-dir", default=str(DATA_DIR))
     p.add_argument("--artifacts-dir", default=str(ARTIFACT_DIR))
-    p.add_argument("--out", default=str(ROOT / "classification" / "CLASSIFICATION-REPORT.md"))
+    p.add_argument("--out", default=str(DEFAULT_OUT))
     p.set_defaults(func=cmd_write_report)
 
     args = parser.parse_args(argv)
