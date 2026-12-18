@@ -18,7 +18,7 @@ def make_binary_encoder() -> ColumnTransformer:
     return ColumnTransformer(
         [
             ("flags", "passthrough", FLAGS),
-            ("categories", OneHotEncoder(drop=None, sparse_output=False, handle_unknown="ignore"), CATEGORIES),
+            ("categories", OneHotEncoder(sparse_output=False, handle_unknown="ignore"), CATEGORIES),
         ],
         remainder="drop",
         verbose_feature_names_out=False,
@@ -73,9 +73,11 @@ def make_preprocessor(
         raise ValueError("nights_transform must be 'log1p' or 'sqrt'")
 
     nights = _transform_and_standardize(nights_transform, transforms[nights_transform])
+    # Keep flags and one-hot indicators at 0 or 1. Scale counts separately.
     steps = [
-        ("binary", make_binary_encoder(), FLAGS + CATEGORIES),
-        ("counts", make_count_transformer(), COUNT_COLUMNS),
+        ("flags", "passthrough", FLAGS),
+        ("categories", OneHotEncoder(sparse_output=False, handle_unknown="ignore"), CATEGORIES),
+        ("counts", StandardScaler(), COUNT_COLUMNS),
         ("nights", nights, ["TotalNights"]),
         ("month", "passthrough", MONTH_COLUMNS),
     ]

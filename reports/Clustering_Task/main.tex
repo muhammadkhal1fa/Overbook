@@ -1,0 +1,464 @@
+% Compile main.tex with XeLaTeX or pdfLaTeX and BibTeX.
+% All plots are included. Optional author details can be set here.
+\documentclass[11pt,a4paper]{article}
+\newcommand{\studentdetails}{}
+\usepackage[margin=21mm,top=23mm,bottom=22mm,headheight=15pt]{geometry}
+\usepackage{graphicx,booktabs,xcolor,amsmath,fancyhdr,tabularx}
+\usepackage{hyperref}
+\definecolor{ink}{HTML}{15334B}
+\definecolor{sea}{HTML}{00746A}
+\definecolor{mist}{HTML}{E9F5F2}
+\definecolor{rust}{HTML}{A24320}
+\definecolor{muted}{HTML}{435C6B}
+\hypersetup{colorlinks=true,linkcolor=sea,urlcolor=sea,citecolor=sea,pdftitle={Clustering Task},pdfsubject={CSE382 City Hotel booking segmentation}}
+\graphicspath{{figures/}}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small\sffamily\bfseries\color{sea}CSE382 \quad / \quad MACHINE LEARNING}
+\fancyhead[R]{\small\sffamily\color{muted}CITY HOTEL \quad / \quad H2}
+\fancyfoot[L]{\small\sffamily\color{muted}Clustering Task \quad / \quad K-Means and Gaussian mixture models}
+\fancyfoot[R]{\sffamily\bfseries\color{sea}\thepage}
+\renewcommand{\headrulewidth}{0.35pt}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.23}
+\renewcommand{\familydefault}{\sfdefault}
+\newcommand{\topic}[3]{\clearpage\phantomsection\pdfbookmark[1]{#2}{#1}%
+{\small\bfseries\color{sea}#1}\par\vspace{2pt}
+{\LARGE\bfseries\color{ink}#2\par}\vspace{3pt}
+{\large\color{muted}#3\par}\vspace{5pt}}
+\newcommand{\sub}[1]{\par\medskip{\large\bfseries\color{ink}#1\par}\nobreak}
+\newcommand{\take}[2]{\par\medskip\begingroup\setlength{\fboxsep}{9pt}%
+\colorbox{mist}{\parbox{\dimexpr\linewidth-18pt\relax}{\small\color{ink}\textbf{\color{sea}#1}\enspace #2}}\endgroup\par}
+\newcommand{\plot}[3][.97]{\par\medskip\centerline{\includegraphics[width=#1\linewidth]{#2.pdf}}%
+\par{\small\color{muted}\textbf{Figure \refstepcounter{figure}\thefigure.} #3\par}}
+\newcommand{\src}[1]{\vfill{\footnotesize\color{muted}\textbf{Evidence}\quad #1\par}}
+\newcommand{\field}[1]{\texttt{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\begin{document}
+\color{ink}\raggedright
+\pdfbookmark[0]{Clustering Task}{title}
+{\bfseries\color{sea}TASK C \quad / \quad UNSUPERVISED LEARNING}\par
+\vspace{9pt}
+{\fontsize{36}{40}\selectfont\bfseries Clustering Task\par}
+{\Large\color{muted}Booking patterns at the City Hotel\par}
+\ifx\studentdetails\empty\else\studentdetails\par\fi
+\vspace{8pt}
+{\large\bfseries K-Means and Gaussian mixture models\par}
+How early do guests book, how long do they plan to stay, and what service do they request? We grouped reservations using information that a hotel could reasonably collect at booking. The historical records may include later amendments.
+
+\medskip
+\newcommand{\statbox}[2]{\colorbox{mist}{\parbox[c][41pt][c]{.30\linewidth}{\centering{\Large\bfseries\color{sea}#1}\\[2pt]{\small #2}}}}
+\statbox{78,672}{eligible bookings}\hfill\statbox{3}{profiles per model}\hfill\statbox{86.9\%}{matched assignments}
+\sub{Three patterns emerge}
+On 12,140 test reservations, both models found a short-notice group, an early group and a group with frequent special requests. The table summarizes the Gaussian mixture model (GMM). Lead days and nights are medians.
+
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+Profile & Bookings & Lead days & Nights & Any request\\\midrule
+Closer to arrival & 2,699 & 11 & 2 & 28.2\%\\
+Booked well in advance & 6,289 & 157 & 3 & 13.6\%\\
+Frequent requests & 3,152 & 54 & 3 & 96.2\%\\\bottomrule
+\end{tabular*}
+
+\sub{Recommendation}
+We recommend the three-component GMM when staff need to see uncertainty. It scored 0.15155 on test Silhouette, compared with 0.14533 for K-Means. K-Means was simpler and scored slightly better on Davies--Bouldin. The two models agreed on most assignments after aligning their labels.
+
+\take{How to use the result.}{Treat these groups as broad planning profiles. They overlap. The strongest four-input Silhouette reached 0.316, but that model answered a narrower question about party size and stay length. Page 11 explains why we kept the wider set of inputs.}
+
+\sub{Reading guide}
+{\small
+\begin{tabularx}{\linewidth}{@{}lY@{}}
+\toprule
+Pages 2--6 & Data, cleaning, feature selection, leakage audit and evaluation design\\
+Pages 7--9 & Model searches, baseline comparisons and test performance\\
+Pages 10--13 & PCA, compact alternatives, feature sensitivity and Optuna\\
+Pages 14--16 & Model agreement, hotel use, limitations and reproduction\\
+Page 17 & References and evidence index\\\bottomrule
+\end{tabularx}}
+\src{This report covers the two algorithms in this contribution to the CSE382 team project. The unit of analysis is one booking. A guest may appear on more than one booking.}
+
+\topic{01 / DATA}{Which bookings belong in the study?}{We used the City Hotel file alone, with 79,330 reservations and 31 source fields. Scheduled arrivals span July 2015 through August 2017 \cite{hotel}.}
+\sub{Eligibility rules in the order applied}
+Our question concerns overnight reservations with a recorded adult. The exclusions below are sequential, so every removed booking is counted once.
+{\small
+\begin{tabularx}{\linewidth}{@{}lrrY@{}}
+\toprule
+Rule & Removed & Remaining & Reason\\\midrule
+Unknown child count & 4 & 79,326 & Cannot determine the family flag.\\
+No recorded guests & 167 & 79,159 & No party to describe.\\
+Children with no adult & 223 & 78,936 & Possible linked rooms. Allocation is unclear.\\
+Zero nights & 264 & 78,672 & Outside the overnight study. Weekend share is undefined.\\\bottomrule
+\end{tabularx}}
+\plot{distributions}{Shares of the 78,672 eligible bookings. The final bin in each plot includes all longer stays or lead times. Percentages are rounded.}
+\sub{Long stays and long booking windows}
+The median lead time was 74 days. The 95th percentile was 335 and the maximum was 629. The median stay was three nights, the 95th percentile was six, and the longest stay was 48 nights. These values can describe real reservations. We kept them and reduced their influence through transformations.
+
+\take{A population choice.}{Adding the 223 child-only bookings in a K-Means check moved mean validation Silhouette from 0.14703 to 0.14790. That small change cannot establish whether the records were incorrect. We kept the adult-present rule and documented its limits.}
+\sub{A check on unusual counts}
+The maximum recorded adult count was four and the highest special-request count was five. For both fields the 99th percentile was three. We retained these counts. They are plausible, and capping them would hide genuine differences in service demand.
+\src{Notebooks 01, 03 and 07. The cleaning function preserves row indices for later comparisons.}
+
+\topic{02 / DATA QUALITY}{Why repeated bookings matter}{Removing every repeated record would change the population that the model describes. We examined the impact before making a decision.}
+\sub{Exact repeats and recurring patterns}
+In raw H2, 25,902 rows match an earlier row on all 31 fields. The file contains no unique reservation identifier. Several rooms booked together can have identical details. A matching record alone cannot tell us whether the hotel recorded the same transaction twice.
+
+{\small\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrr@{}}
+\toprule
+Raw H2 description & Every booking & One per exact pattern\\\midrule
+Rows & 79,330 & 53,428\\
+Online travel agency & 48.8\% & 65.5\%\\
+No deposit & 83.8\% & 98.4\%\\
+Canceled & 41.7\% & 30.0\%\\\bottomrule
+\end{tabular*}}
+
+The Non Refund category alone accounts for 12,023 extra copies. Groups and Offline TA/TO account for 97.66\% of those copies. Among repeated Non Refund patterns, the median frequency was 17 and the maximum was 180. It took 132 patterns to account for half the extra copies.
+
+Repeated rows are concentrated in particular kinds of reservations. Counting each pattern once increases the apparent share of online bookings by 16.7 percentage points. A chart based on distinct patterns would therefore tell a different story from a chart of booking volume.
+
+\sub{Did repetition drive K-Means?}
+We ran a retrospective check with three clusters and ten starts. The first score column weights each validation booking equally. The second gives one vote to each of the 7,968 distinct raw validation patterns. Both use the original distance scale.
+
+{\small\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrr@{}}
+\toprule
+Training population & All validation rows & Distinct patterns\\\midrule
+All eligible training bookings & 0.14703 & 0.10507\\
+One per exact raw pattern & 0.14541 & 0.12545\\\bottomrule
+\end{tabular*}}
+
+The original model performed slightly better for booking volume. Training on distinct patterns helped when each pattern counted once. We retained repeats because the operational question concerns bookings. Full-row matching involves later fields and is confined to this historical sensitivity check.
+
+\sub{Missing values and identifiers}
+We found 8,131 missing markers in Agent, 75,641 in Company and 24 in Country. Agent and Company are identifiers. Their numeric differences have no useful distance meaning. We trimmed whitespace and omitted these fields from the model. Rows with those markers remained eligible. We left Country available for profiling because a separate indicator per country would introduce many sparse coordinates.
+\take{Two kinds of matching.}{We used all 31 fields only to study exact repeats. For splitting, we used the 14 cleaned input columns. This keeps identical model inputs together even if outcomes differ.}
+\src{Notebooks 01--03 and 11. The raw percentages above precede the cleaning exclusions on page 2.}
+
+\topic{03 / DESIGN}{From booking fields to distances}{Thirteen booking characteristics produce 14 cleaned columns because month uses two coordinates. Encoding produces 32 numerical columns.}
+{\small\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{.27\linewidth}YY@{}}
+\toprule
+Input & Transformation & Why it matters\\\midrule
+LeadTime & Square root, then standardize & Reduces the influence of a long booking window.\\
+TotalNights & $\log(1+n)$, then standardize & Keeps one and two nights distinguishable.\\
+WeekendNightPct & Divide by 100 & Distinguishes equal stays with different weekend shares.\\
+Adults and special requests & Standardize each separately & Represents party size and service demand on comparable scales.\\
+ArrivalDateMonth & Sine and cosine & December stays close to January.\\
+Three flags & Retain 0 and 1 & A rare flag does not receive a large automatic weight.\\
+Four categories & Full one-hot encoding & Avoids introducing an order among nominal codes.\\\bottomrule
+\end{tabularx}}
+
+\sub{How one reservation is represented}
+Two weekday nights and one weekend night give three total nights and a weekend fraction of $1/3$. We compute these from \field{StaysInWeekNights} and \field{StaysInWeekendNights}. The transformed stay is $\log(4)$ before scaling. For month $m$ we use $\theta=2\pi(m-1)/12$ and the pair $(\cos\theta,\sin\theta)$.
+
+\sub{Which categories add information?}
+\textbf{MarketSegment} captures booking source. In raw H2, 99.4\% of Online TA and 98.5\% of Offline TA/TO used the TA/TO channel. We omitted DistributionChannel to limit repeated emphasis on how a reservation arrived.
+
+\textbf{CustomerType} still varies within a segment. Of 16,747 Offline TA/TO records, 55.8\% were Transient and 42.9\% were Transient-Party. We kept this distinction. \textbf{Meal} and \textbf{ReservedRoomType} represent the requested products.
+
+\sub{Why leave parking out?}
+Only 1,926 raw bookings (2.43\%) recorded a parking request. After standardization, a change from zero to one space would contribute about five times the distance of a change from zero to one special request. The timing of the parking request is also unclear. We left it for later description.
+
+\take{Distance example.}{Changing a one-hot category from A to B changes two coordinates, contributing $1^2+1^2=2$ to squared Euclidean distance. Flipping one unscaled flag contributes 1. Equal treatment of encoded columns still creates implicit feature weights.}
+\src{Notebooks 02, 04 and 05. Unseen categories map to zeros within their own one-hot block.}
+
+\topic{04 / LEAKAGE AUDIT}{What could the hotel know at booking?}{The intended analysis point is booking creation. H2 is a historical extract, so recorded values approximate the initial reservation.}
+\sub{Fields excluded because of timing}
+{\small\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{.32\linewidth}Y@{}}
+\toprule
+Source fields & Decision and reasoning\\\midrule
+IsCanceled, ReservationStatus, ReservationStatusDate & These fields disclose how or when the booking ended. We kept them outside the model and its scoring criteria.\\
+ADR & The recorded daily rate may differ from the quoted rate. We use the recorded median only in historical profiles.\\
+AssignedRoomType & The hotel may assign a different room later. Reserved and assigned types differ in 7,192 raw rows.\\
+BookingChanges, DaysInWaitingList & Both can accumulate after the initial request. Keeping changed reservations avoids selecting rows by a later event.\\
+DepositType & The payment record may include later payments. H2 lacks the transaction timestamps needed to isolate the original terms.\\\bottomrule
+\end{tabularx}}
+
+\sub{History required a separate decision}
+The repeat-guest flag and the previous-booking counts do not always agree. In 4,806 records the flag was zero despite a positive history count. In 296 it was one with both counts zero. The published definitions describe different ways of identifying profiles and earlier bookings \cite{hotel}. We retained those records.
+
+We kept \field{IsRepeatedGuest} and converted \field{PreviousCancellations} to a flag. Among 5,389 records with a previous cancellation, 5,155 had exactly one. The flag preserves the common distinction without giving a few large counts excessive weight. PreviousBookingsNotCanceled correlated 0.784 with the repeat flag and was omitted.
+
+\sub{Party size and remaining timing risk}
+HasKids is true when Children or Babies is positive. We kept the adult count separate. We omitted the year, week number and day of month to represent seasonality once and avoid grouping bookings by the coverage dates of the dataset. Recorded guest counts, dates, meal, room type and requests can change. In H2, 10,268 bookings have a positive change count. The file cannot establish exactly which values changed for each reservation.
+\take{Limit on interpretation.}{We can describe historical bookings using plausible creation-time attributes. Before live use, the hotel should compare the recorded values with actual creation-time snapshots, especially lead time and special requests.}
+\src{Notebook 02, field definitions in \cite{hotel}, and the feature selection decision log.}
+
+\topic{05 / EVALUATION}{One split and one reference scale}{We held identical cleaned patterns together so a model could not see exactly the same 14 input values in both training and validation.}
+{\small\begin{tabularx}{\linewidth}{@{}lrrrY@{}}
+\toprule
+Split & Patterns & Rows & Share & Purpose\\\midrule
+Training & 32,059 & 55,111 & 70.05\% & Fit transformations and models.\\
+Validation & 6,870 & 11,421 & 14.52\% & Select settings and check stability.\\
+Test & 6,870 & 12,140 & 15.43\% & Report the fixed models.\\\bottomrule
+\end{tabularx}}
+The first GroupShuffleSplit reserved 30\% of unique patterns using seed 42. The second divided this reserve in half with seed 43. Patterns have different sizes, so row percentages vary slightly. The split does not identify individual customers or simulate a future season.
+
+{\small\begin{verbatim}
+split = booking_split(bookings, seed=42)
+train = bookings[split == "train"]
+valid = bookings[split == "validation"]
+pipeline = selected_gmm()
+pipeline.fit(train)
+labels = pipeline.predict(valid)
+\end{verbatim}}
+Only training rows determine the scaling statistics, encoder categories and PCA directions. The same fitted objects transform all other rows. The split stays fixed even if an experiment removes inputs.
+
+\sub{How do we evaluate unsupervised groups?}
+For booking $i$, $a_i$ is its average distance to other bookings in its group. $b_i$ is the smallest average distance to another group. The Silhouette coefficient \cite{sil} is
+\[
+s_i = \frac{b_i-a_i}{\max(a_i,b_i)}.
+\]
+If $a_i=2$ and $b_i=5$, then $s_i=0.6$. Near zero indicates overlap. A negative value can occur even when a point is nearest its own center because the score considers every other member.
+
+\textbf{Davies--Bouldin (DB)} compares within-group spread with the distances between centers. Lower is better \cite{db}. \textbf{Adjusted Rand index (ARI)} compares two assignments while ignoring group numbering. An ARI of 1 means identical partitions.
+\take{Evaluation boundary.}{We used unsupervised validation scores for selection. A later K-Means sensitivity study revisited test rows. The PCA, compact-model and Optuna follow-ups used validation only. Their results are exploratory.}
+\src{Notebooks 05, 06, 10, 11 and 15. GMM evaluation uses the most probable component for each row.}
+
+\topic{06 / K-MEANS}{How many centers are useful?}{We started with the library default of eight groups and checked every value from two to twelve. Three groups gave the best mean validation Silhouette in the first search.}
+K-Means repeatedly assigns each booking to its nearest center and moves each center to the mean of the assigned rows. It minimizes inertia, the sum of squared distances to these centers. Inertia generally falls as centers are added, so it cannot choose $K$ on its own.
+
+\plot{ksearch}{Mean validation results over seeds 42, 43 and 44. Orange marks three groups. The vertical scales differ. Ten starts were used per fit.}
+\sub{Why the metrics disagree}
+{\small\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrl@{}}
+\toprule
+$K$ & Silhouette & DB & Seed ARI & Observation\\\midrule
+2 & 0.12916 & 2.4791 & 0.9828 & Coarse separation\\
+3 & 0.14703 & 2.0070 & 0.9850 & Best mean Silhouette\\
+4 & 0.14182 & 2.0969 & 0.9990 & Most stable\\
+6 & 0.14233 & 1.9778 & 0.7686 & Sensitive to starting centers\\
+11 & 0.13302 & 1.9202 & 0.7862 & Lowest DB\\\bottomrule
+\end{tabular*}}
+
+The fourth cluster separated more bookings with one adult. That distinction is useful for party-size analysis, but average separation fell. Six groups looked promising after increasing to 20 starts. The score reached 0.14817, then fell to 0.13646 with new seeds compared with 0.14694 for three groups.
+
+\sub{Initialization and stopping}
+K-Means++ favors points far from existing centers during initialization. Ten starts give the algorithm ten opportunities to find a low-inertia solution. With three groups, more starts scored 0.14702, random initialization 0.14693 and tighter tolerance 0.14697. None produced a repeatable 0.001 improvement.
+
+\take{Selected fit.}{Three groups, K-Means++, ten starts, Lloyd's algorithm, tolerance 0.0001, at most 300 iterations and seed 42. Page 13 revisits the six-group question with Optuna.}
+\src{Notebooks 05, 06 and 09. The initial 33 fits use the same training rows and preprocessing.}
+
+\topic{07 / GAUSSIAN MIXTURES}{Why the component shape mattered}{A Gaussian mixture estimates a center, spread and weight for each group. It can give a booking partial membership in several groups.}
+For booking vector $x$, component $j$ has weight $\pi_j$, mean $\mu_j$ and covariance $\Sigma_j$. Its membership probability is proportional to $\pi_j\,\mathcal{N}(x\mid\mu_j,\Sigma_j)$. Dividing by the sum over components makes the probabilities add to one. The model alternates between estimating memberships and updating component parameters.
+
+\sub{What went wrong with the baseline?}
+We started at three components because one component cannot be evaluated with Silhouette or DB. Full covariance allows correlations among inputs. On the mixed numeric and binary representation, 13 dimensions in one component had variance close to the minimum. One group absorbed 77.8\% of validation rows, and only one booking had a highest membership below 80\%. High probabilities alone did not imply useful separation.
+
+\plot{gmmsearch}{Mean validation Silhouette for each search stage. The left panel holds the count at three. The right panel uses the leading covariance shape and adjustment.}
+\sub{A staged search over 45 fits}
+We first varied covariance shape. The spherical model allows a different spread for each group but uses the same variance in all directions within that group. This restriction worked well on the shared inputs. We then tested regularization of 0.001, 0.01, 0.05 and 0.1. The last two scored 0.15108 and 0.15313.
+
+We compared two through six components, then one versus three starts. All groups had to be represented in validation and the fit had to converge. Within 0.002 Silhouette we favored higher seed ARI, then lower DB. With seeds 101, 202 and 303, both start counts scored 0.15305. Three starts gave ARI 0.98773 versus 0.98716.
+\take{Selected fit.}{Three spherical components, regularization 0.1, three starts and seed 42. We optimized separation for profiling. A model selected for density estimation could differ.}
+\src{Notebooks 13 and 14. The baseline used full covariance, one start and regularization of $10^{-6}$.}
+
+\topic{08 / FIXED MODEL RESULTS}{How much did tuning improve separation?}{The GMM benefited most from tuning. Its test Silhouette rose by 0.10302. The K-Means improvement was 0.00837.}
+{\small\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\toprule
+Seed 42 & Val. Sil. & Val. DB & Test Sil. & Test DB & Fit (s)\\\midrule
+K-Means baseline, 8 & 0.14130 & 2.0392 & 0.13696 & 2.0354 & 0.19\\
+K-Means tuned, 3 & 0.14699 & 2.0066 & 0.14533 & \textbf{1.9996} & 0.91\\
+GMM baseline, 3 & 0.04620 & 4.0461 & 0.04853 & 3.9379 & 0.91\\
+GMM tuned, 3 & \textbf{0.15320} & \textbf{2.0024} & \textbf{0.15155} & 2.0142 & 1.44\\\bottomrule
+\end{tabular*}}
+{\small\color{muted}Times include preprocessing in the recorded pipeline runs and vary by machine. The baseline K-Means fit used one start. All scores use the same 32 numerical inputs.}
+
+\plot{silhouette}{Individual test scores for the two tuned models. Orange marks zero. The values to its left indicate bookings whose average distance to another group was smaller.}
+
+\sub{Averages hide a useful difference}
+For K-Means, 7.20\% of test bookings had negative Silhouette, down from 7.70\% at baseline. For GMM the share fell from 28.72\% to 1.64\%. Median scores were close, at 0.138 for K-Means and 0.143 for GMM. The lower tail helps explain our preference for GMM when reviewing ambiguous assignments.
+
+\sub{What a score near 0.15 means here}
+There is meaningful overlap between groups. A booking can share a lead time with early planners but resemble the request-heavy group in its service needs. A low score cannot establish a data error. We kept these cases so the report describes the difficult bookings as well as the clear ones.
+
+\take{Model choice.}{GMM gives a small advantage in average separation and supplies membership probabilities. K-Means has a slightly better test DB score and a simpler decision rule. We retain both, with GMM as the preferred view for planning.}
+\src{Notebooks 10 and 15. The 12,140 test rows have no external ground-truth cluster labels.}
+
+\topic{09 / DIMENSIONALITY REDUCTION}{What can we see in two dimensions?}{Principal component analysis (PCA) combines the inputs into new directions of decreasing variance. The first two directions show 38.98\% of training variance.}
+\plot{pca}{All 11,421 validation bookings with the original model labels. Holding those labels fixed, Silhouette on these two axes is 0.386 for K-Means and 0.389 for GMM. Across all 32 columns it is 0.147 and 0.153. The projection hides differences within groups, making them look more distinct.}
+
+\sub{A separate experiment with compression}
+We fitted PCA on training data only. For each target, we used the smallest number of components reaching it. Ten components retain 90.28\% of variance and fourteen retain 95.70\%. We kept the original model settings to isolate the effect of compression.
+
+{\small\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\toprule
+Model & Inputs & Own Sil. & Full Sil. & Full DB & ARI vs. original\\\midrule
+K-Means & 32 & 0.14699 & 0.14699 & 2.0066 & 1.000\\
+K-Means & 10 & 0.16361 & 0.14699 & 2.0058 & 0.993\\
+K-Means & 14 & 0.15382 & 0.14687 & 2.0107 & 0.975\\\midrule
+GMM & 32 & 0.15320 & 0.15320 & 2.0024 & 1.000\\
+GMM & 10 & 0.16619 & 0.14986 & 2.0065 & 0.777\\
+GMM & 14 & 0.15849 & 0.15205 & 2.0127 & 0.899\\\bottomrule
+\end{tabular*}}
+
+\textbf{Own} uses distances in the space where each model was fitted. \textbf{Full} evaluates those same labels using the original 32 columns. See the ten-component K-Means row. It looks better on its own scale, even though the original-space score barely moved.
+
+\take{Decision.}{Keep PCA for the chart. The two-dimensional view hides more than half the variance. Neither compression level gave a clear improvement on the common scale. LDA needs class labels and belongs in the supervised study.}
+\src{Notebooks 08 and 17. The plot uses the saved preprocessing and PCA objects and the original fitted models.}
+
+\topic{10 / SMALLER FEATURE SETS}{Why fewer inputs raised Silhouette}{The largest increase came from narrowing the question. We compared service needs and party size using exactly the same bookings.}
+\textbf{Requests} keeps LeadTime, TotalNights, Adults and TotalOfSpecialRequests, with the original transformations. These four fields had the greatest effect in the sensitivity study on page 12.
+
+\textbf{Children} replaces requests with the number of children, excluding babies. We used robust scaling after square root for lead time and after $\log(1+n)$ for nights. Adults remained standardized. Children used $\log(1+n)$ without scaling. A training-median safeguard was available, but the common sample already excluded the four missing counts.
+
+\plot{compact}{Each pair evaluates exactly the same group assignments. Blue measures distances within the fitted inputs. Green uses all 32 original columns.}
+
+{\small\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrrr@{}}
+\toprule
+Model & Inputs & Own DB & Full DB & Seed ARI & Fit (s)\\\midrule
+K-Means & Requests & 1.349 & 2.043 & 0.994 & 0.17\\
+K-Means & Children & 1.316 & 2.648 & 1.000 & 0.14\\
+GMM & Requests & 1.631 & 2.265 & 0.506 & 0.31\\
+GMM & Children & 1.158 & 2.430 & 0.592 & 0.23\\\bottomrule
+\end{tabular*}}
+{\small\color{muted}Estimator-only times at seed 42. ARI averages pairs from seeds 42, 43 and 44.}
+
+\sub{When the simpler option makes sense}
+K-Means with Children separates a one-adult group from two-adult groups with median stays of two and four nights. It scores 0.31589 within its four dimensions but 0.11239 on the full scale. It may suit a study of party size and length of stay. Its different scaling means the effect cannot be attributed to Children alone.
+
+The reduced inputs also create matches with training rows for 9,248 validation bookings under Requests and 10,023 under Children. The four-input results are exploratory and the GMM alternatives were less stable. We retained the broader profiles.
+\src{Notebook 18. Both models kept their original three-group settings. All rows use the original split.}
+
+\topic{11 / SENSITIVITY}{Which inputs change assignments?}{We shuffled each characteristic ten times across validation rows and counted changes in the fitted model's answer. The same four inputs led both rankings.}
+\plot[.87]{sensitivity}{Mean percentage of validation bookings moving to another group. We shuffled all indicators for a category together and moved the two month coordinates together.}
+
+Lead time affected K-Means most (30.24\% changed). Requests affected GMM most (27.86\%). Within GMM group 3, shuffling requests changed 56.99\% of assignments. These are sensitivity measures. They cannot identify causes. Rare flags change for few rows, and shuffling can create unusual combinations.
+
+\sub{What if we change the preprocessing?}
+{\small\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+\toprule
+K-Means, three seeds & Full Sil. & Full DB & Seed ARI\\\midrule
+Original & 0.14703 & 2.0070 & 0.9850\\
+Square root instead of log nights & 0.14575 & 2.0172 & 0.9830\\
+Omit weekend share & 0.14699 & 2.0066 & 0.9902\\
+Omit lead time & 0.15034 & 2.1482 & 0.9365\\
+Requests set plus weekend share and HasKids & 0.14579 & 2.0433 & 0.9941\\\bottomrule
+\end{tabular*}}
+
+Removing lead time improved Silhouette but changed 25.55\% of assignments after matching labels at seed 42. The largest group median lead time fell from 186 to 96 days. We kept lead time to preserve the early-booking distinction.
+
+Halving the month weight raised validation Silhouette to 0.14880. Doubling binary weight lowered it to 0.14162. We left the shared weights unchanged. A depth-six decision tree reproduced 85.60\% of the eight-group baseline assignments, an imitation check with no external customer labels.
+\src{Notebooks 05, 07, 08, 11 and 16. Changing a fitted model's input and retraining a model answer different questions.}
+
+\topic{12 / OPTUNA}{Did a wider search change the choice?}{We ran two Optuna studies with 30 trials each. The objective was validation Silhouette on all 11,421 bookings at seed 42 \cite{optuna}.}
+Trial zero used the earlier settings. Four additional GMM trials held everything except regularization fixed. The seeded tree-structured Parzen estimator (TPE) sampler proposed the other trials. We excluded GMM trial 21 because two of its seven components received no validation assignments.
+
+\plot{optuna}{Dots show eligible trials. The orange line tracks the best score so far. Both searches allowed 2--12 groups. The sampler explored part of this range, with no guarantee of a global optimum.}
+
+\textbf{K-Means} used 5--30 starts, random or K-Means++ initialization and tolerance from $10^{-5}$ to $10^{-3}$. \textbf{GMM} used 1--10 starts, four covariance shapes, three initialization methods (K-Means, K-Means++ or random) and regularization from $10^{-6}$ to 1. Both continuous parameters used logarithmic scales.
+
+\sub{Do the strongest alternatives hold up?}
+{\small\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+Configuration & Seed 42 Sil. & Fresh Sil. & Fresh DB & Seed ARI\\\midrule
+K-Means, three groups & 0.14699 & 0.14696 & 2.0112 & 0.9924\\
+K-Means, six groups & 0.14866 & 0.14725 & 1.9498 & 0.9996\\
+GMM, adjustment 0.10 & 0.15320 & 0.15305 & 2.0054 & 0.9870\\
+GMM, adjustment 0.15 & 0.15306 & 0.15308 & 1.9958 & 0.9956\\\bottomrule
+\end{tabular*}}
+{\small\color{muted}Fresh scores average seeds 517, 829 and 1237. These runs check initialization sensitivity on the same validation bookings.}
+
+\sub{A controlled check above the old GMM limit}
+At adjustments of 0.10, 0.15, 0.30, 0.60 and 1.00, the largest group held 50.1\%, 52.2\%, 57.5\%, 67.6\% and 82.5\% respectively. DB improved from 2.0024 to 1.8043 across the endpoints, yet Silhouette fell to 0.13457. Using DB alone would have favored a more concentrated partition.
+
+Six groups with 20 K-Means++ starts and tolerance 0.00002051 gained only 0.00029 on the extra seeds. This is below our 0.001 rule. For GMM, 0.15 had a small stability advantage and would be a reasonable next candidate. The saved three-group models and the test results on page 9 remain unchanged.
+\src{Notebook 19 and the four CSV tables under reports/optuna. No test scores entered these studies.}
+
+\topic{13 / INTERPRETATION}{Where do the two models disagree?}{Cluster numbers are arbitrary. We matched the labels that shared the most test reservations before calculating agreement.}
+\plot{agreement}{Left, the GMM columns are reordered to align the groups. Right, the highest membership probability for each test booking. The 80\% boundary is a descriptive review threshold.}
+
+\sub{Most differences concern early booking}
+The matched diagonal contains $2{,}694+4{,}778+3{,}081=10{,}553$ bookings. Dividing by 12,140 gives 86.9\% agreement. The adjusted Rand index was 0.629. The two measures summarize different properties, and neither establishes correctness.
+
+Of the 4,781 bookings assigned to the early K-Means group, 4,778 were also in the early GMM group. GMM gave this profile a wider boundary. It included 703 bookings from K-Means group 1 and 808 from group 3. Those two cells account for 1,511 of the 1,587 disagreements.
+
+\sub{How to read the probabilities}
+For an illustrative booking with probabilities $(0.46,0.41,0.13)$, the model chooses group 1. The small margin over group 2 is useful information for a hotel employee. A second booking with $(0.96,0.03,0.01)$ gets the same label but is a clearer match under the fitted model.
+
+On the test set, 1,509 bookings had a highest membership below 80\%. The probabilities depend on the model's assumptions, particularly the spherical shapes and the mixed discrete and numeric inputs. They do not estimate cancellation risk.
+
+\take{Practical use.}{Show staff the selected profile and the three probabilities together. If two profiles are close, inspect the guest's actual booking needs before taking action.}
+\src{Notebooks 15 and 16. The overlap matrix uses the saved pipelines and all 12,140 test bookings.}
+
+\topic{14 / HOTEL USE}{What can the hotel do with the profiles?}{The table pairs equivalent groups. Prices and cancellations were added only after the model assigned the bookings.}
+{\small\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrrrrr@{}}
+\toprule
+Profile & ID & Rows & Days & Nights & Request & ADR & Canceled\\\midrule
+Near arrival & KM 1 & 3,467 & 18 & 2 & 25.3\% & 92.65 & 30.6\%\\
+ & GMM 2 & 2,699 & 11 & 2 & 28.2\% & 93.56 & 26.9\%\\\midrule
+Early & KM 2 & 4,781 & 193 & 3 & 10.7\% & 91.70 & 63.4\%\\
+ & GMM 1 & 6,289 & 157 & 3 & 13.6\% & 95.00 & 59.5\%\\\midrule
+Requests & KM 3 & 3,892 & 60 & 4 & 83.8\% & 116.62 & 32.0\%\\
+ & GMM 3 & 3,152 & 54 & 3 & 96.2\% & 117.88 & 27.6\%\\\bottomrule
+\end{tabular*}}
+{\small\color{muted}Days ahead, nights and average daily rate (ADR) are group medians. ADR includes recorded zeros. Request means at least one recorded special request.}
+
+\sub{Near arrival \quad / \quad Short stays}
+One adult was recorded on 59.4\% of GMM group 2 bookings versus 19.0\% across the test set. These bookings have a shorter planning window. Staff could review short-stay availability nearer the arrival date. The records do not tell us the purpose of travel.
+
+\sub{Early bookings \quad / \quad Monitor occupancy}
+The early group has the largest cancellation share. One reason for caution is the high frequency of repeated group reservations. We kept assignments fixed and counted each distinct full raw record once to see how much the headline rate depended on repetition.
+
+{\small\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+\toprule
+Early group & All rows & Distinct rows & Change in points\\\midrule
+K-Means 2 & 63.44\% & 42.82\% & $-20.62$\\
+GMM 1 & 59.50\% & 42.64\% & $-16.86$\\\bottomrule
+\end{tabular*}}
+The early group still ranked highest. This supports checking expected occupancy as arrival approaches. The rates do not establish why people canceled.
+
+\sub{Frequent requests \quad / \quad Service planning}
+Online travel agencies accounted for 87.6\% of GMM group 3. The hotel could schedule time to verify special requests before arrival. Its higher median recorded rate does not establish that offering more services causes higher revenue.
+\src{Notebook 16. KM denotes K-Means. These profiles describe historical bookings, including cancellations.}
+
+\topic{15 / REPRODUCIBILITY}{From the experiment to a new booking}{Training saves the fitted preprocessing and estimator together. The prediction command reads the saved pipeline and reuses the training transformations.}
+\sub{Run from the repository root}
+Use the project Python environment and the H2 file under \field{data/H2.csv}. The following commands reproduce the fitted models and follow-up analyses.
+{\small\begin{verbatim}
+python -m pip install -r requirements.txt
+python -m src.Clustering.run_kmeans train
+python -m src.Clustering.run_gmm train
+python -m src.Clustering.run_gmm predict --csv data/H2.csv
+python -m src.Clustering.run_kmeans predict --csv data/H2.csv
+python -m src.Clustering.compare_pca
+python -m src.Clustering.compare_compact
+python -m src.Clustering.optuna_search kmeans
+python -m src.Clustering.optuna_search gmm
+python -m src.Clustering.latex_figures
+\end{verbatim}}
+The CSV example demonstrates the interface. It is separate from scoring. A new file should follow the H2 schema. Omit the CSV option to inspect validation examples. Store trained artifacts locally for the demonstration and exclude them from the source submission archive.
+
+\sub{What the prediction script does}
+{\small\begin{verbatim}
+pipeline = joblib.load(MODEL)
+bookings = read_bookings(path)
+probabilities = pipeline.predict_proba(bookings)
+group = probabilities.argmax(axis=1) + 1
+\end{verbatim}}
+The last line converts internal labels 0, 1 and 2 to display labels 1, 2 and 3. Reloading the GMM reproduced all test assignments and every membership probability within numerical tolerance. The K-Means command similarly loads its fitted pipeline.
+
+\sub{Limits and next checks}
+A random split by booking pattern cannot estimate how performance changes in a future season. A follow-up could fit on earlier arrivals and inspect later months separately. For a live deployment, the hotel would also need booking-creation snapshots and a process for tracking changes in the customer mix.
+\take{Scope of the comparison.}{The two pipelines share their inputs and split. A wider team comparison must document changes to the inputs, sample size and evaluation rows. For a model that marks noise, report how many bookings receive a cluster.}
+\src{Implementation in src/Clustering. Environment pins include scikit-learn 1.9.1 and Optuna 5.1.0.}
+
+\topic{16 / EVIDENCE}{Experiment index and references}{The numbered notebooks contain the detailed experiments. The Python modules provide the reusable training, prediction and comparison commands.}
+{\small\begin{tabularx}{\linewidth}{@{}lY@{}}
+\toprule
+Notebooks & Evidence and decision\\\midrule
+01--02 & Raw H2 inspection, source definitions, missing markers, exact repeats, category overlap and information available at booking.\\
+03--04 & Eligibility, unusual guest counts, outliers, feature engineering, scaling and the 32-column representation.\\
+05--06 & K-Means baseline, decision-tree explanation, distance weighting, inertia, cluster-count search and stability.\\
+07--09 & Individual preprocessing changes, feature removal, six-input alternative, PCA and adaptive tuning of starts and tolerance.\\
+10--12 & K-Means test scores, repeat and weight sensitivity, group overlap and interpretation.\\
+13--15 & GMM baseline, covariance study, regularization, starts, probability checks, held-out performance and reloading.\\
+16--17 & Aligned profiles, permutation sensitivity, repeated rows, PCA comparison and shared visualization.\\
+18--19 & Two four-input alternatives, seed stability, Optuna trials and the follow-up comparison.\\\bottomrule
+\end{tabularx}}
+
+\sub{Data and project materials}
+The source is the City Hotel file distributed for CSE382. We used the published field definitions \cite{hotel} and the CSE382 end-to-end project brief, especially sections 5--6 and 9--17. See the \href{https://github.com/muhammadkhal1fa/Overbook}{Overbook repository} for the project. The decision logs under \field{src/Clustering} record assumptions and alternatives.
+
+\begingroup\small
+\bibliographystyle{unsrt}
+\bibliography{references}
+\endgroup
+\src{All analytical figures were generated from H2, saved model outputs or the recorded notebook results. Numeric values are rounded for display.}
+\end{document}

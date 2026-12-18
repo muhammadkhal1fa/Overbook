@@ -24,7 +24,9 @@ def make_gmm_pipeline(*, n_components=3, seed=42, **settings):
 
 
 def selected_gmm():
-    """Settings chosen on the original validation split in notebook 14."""
+    """Notebook 14 chose three groups on validation bookings."""
+    # Spherical gives each group one variance. reg_covar prevents tiny variances.
+    # Each of the three starts fits a complete mixture. Keep the best likelihood.
     return make_gmm_pipeline(
         n_components=3, covariance_type="spherical", reg_covar=0.1, n_init=3, seed=42
     )
@@ -41,6 +43,7 @@ def evaluate_gmm(X_train, X_valid, settings, seeds):
             model.fit(X_train)
             seconds = perf_counter() - start
 
+            # One row per booking, one column per group. Take the largest probability.
             probabilities = model.predict_proba(X_valid)
             labels = probabilities.argmax(axis=1)
             assignments.append(labels)
@@ -58,7 +61,9 @@ def evaluate_gmm(X_train, X_valid, settings, seeds):
                 "DB": np.nan,
                 "NegativePct": np.nan,
             }
-            if 1 < len(np.unique(labels)) < len(labels):
+            # Separation scores need at least two occupied groups.
+            occupied = np.count_nonzero(counts)
+            if 1 < occupied < len(labels):
                 scores = silhouette_samples(X_valid, labels)
                 row["Silhouette"] = scores.mean()
                 row["DB"] = davies_bouldin_score(X_valid, labels)

@@ -17,7 +17,7 @@ python -m src.Clustering.run_kmeans predict
 
 Training saves the fitted transformations and K-Means together in `artifacts/clustering/kmeans.joblib`. Keep this local file available for the discussion and exclude it from the submission ZIP. Use `predict --csv path/to/bookings.csv` for an H2-format file. Cleaning runs before the saved pipeline. Only eligible rows receive a group. The command prints a preview and a summary.
 
-**Verification.** The reloaded model gave 3,182, 4,319 and 3,920 validation bookings in groups 1, 2 and 3. See **Where are the weak assignments?** in [notebook 12](../../notebooks/12_kmeans_structure.ipynb) for the same counts.
+**Verification.** The reloaded model gave 3,182, 4,319 and 3,920 validation bookings in groups 1, 2 and 3. See **Where are the weak assignments?** in [notebook 12](../../notebooks/kmeans_checks/12_kmeans_structure.ipynb) for the same counts.
 
 ## First run
 
@@ -98,7 +98,7 @@ See [notebook 06](../../notebooks/06_kmeans_tuning.ipynb) under **Compare K from
 
 ## Preprocessing checks at three groups
 
-[Notebook 07](../../notebooks/07_kmeans_preprocessing_checks.ipynb) compares the [four planned changes](decisions.md#stage-5-comparison-plan) one at a time. We held K = 3, ten starts and seeds 42 to 44 fixed. The validation scores in **Change one choice per run** use the same 11,421 bookings and original 32-column distance scale. ARI measures agreement across seeds. Higher Silhouette and ARI are better. Lower DB is better.
+[Notebook 07](../../notebooks/kmeans_checks/07_kmeans_preprocessing_checks.ipynb) compares the [four planned changes](decisions.md#stage-5-comparison-plan) one at a time. We held K = 3, ten starts and seeds 42 to 44 fixed. The validation scores in **Change one choice per run** use the same 11,421 bookings and original 32-column distance scale. ARI measures agreement across seeds. Higher Silhouette and ARI are better. Lower DB is better.
 
 | Fit | Mean Silhouette | Mean DB | Mean ARI | Interpretation |
 |---|---:|---:|---:|---|
@@ -118,7 +118,7 @@ See [notebook 06](../../notebooks/06_kmeans_tuning.ipynb) under **Compare K from
 
 ## Comparing smaller inputs at K = 3
 
-**Plan before running.** [Notebook 08](../../notebooks/08_kmeans_feature_experiments.ipynb) keeps the original split, seeds 42 to 44, ten starts and K = 3 fixed. These checks test the inputs at the selected K. No final test rows enter training or evaluation.
+**Plan before running.** [Notebook 08](../../notebooks/kmeans_checks/08_kmeans_feature_experiments.ipynb) keeps the original split, seeds 42 to 44, ten starts and K = 3 fixed. These checks test the inputs at the selected K. No final test rows enter training or evaluation.
 
 - Remove each of the seven features the depth-six tree skipped in notebook 05. Also remove them together. The tree was for K = 8, so these are candidates, not proven omissions.
 - Fit PCA on training rows only. Keep enough components to explain at least 90% and 95% of the training variance. These two thresholds test moderate compression and lighter compression.
@@ -139,7 +139,7 @@ Use mean validation Silhouette on the original 32 columns as the primary compari
 | PCA retaining 95.70% of variance, 14 components | 0.14689 | 0.15382 | 2.00919 | 0.98607 |
 | Six features | 0.14579 | 0.25276 | 2.04332 | 0.99410 |
 
-In [notebook 08](../../notebooks/08_kmeans_feature_experiments.ipynb), **Compare separation with stability** includes the full table, graph and differences for each seed. **What changed for the hotel?** gives the group profiles and changes among repeat guests, bookings with kids, group bookings and those with past cancellations.
+In [notebook 08](../../notebooks/kmeans_checks/08_kmeans_feature_experiments.ipynb), **Compare separation with stability** includes the full table, graph and differences for each seed. **What changed for the hotel?** gives the group profiles and changes among repeat guests, bookings with kids, group bookings and those with past cancellations.
 
 - **Single omission.** Removing ReservedRoomType gave the largest common score, a gain of just 0.00072. After matching labels, 8.25% of validation bookings changed groups on average. On the 3,730 bookings with no training match under any version, the score fell from 0.18149 to 0.17555. This does not justify dropping the room field.
 - **PCA.** Ten components largely reproduced the original profiles. Only 0.33% of labels changed on average. We saw no gain in common separation to justify adding a PCA step to the current fit. PCA remains useful for display.
@@ -148,7 +148,7 @@ In [notebook 08](../../notebooks/08_kmeans_feature_experiments.ipynb), **Compare
 
 ## Adaptive tuning protocol
 
-Record the plan before running [notebook 09](../../notebooks/09_kmeans_adaptive.ipynb). Keep our existing eligibility, split, training-only preprocessing and Euclidean distances. Keep the 32-column question primary and the six-feature question separate. Avoid selecting a seed from its score.
+Record the plan before running [notebook 09](../../notebooks/kmeans_checks/09_kmeans_adaptive.ipynb). Keep our existing eligibility, split, training-only preprocessing and Euclidean distances. Keep the 32-column question primary and the six-feature question separate. Avoid selecting a seed from its score.
 
 1. Reproduce K = 3 with the original settings. In the first 32-column search, K = 6 had the largest variation in Silhouette across starts. Recheck that location with more restarts. For six inputs, begin at 3 and test neighboring values, continuing in the improving direction until the mean stops increasing or K reaches 12.
 2. At the leading K per representation, check more starts, then challenge the stronger setting with random initialization. Apply a tighter tolerance to the winner. Raising the iteration ceiling only helps a run that needed more iterations. Use the same three seeds for a paired comparison.
@@ -157,7 +157,7 @@ Record the plan before running [notebook 09](../../notebooks/09_kmeans_adaptive.
 
 ## Frozen K-Means settings
 
-[Notebook 09](../../notebooks/09_kmeans_adaptive.ipynb) records the 51 fits. See **Trace the decisions** for the plot and **Round 3** for the individual runs. The fresh seeds change the starting centers on the same rows. This checks repeatability across starts only.
+[Notebook 09](../../notebooks/kmeans_checks/09_kmeans_adaptive.ipynb) records the 51 fits. See **Trace the decisions** for the plot and **Round 3** for the individual runs. The fresh seeds change the starting centers on the same rows. This checks repeatability across starts only.
 
 | Decision before looking at test results | Evidence and reason |
 |---|---|
@@ -184,7 +184,7 @@ Use seed 42, 55,111 training bookings and 12,140 held-out bookings. Compare the 
 
 ## Repeats and weights protocol
 
-The requested follow-up in [notebook 11](../../notebooks/11_kmeans_repeats_weights.ipynb) is a sensitivity check. Notebook 10 already opened the test set. The original result stands. Use validation for the investigation and label any second test comparison as a reuse of those rows.
+The requested follow-up in [notebook 11](../../notebooks/kmeans_checks/11_kmeans_repeats_weights.ipynb) is a sensitivity check. Notebook 10 already opened the test set. The original result stands. Use validation for the investigation and label any second test comparison as a reuse of those rows.
 
 - Keep the same split, K = 3 and ten starts. Fit preprocessing on each training population only. Count an exact match once across all 31 raw columns, as proposed in the cleaning log. This uses later fields to identify matches, so it is a retrospective check only. Keep the raw data and shared pipeline intact.
 - Score all validation bookings on the original 32-column scale first. Also score one row per exact pattern, then measure in each fit's own scale. A change in evaluation rows or distance units can move the score by itself.
@@ -195,7 +195,7 @@ The requested follow-up in [notebook 11](../../notebooks/11_kmeans_repeats_weigh
 
 ## Repeats and weights results
 
-[Notebook 11](../../notebooks/11_kmeans_repeats_weights.ipynb) uses the same 11,421 validation bookings and the original distance scale in the first score column. The second column recalculates Silhouette on 7,968 distinct raw patterns. The last column scores all bookings with each fit's own scaling. **Change one thing at a time** gives the detailed tables for seeds 42 to 44.
+[Notebook 11](../../notebooks/kmeans_checks/11_kmeans_repeats_weights.ipynb) uses the same 11,421 validation bookings and the original distance scale in the first score column. The second column recalculates Silhouette on 7,968 distinct raw patterns. The last column scores all bookings with each fit's own scaling. **Change one thing at a time** gives the detailed tables for seeds 42 to 44.
 
 | Training change | All rows, common | One per pattern, common | All rows, own |
 |---|---:|---:|---:|
@@ -227,7 +227,7 @@ The tiny change for Once on all test rows (+0.00055) goes in the opposite direct
 
 ## Structure and overlap protocol
 
-[Notebook 12](../../notebooks/12_kmeans_structure.ipynb) investigates the fixed K = 3 fit. Reuse training and validation only. Keep the previous test results unchanged.
+[Notebook 12](../../notebooks/kmeans_checks/12_kmeans_structure.ipynb) investigates the fixed K = 3 fit. Reuse training and validation only. Keep the previous test results unchanged.
 
 1. Compare the original fit to 19 shuffled datasets. Keep related fields together, including stay length and weekend share. Shuffle whole blocks independently within training and validation. Refit K-Means each time. This asks whether relationships between blocks add separation beyond what K-Means finds from their individual distributions. It cannot determine a true K.
 2. Calculate each booking's average distance to its own group and each alternative. Check which pairs overlap. Use original booking units to explain the differences.
@@ -237,7 +237,7 @@ The tiny change for Once on all test rows (+0.00055) goes in the opposite direct
 
 ## Structure and overlap results
 
-**Keep standard K-Means as a description of broad profiles.** Keep all eligible bookings and the original shared features. Use the optional warning when explaining assignments. [Notebook 12](../../notebooks/12_kmeans_structure.ipynb) uses 55,111 training and 11,421 validation rows. The results below describe seed 42 unless a comparison says otherwise. We did not use test rows for this investigation.
+**Keep standard K-Means as a description of broad profiles.** Keep all eligible bookings and the original shared features. Use the optional warning when explaining assignments. [Notebook 12](../../notebooks/kmeans_checks/12_kmeans_structure.ipynb) uses 55,111 training and 11,421 validation rows. The results below describe seed 42 unless a comparison says otherwise. We did not use test rows for this investigation.
 
 | Question | Finding | Evidence in notebook 12 |
 |---|---|---|

@@ -14,12 +14,12 @@ We are preparing City Hotel bookings for four clustering models. Each row repres
 | 4. Prepare inputs | [Encoding and scaling](../../notebooks/04_clustering_preprocessing.ipynb) | [Preprocessing decisions](04_preprocessing_decisions.md) |
 | 5. K-Means | [Baseline and validation](../../notebooks/05_kmeans.ipynb) | [K-Means decisions](05_kmeans_decisions.md) |
 | 5. Compare K values | [K-Means tuning](../../notebooks/06_kmeans_tuning.ipynb) | [Search protocol and results](05_kmeans_decisions.md#first-k-search-protocol) |
-| 5. Check the inputs at K = 3 | [K-Means preprocessing checks](../../notebooks/07_kmeans_preprocessing_checks.ipynb) | [Comparison results](05_kmeans_decisions.md#preprocessing-checks-at-three-groups) |
-| 5. Compare smaller input sets | [Feature removal, PCA and six features](../../notebooks/08_kmeans_feature_experiments.ipynb) | [Interpretation](05_kmeans_decisions.md#what-the-smaller-inputs-changed) |
-| 5. Retune K-Means | [Adaptive trials](../../notebooks/09_kmeans_adaptive.ipynb) | [Frozen settings](05_kmeans_decisions.md#frozen-k-means-settings) |
+| 5. Check the inputs at K = 3 | [K-Means preprocessing checks](../../notebooks/kmeans_checks/07_kmeans_preprocessing_checks.ipynb) | [Comparison results](05_kmeans_decisions.md#preprocessing-checks-at-three-groups) |
+| 5. Compare smaller input sets | [Feature removal, PCA and six features](../../notebooks/kmeans_checks/08_kmeans_feature_experiments.ipynb) | [Interpretation](05_kmeans_decisions.md#what-the-smaller-inputs-changed) |
+| 5. Retune K-Means | [Adaptive trials](../../notebooks/kmeans_checks/09_kmeans_adaptive.ipynb) | [Frozen settings](05_kmeans_decisions.md#frozen-k-means-settings) |
 | 5. Test K-Means | [Held-out results](../../notebooks/10_kmeans_test.ipynb) | [Test interpretation](05_kmeans_decisions.md#held-out-k-means-results) |
-| 5. Investigate repeats and weights | [Validation and repeated test comparison](../../notebooks/11_kmeans_repeats_weights.ipynb) | [What changed](05_kmeans_decisions.md#repeats-and-weights-results) |
-| 5. Explain overlapping groups | [Structure, profiles and close calls](../../notebooks/12_kmeans_structure.ipynb) | [Findings and optional warning](05_kmeans_decisions.md#structure-and-overlap-results) |
+| 5. Investigate repeats and weights | [Validation and repeated test comparison](../../notebooks/kmeans_checks/11_kmeans_repeats_weights.ipynb) | [What changed](05_kmeans_decisions.md#repeats-and-weights-results) |
+| 5. Explain overlapping groups | [Structure, profiles and close calls](../../notebooks/kmeans_checks/12_kmeans_structure.ipynb) | [Findings and optional warning](05_kmeans_decisions.md#structure-and-overlap-results) |
 | 6. GMM baseline | [Three-component comparison](../../notebooks/13_gmm_baseline.ipynb) | [GMM decisions](06_gmm_decisions.md) |
 | 6. Tune GMM | [Staged search and profiles](../../notebooks/14_gmm_tuning.ipynb) | [Validation choice](06_gmm_decisions.md#validation-choice) |
 | 6. Test and save GMM | [Test comparison and reload check](../../notebooks/15_gmm_test.ipynb) | [GMM test and export](06_gmm_decisions.md#test-and-export) |
@@ -113,13 +113,17 @@ Use the two-dimensional chart in section 2 for display. It shows only 38.98% of 
 
 With K-Means the two sets scored 0.26771 and 0.31589 on their own columns, but 0.14583 and 0.11239 on the original 32 columns. GMM scored 0.26246 and 0.28699 on the smaller sets, but 0.14194 and 0.10854 on the original columns. GMM seed agreement dropped to 0.506 and 0.592. Keep the original models for broad booking profiles. Prefer GMM for reviewing uncertain assignments and retain K-Means as a simpler comparison. Neither model was replaced.
 
-See the [two-model report](../../reports/CSE382_H2_Clustering.pdf). Its last page lists commands for the fitted pipelines, comparisons and PDF. The report generator combines the recorded findings from notebooks 01-16 with the comparison CSVs and local PCA and prediction artifacts. Historical tables are fixed to these experiments.
+See the [final report](../../reports/Clustering_Task.pdf) for both models and the commands to reproduce the results.
 
 ## Optuna follow-up
 
-[Notebook 19](../../notebooks/19_optuna_validation.ipynb) shows the two search curves in section 2, the controlled GMM comparison in section 3, the three-seed checks in section 4 and the full trial tables in section 5. The [extended report](../../reports/CSE382_H2_Clustering_Optuna.pdf) includes the results on page 11. The previous report and fitted models are unchanged.
+[Notebook 19](../../notebooks/19_optuna_validation.ipynb) shows the two search curves in section 2, the controlled GMM comparison in section 3, the three-seed checks in section 4 and the full trial tables in section 5. The [final report](../../reports/Clustering_Task.pdf) includes the Optuna results. The fitted models are unchanged.
 
 We used 30 Optuna trials per family, including the earlier settings at trial zero. GMM trials 1 to 4 were planned probes. The remaining suggestions came from the seeded TPE sampler. Both searches used full validation Silhouette at seed 42. GMM trial 21 left two components without validation assignments and was excluded. These searches sampled the space and cannot establish a global optimum.
 
 - K-Means trial 1 used six groups, k-means++, 20 starts and tolerance 0.0000205134. Its initial Silhouette rose from 0.14699 to 0.14866. On seeds 517, 829 and 1237 the average rose from 0.14696 to 0.14725. DB and stability improved, but the gain was below the existing 0.001 rule. Retain three groups for a simpler interpretation.
 - GMM trial zero won on seed 42. Trial 1 changed only reg_covar from 0.1 to 0.15. The three extra seeds averaged 0.15305 and 0.15308 respectively. Within the earlier 0.002 tie range, 0.15 leads on seed ARI (0.99564 vs 0.98698) and DB (1.9958 vs 2.0054). Prefer 0.15 for a future fit under that rule. Keep the reported test results tied to the saved 0.1 model. No test rows entered these searches or comparisons.
+
+### PCA plot check
+
+[Notebook 17, section 4](../../notebooks/17_pca_comparison.ipynb) keeps validation labels fixed. K-Means and GMM score 0.38584 and 0.38888 on the two display axes versus 0.14699 and 0.15320 in 32 dimensions. Keep the original evaluation scores. Figure 5 uses data-dependent limits to include all points and a fixed shuffled drawing order to avoid favoring one color.

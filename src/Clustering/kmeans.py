@@ -1,13 +1,14 @@
 """Reproducible K-Means fits using the shared booking inputs."""
 
 from itertools import combinations
+from time import perf_counter
 
 import numpy as np
 import pandas as pd
 from sklearn import config_context
 from sklearn.cluster import KMeans
 from sklearn.metrics import adjusted_rand_score, davies_bouldin_score, silhouette_samples
-from sklearn.model_selection import GridSearchCV, GroupShuffleSplit, PredefinedSplit
+from sklearn.model_selection import GroupShuffleSplit
 from sklearn.pipeline import Pipeline
 from threadpoolctl import threadpool_limits
 
@@ -22,14 +23,19 @@ def booking_split(inputs: pd.DataFrame, *, seed: int = 42) -> pd.Series:
     """
     if not inputs.index.is_unique or inputs.isna().any().any():
         raise ValueError("Expected cleaned bookings with unique row indices and no missing values")
+    # Bookings with the same 14 features must stay together.
     groups = inputs.groupby(list(inputs.columns), sort=True, observed=True).ngroup()
-    reserve = GroupShuffleSplit(n_splits=1, test_size=0.30, random_state=seed)
-    _, held = next(reserve.split(inputs, groups=groups))
-    divide = GroupShuffleSplit(n_splits=1, test_size=0.50, random_state=seed + 1)
-    validation, test = next(divide.split(inputs.iloc[held], groups=groups.iloc[held]))
-    split = pd.Series("train", index=inputs.index, name="split")
-    split.iloc[held[validation]] = "validation"
-    split.iloc[held[test]] = "test"
+    # First reserve 30% of patterns. Split those patterns equally for validation and test.
+    first = GroupShuffleSplit(n_splits=1, test_size=0.30, random_state=seed)
+    train, held = next(first.split(inputs, groups=groups))
+    remaining = inputs.iloc[held]
+    second = GroupShuffleSplit(n_splits=1, test_size=0.50, random_state=seed + 1)
+    validation, test = next(second.split(remaining, groups=groups.iloc[held]))
+
+    split = pd.Series(index=inputs.index, dtype="str", name="split")
+    split.loc[inputs.index[train]] = "train"
+    split.loc[remaining.index[validation]] = "validation"
+    split.loc[remaining.index[test]] = "test"
     return split
 
 
@@ -56,7 +62,10 @@ def assignment_details(
         raise ValueError("At least two centers are required to compare distances")
     nearest = np.argsort(distances, axis=1, kind="stable")[:, :2]
     first, second = np.take_along_axis(distances, nearest, axis=1).T
-    gap = np.divide(second - first, second, out=np.zeros_like(second), where=second > 0)
+    # A tie at zero distance also has a gap of zero.
+    gap = np.zeros_like(second)
+    positive = second > 0
+    gap[positive] = (second[positive] - first[positive]) / second[positive]
     result = pd.DataFrame({
         "Group": nearest[:, 0] + 1,
         "SecondCenter": nearest[:, 1] + 1,
@@ -83,55 +92,40 @@ def compare_cluster_counts(
     prep = make_preprocessor()
     X_train = prep.fit_transform(train)
     X_val = prep.transform(validation)
-    X = pd.concat([X_train, X_val], axis=0)
-    fold = PredefinedSplit(np.r_[np.full(len(train), -1), np.zeros(len(validation), dtype=int)])
+    runs = []
+    pairs = []
     predictions = {}
-
-    def measure(estimator, held_out):
-        # GridSearchCV runs serially so we can retain each assignment for ARI.
-        if not held_out.index.equals(validation.index):
-            raise ValueError("Unexpected validation row order")
-        labels = estimator.predict(held_out)
-        predictions[estimator.n_clusters, estimator.random_state] = pd.Series(
-            labels + 1, index=held_out.index, name="Group"
-        )
-        sizes = np.bincount(labels, minlength=estimator.n_clusters)
-        if sizes.min() == 0:
-            raise ValueError("A candidate has an empty validation group")
-        scores = silhouette_samples(held_out, labels)
-        return {
-            "silhouette": scores.mean(),
-            "neg_db": -davies_bouldin_score(held_out, labels),
-            "neg_inertia": -estimator.inertia_,
-            "negative_pct": 100 * (scores < 0).mean(),
-            "min_pct": 100 * sizes.min() / len(labels),
-            "max_pct": 100 * sizes.max() / len(labels),
-            "iterations": estimator.n_iter_,
-        }
-
-    # A single fixed validation fold. No automatic refit on validation rows.
-    search = GridSearchCV(
-        KMeans(init="k-means++", n_init=n_init, algorithm="lloyd", max_iter=300, tol=1e-4),
-        {"n_clusters": ks, "random_state": repeats},
-        cv=fold, scoring=measure, refit=False, n_jobs=1, error_score="raise",
-    )
     with threadpool_limits(limits=1), config_context(working_memory=128):
-        search.fit(X)
-    results = pd.DataFrame(search.cv_results_)
-    runs = pd.DataFrame({
-        "K": results.param_n_clusters.astype(int),
-        "Seed": results.param_random_state.astype(int),
-        "Silhouette": results.mean_test_silhouette,
-        "DB": -results.mean_test_neg_db,
-        "Inertia": -results.mean_test_neg_inertia,
-        "Negative %": results.mean_test_negative_pct,
-        "Smallest %": results.mean_test_min_pct,
-        "Largest %": results.mean_test_max_pct,
-        "Iterations": results.mean_test_iterations.astype(int),
-        "Fit seconds": results.mean_fit_time,
-    })
-    pairs = pd.DataFrame([
-        (k, a, b, adjusted_rand_score(predictions[k, a], predictions[k, b]))
-        for k in ks for a, b in combinations(repeats, 2)
-    ], columns=["K", "Seed A", "Seed B", "ARI"])
-    return runs, pairs, predictions
+        for k in ks:
+            for seed in repeats:
+                model = KMeans(n_clusters=k, init="k-means++", n_init=n_init, random_state=seed)
+                start = perf_counter()
+                model.fit(X_train)
+                seconds = perf_counter() - start
+
+                labels = model.predict(X_val)
+                predictions[k, seed] = pd.Series(labels + 1, index=validation.index, name="Group")
+                sizes = np.bincount(labels, minlength=k)
+                if sizes.min() == 0:
+                    raise ValueError("A candidate has an empty validation group")
+
+                scores = silhouette_samples(X_val, labels)
+                runs.append({
+                    "K": k,
+                    "Seed": seed,
+                    "Silhouette": scores.mean(),
+                    "DB": davies_bouldin_score(X_val, labels),
+                    "Inertia": model.inertia_,  # Training distance to the assigned centers, squared and summed
+                    "Negative %": 100 * (scores < 0).mean(),
+                    "Smallest %": 100 * sizes.min() / len(labels),
+                    "Largest %": 100 * sizes.max() / len(labels),
+                    "Iterations": model.n_iter_,
+                    "Fit seconds": seconds,
+                })
+
+            # For the same K, check whether different seeds group the same bookings together.
+            for a, b in combinations(repeats, 2):
+                ari = adjusted_rand_score(predictions[k, a], predictions[k, b])
+                pairs.append({"K": k, "Seed A": a, "Seed B": b, "ARI": ari})
+
+    return pd.DataFrame(runs), pd.DataFrame(pairs), predictions
