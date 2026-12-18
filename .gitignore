@@ -23,3 +23,6 @@ classification/tests/
 .brud/
 .claude/
 *.stackdump
+
+# Private clustering study notebooks and notes
+/notebooks/self_study/
