@@ -1,0 +1,185 @@
+{
+  "task": "clustering",
+  "features": [
+    "LeadTime",
+    "Adults",
+    "Children",
+    "Babies",
+    "StaysInWeekendNights",
+    "StaysInWeekNights",
+    "MarketSegment",
+    "CustomerType",
+    "Meal",
+    "ReservedRoomType",
+    "IsRepeatedGuest",
+    "PreviousCancellations",
+    "TotalOfSpecialRequests",
+    "ArrivalDateMonth"
+  ],
+  "columns": {
+    "LeadTime": {
+      "kind": "number",
+      "min": 0.0,
+      "max": 629.0,
+      "default": 74.0
+    },
+    "Adults": {
+      "kind": "number",
+      "min": 1.0,
+      "max": 4.0,
+      "default": 2.0
+    },
+    "Children": {
+      "kind": "number",
+      "min": 0.0,
+      "max": 3.0,
+      "default": 0.0
+    },
+    "Babies": {
+      "kind": "number",
+      "min": 0.0,
+      "max": 10.0,
+      "default": 0.0
+    },
+    "StaysInWeekendNights": {
+      "kind": "number",
+      "min": 0.0,
+      "max": 14.0,
+      "default": 1.0
+    },
+    "StaysInWeekNights": {
+      "kind": "number",
+      "min": 0.0,
+      "max": 34.0,
+      "default": 2.0
+    },
+    "MarketSegment": {
+      "kind": "category",
+      "values": [
+        "Online TA",
+        "Offline TA/TO",
+        "Groups",
+        "Direct",
+        "Corporate",
+        "Complementary",
+        "Aviation"
+      ],
+      "counts": [
+        26886,
+        11788,
+        9593,
+        4217,
+        2096,
+        356,
+        175
+      ],
+      "default": "Online TA"
+    },
+    "CustomerType": {
+      "kind": "category",
+      "values": [
+        "Transient",
+        "Transient-Party",
+        "Contract",
+        "Group"
+      ],
+      "counts": [
+        41158,
+        12068,
+        1693,
+        192
+      ],
+      "default": "Transient"
+    },
+    "Meal": {
+      "kind": "category",
+      "values": [
+        "BB",
+        "SC",
+        "HB",
+        "FB"
+      ],
+      "counts": [
+        43288,
+        7355,
+        4463,
+        5
+      ],
+      "default": "BB"
+    },
+    "ReservedRoomType": {
+      "kind": "category",
+      "values": [
+        "A",
+        "D",
+        "F",
+        "E",
+        "B",
+        "G",
+        "C"
+      ],
+      "counts": [
+        43632,
+        8202,
+        1221,
+        1065,
+        635,
+        344,
+        12
+      ],
+      "default": "A"
+    },
+    "IsRepeatedGuest": {
+      "kind": "number",
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.0
+    },
+    "PreviousCancellations": {
+      "kind": "number",
+      "min": 0.0,
+      "max": 21.0,
+      "default": 0.0
+    },
+    "TotalOfSpecialRequests": {
+      "kind": "number",
+      "min": 0.0,
+      "max": 5.0,
+      "default": 0.0
+    },
+    "ArrivalDateMonth": {
+      "kind": "category",
+      "values": [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December"
+      ],
+      "counts": [
+        2727,
+        3583,
+        4624,
+        5278,
+        5867,
+        5622,
+        5587,
+        6012,
+        5165,
+        5118,
+        2662,
+        2866
+      ],
+      "default": "August"
+    }
+  },
+  "source": "training rows only: 55,111 eligible bookings",
+  "eligibility": "at least one adult and at least one night; bookings that fail this are not grouped"
+}

@@ -1,1 +1,215 @@
-[]
+[
+  {
+    "id": "kmeans",
+    "task": "clustering",
+    "variant": "Tuned",
+    "file": "kmeans.joblib",
+    "file_mb": 0.02,
+    "name": "K-Means",
+    "family": "centroid",
+    "visual": "centers",
+    "summary": "Puts each booking in the group whose centre is closest",
+    "params": {
+      "n_clusters": 3,
+      "n_init": 10,
+      "init": "k-means++",
+      "random_state": 42
+    },
+    "selection": "K compared from 2 to 12 on validation bookings (silhouette, Davies-Bouldin, stability across seeds), then preprocessing and feature checks at K = 3 (notebooks 05-09); test set not used",
+    "baseline": {
+      "label": "Default K-Means (8 groups)",
+      "Silhouette": 0.1369602430301289,
+      "DaviesBouldin": 2.0353992049837535,
+      "NegativePct": 7.701812191103789
+    },
+    "groups": [
+      {
+        "number": 1,
+        "key": "short",
+        "name": "Short stays booked close to arrival",
+        "bookings": 17073,
+        "share": 0.3097929632922647,
+        "lead_median": 18.0,
+        "nights_median": 2.0,
+        "adults_mean": 1.5150822936800796,
+        "kids_pct": 4.346043460434604,
+        "requests_pct": 23.305804486616292,
+        "online_ta_pct": 38.07180928952147,
+        "repeated_pct": 5.769343407719791,
+        "weekend_pct": 23.103147852752496,
+        "top_segment": "Online TA",
+        "top_meal": "BB",
+        "canceled_pct": 34.8972061149183,
+        "adr_mean": 102.39734843477737
+      },
+      {
+        "number": 2,
+        "key": "advance",
+        "name": "Booked well in advance",
+        "bookings": 19440,
+        "share": 0.3527426466585618,
+        "lead_median": 176.0,
+        "nights_median": 3.0,
+        "adults_mean": 1.8936728395061728,
+        "kids_pct": 3.45679012345679,
+        "requests_pct": 11.712962962962962,
+        "online_ta_pct": 21.579218106995885,
+        "repeated_pct": 0.6893004115226338,
+        "weekend_pct": 23.91960443299405,
+        "top_segment": "Offline TA/TO",
+        "top_meal": "BB",
+        "canceled_pct": 59.00205761316872,
+        "adr_mean": 97.30399628444627
+      },
+      {
+        "number": 3,
+        "key": "requests",
+        "name": "Online TA bookings with special requests",
+        "bookings": 18598,
+        "share": 0.3374643900491735,
+        "lead_median": 61.0,
+        "nights_median": 4.0,
+        "adults_mean": 2.1227013657382514,
+        "kids_pct": 11.802344338100871,
+        "requests_pct": 83.50897946015701,
+        "online_ta_pct": 87.05774814496182,
+        "repeated_pct": 0.5323153027207227,
+        "weekend_pct": 27.515571922355047,
+        "top_segment": "Online TA",
+        "top_meal": "BB",
+        "canceled_pct": 30.169910743090654,
+        "adr_mean": 122.36748029795964
+      }
+    ],
+    "test": {
+      "Silhouette": 0.14532824033218814,
+      "DaviesBouldin": 1.9995885071899024,
+      "NegativePct": 7.199341021416804
+    },
+    "test_rows": 12140,
+    "reported_test": {
+      "Silhouette": 0.14533,
+      "DaviesBouldin": 1.99959,
+      "NegativePct": 7.2
+    },
+    "training_rows": 55111,
+    "training_time_s": 4.78,
+    "inputs_transformed": 32,
+    "verified": {
+      "against": "general clustering/src/kmeans_gmm (same settings, fitted in this export)",
+      "same_share": 1.0,
+      "max_probability_difference": null
+    },
+    "single_prediction_ms": 9.5,
+    "sklearn_version": "1.8.0",
+    "converged": true,
+    "exported_at": "2026-12-18 19:35"
+  },
+  {
+    "id": "gmm",
+    "task": "clustering",
+    "variant": "Tuned",
+    "file": "gmm.joblib",
+    "file_mb": 0.0,
+    "name": "Gaussian mixture (GMM)",
+    "family": "mixture",
+    "visual": "probabilities",
+    "summary": "Gives each booking a probability of belonging to each group",
+    "params": {
+      "n_components": 3,
+      "covariance_type": "spherical",
+      "reg_covar": 0.1,
+      "n_init": 3,
+      "random_state": 42
+    },
+    "selection": "Staged search over components, covariance type and regularisation on validation bookings (notebooks 13-14); test set not used",
+    "baseline": {
+      "label": "Default GMM (3 components, full covariance)",
+      "Silhouette": 0.048526901962890855,
+      "DaviesBouldin": 3.9379270925449745,
+      "NegativePct": 28.72322899505766
+    },
+    "groups": [
+      {
+        "number": 1,
+        "key": "advance",
+        "name": "Booked well in advance",
+        "bookings": 26638,
+        "share": 0.48335178095117126,
+        "lead_median": 143.0,
+        "nights_median": 3.0,
+        "adults_mean": 1.938433816352579,
+        "kids_pct": 4.471056385614536,
+        "requests_pct": 14.062617313612133,
+        "online_ta_pct": 31.477588407538104,
+        "repeated_pct": 0.5405811247090622,
+        "weekend_pct": 24.569612281538635,
+        "top_segment": "Offline TA/TO",
+        "top_meal": "BB",
+        "canceled_pct": 57.21901043621893,
+        "adr_mean": 100.90202905641912
+      },
+      {
+        "number": 2,
+        "key": "short",
+        "name": "Short stays booked close to arrival",
+        "bookings": 13379,
+        "share": 0.2427646023479886,
+        "lead_median": 13.0,
+        "nights_median": 1.0,
+        "adults_mean": 1.3903879213693102,
+        "kids_pct": 4.155766499738396,
+        "requests_pct": 27.408625457807013,
+        "online_ta_pct": 38.95657373495777,
+        "repeated_pct": 7.242693773824651,
+        "weekend_pct": 22.807354507780552,
+        "top_segment": "Online TA",
+        "top_meal": "BB",
+        "canceled_pct": 29.209955901038942,
+        "adr_mean": 102.49483301195525
+      },
+      {
+        "number": 3,
+        "key": "requests",
+        "name": "Online TA bookings with special requests",
+        "bookings": 15094,
+        "share": 0.2738836167008401,
+        "lead_median": 54.0,
+        "nights_median": 3.0,
+        "adults_mean": 2.1147475818205907,
+        "kids_pct": 12.336027560620114,
+        "requests_pct": 95.22989267258514,
+        "online_ta_pct": 88.04160593613356,
+        "repeated_pct": 0.6956406519146681,
+        "weekend_pct": 27.265591106677135,
+        "top_segment": "Online TA",
+        "top_meal": "BB",
+        "canceled_pct": 25.765204717106133,
+        "adr_mean": 123.02833077999068
+      }
+    ],
+    "test": {
+      "Silhouette": 0.15154538794628983,
+      "DaviesBouldin": 2.014196519911241,
+      "NegativePct": 1.6392092257001647
+    },
+    "test_rows": 12140,
+    "reported_test": {
+      "Silhouette": 0.15155,
+      "DaviesBouldin": 2.0142,
+      "NegativePct": 1.64
+    },
+    "training_rows": 55111,
+    "training_time_s": 1.83,
+    "inputs_transformed": 32,
+    "verified": {
+      "against": "general clustering/src/kmeans_gmm (same settings, fitted in this export)",
+      "same_share": 1.0,
+      "max_probability_difference": 0.0
+    },
+    "single_prediction_ms": 11.6,
+    "sklearn_version": "1.8.0",
+    "converged": true,
+    "exported_at": "2026-12-18 19:35"
+  }
+]

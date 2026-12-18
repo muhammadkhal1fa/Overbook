@@ -299,5 +299,54 @@ class Classification(unittest.TestCase):
         self.assertIn("Predicted cancellation probability", dl.text.splitlines()[0])
 
 
+class Clustering(unittest.TestCase):
+    """The re-saved K-Means and GMM give the report's groups and scores, and the clustering API answers as the pages expect."""
+    CLU = "clustering"
+    REPORT = {"kmeans": (0.14533, 1.99959), "gmm": (0.15155, 2.01420)}  # test silhouette, Davies-Bouldin
+    H2_GROUPS = {"kmeans": {"short": 23722, "advance": 28540, "requests": 26410},
+                 "gmm": {"advance": 38649, "short": 18624, "requests": 21399}}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.client = TestClient(app)
+
+    def test_registry_matches_report(self):
+        models = {m["id"]: m for m in predictor.models(self.CLU)}
+        self.assertEqual(list(models), ["kmeans", "gmm"])
+        for mid, (sil, db) in self.REPORT.items():
+            m = models[mid]
+            self.assertAlmostEqual(m["test"]["Silhouette"], sil, places=5)
+            self.assertAlmostEqual(m["test"]["DaviesBouldin"], db, places=5)
+            self.assertEqual(m["verified"]["same_share"], 1.0)
+            self.assertEqual(m["training_rows"], 55111)
+            self.assertEqual({g["key"] for g in m["groups"]}, {"advance", "short", "requests"})
+
+    def test_whole_h2_file(self):
+        body = (PROJECT / "data" / "H2.csv").read_bytes()
+        d = self.client.post("/api/datasets", content=body, headers={"X-Filename": "H2.csv"}).json()
+        for mid, sizes in self.H2_GROUPS.items():
+            f = self.client.post(f"/api/{self.CLU}/{mid}/file/{d['id']}").json()
+            self.assertEqual((f["rows"], f["grouped"]), (79330, 78672))
+            self.assertEqual({g["key"]: g["bookings"] for g in f["groups"]}, sizes)
+            self.assertAlmostEqual(f["seen_in_training"], 55111 / 78672, places=6)
+            self.assertEqual(len(f["by_month"]), 12)
+            dl = self.client.get(f["download"])
+            self.assertEqual(dl.status_code, 200)
+            self.assertTrue(dl.text.splitlines()[0].split(",")[-1 if mid == "kmeans" else -4].startswith("Group"))
+
+    def test_live_booking_and_what_if(self):
+        g = self.client.post(f"/api/{self.CLU}/gmm/predict", json={"booking": {}}).json()
+        self.assertEqual(g["key"], "advance")
+        self.assertAlmostEqual(sum(p["p"] for p in g["probabilities"]), 1.0, places=6)
+        k = self.client.post(f"/api/{self.CLU}/kmeans/predict", json={"booking": {"TotalOfSpecialRequests": 2}}).json()
+        self.assertEqual(k["key"], "requests")
+        self.assertEqual(k["key"], min(k["distances"], key=lambda x: x["d"])["key"])
+        none = self.client.post(f"/api/{self.CLU}/gmm/predict",
+                                json={"booking": {"StaysInWeekNights": 0, "StaysInWeekendNights": 0}}).json()
+        self.assertFalse(none["grouped"])
+        w = self.client.post(f"/api/{self.CLU}/kmeans/whatif", json={"booking": {}, "feature": "LeadTime"}).json()
+        self.assertEqual(len(w["x"]), len(w["groups"]))
+
+
 if __name__ == "__main__":
     unittest.main()

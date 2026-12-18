@@ -30,13 +30,14 @@ APP_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP_DIR))
 from backend.core import predictor  # noqa: E402
 
-EXPORTERS = {"regression": "regression/export.py", "classification": "classification/src/step7_export.py"}
+EXPORTERS = {"regression": "regression/export.py", "classification": "classification/src/step7_export.py",
+             "clustering": "general clustering/export_for_app.py"}
 
 
 def cmd_export(args):
     script = EXPORTERS.get(args.task)
     if not script:
-        sys.exit(f"Export for '{args.task}' is not available yet (only regression and classification).")
+        sys.exit(f"Export for '{args.task}' is not available.")
     extra = []
     if args.task == "classification":
         for flag, value in (("--variant", args.variant), ("--threshold", args.threshold),
