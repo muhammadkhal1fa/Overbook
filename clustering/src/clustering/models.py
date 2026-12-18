@@ -3,8 +3,8 @@ import pandas as pd
 from sklearn.cluster import DBSCAN, AgglomerativeClustering
 from sklearn.metrics import silhouette_score, davies_bouldin_score
 
-from src.clustering.pipeline import run_preprocessing
-from src.clustering.plots import plot_dendrogram, plot_pca
+from Overbook.clustering.src.clustering.pipeline import run_preprocessing
+from Overbook.clustering.src.clustering.plots import plot_dendrogram, plot_pca
 
 
 def get_scores(x, labels):
