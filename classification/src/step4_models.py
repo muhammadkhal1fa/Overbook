@@ -17,6 +17,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from sklearn.decomposition import PCA
+from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
@@ -34,6 +36,9 @@ VARIANT_NAMES = (
     "xgboost_tuned",
 )
 
+DIMREDUCE_VARIANTS = ("lgbm_pca", "lgbm_lda")
+ALL_VARIANTS = VARIANT_NAMES + DIMREDUCE_VARIANTS
+
 FAMILIES = ("linear", "bagging", "boosting")
 
 FAMILY = {
@@ -45,6 +50,8 @@ FAMILY = {
     "lgbm_tuned": "boosting",
     "xgboost_baseline": "boosting",
     "xgboost_tuned": "boosting",
+    "lgbm_pca": "boosting",
+    "lgbm_lda": "boosting",
 }
 
 PREPROCESSING = {
@@ -56,6 +63,8 @@ PREPROCESSING = {
     "lgbm_tuned": "native_cat",
     "xgboost_baseline": "native_cat",
     "xgboost_tuned": "native_cat",
+    "lgbm_pca": "scaled_ohe",
+    "lgbm_lda": "scaled_ohe",
 }
 
 # Best hyperparameters found by ``python classification/run.py tune``.
@@ -192,23 +201,40 @@ def build_model(name: str, seed: int = 42) -> Any:
 
 
 def build_pipeline(name: str, seed: int = 42) -> Pipeline:
-    """Create a complete unfitted ``Pipeline(preprocess -> model)`` for ``name``.
+    """Create a complete unfitted pipeline for ``name``.
 
     Args:
-        name: Variant identifier in ``VARIANT_NAMES``.
-        seed: Random seed forwarded to ``build_model``.
+        name: Variant identifier in ``VARIANT_NAMES`` or ``DIMREDUCE_VARIANTS``.
+        seed: Random seed forwarded to ``build_model`` (and ``PCA`` when applicable).
 
     Returns:
         Unfitted scikit-learn ``Pipeline`` pairing the variant's matching
-        ``build_preprocessor`` branch with its classifier. Raises ``ValueError``
-        if ``name`` is not in ``VARIANT_NAMES``.
+        ``build_preprocessor`` branch (plus an optional dimensionality-reduction
+        step for ``lgbm_pca`` and ``lgbm_lda``) with its classifier. Raises
+        ``ValueError`` if ``name`` is not in ``ALL_VARIANTS``.
 
     Invariant:
         Bundling feature engineering, preprocessing, and estimator in one
         ``Pipeline`` enforces zero train/serve skew when serialised and served.
     """
+    if name == "lgbm_pca":
+        return Pipeline(
+            [
+                ("prep", build_preprocessor("scaled_ohe")),
+                ("reduce", PCA(n_components=0.95, random_state=seed).set_output(transform="pandas")),
+                ("model", build_model("lgbm_tuned", seed)),
+            ]
+        )
+    if name == "lgbm_lda":
+        return Pipeline(
+            [
+                ("prep", build_preprocessor("scaled_ohe")),
+                ("reduce", LinearDiscriminantAnalysis(n_components=1).set_output(transform="pandas")),
+                ("model", build_model("lgbm_tuned", seed)),
+            ]
+        )
     if name not in VARIANT_NAMES:
-        raise ValueError(f"unknown variant: {name}; expected one of {VARIANT_NAMES}")
+        raise ValueError(f"unknown variant: {name}; expected one of {ALL_VARIANTS}")
     return Pipeline(
         [
             ("preprocess", build_preprocessor(PREPROCESSING[name])),

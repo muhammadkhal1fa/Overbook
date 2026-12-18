@@ -3,6 +3,7 @@ import { ICONS, api, dataset, dec, empty, esc, eur, head, loading, modelIcon, pc
 
 /* Models scored on a random split (registry "evaluation.split") are labelled and never ranked against the others. */
 export const randomSplit = (m) => (m.evaluation || {}).split === "random";
+const variantTone = (v) => (v === "Tuned" ? " accent" : (v === "PCA" || v === "LDA" ? " warm" : ""));
 
 export function modelCard(task, m) {
   const clf = task === "classification", rs = randomSplit(m);
@@ -21,7 +22,7 @@ export function modelCard(task, m) {
     : (rs ? `${m.validation.folds}-fold CV MAE ${eur(m.validation.MAE)}` : `Validation MAE ${eur(m.validation && m.validation.MAE)}`);
   return `<a class="model-card" href="#/${task}/${encodeURIComponent(m.id)}">
     <div class="model-icon">${modelIcon(m)}</div>
-    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="model-name">${esc(m.name)}</span><span class="pill${m.variant === "Baseline" ? "" : " accent"}">${esc(m.variant)}</span>${clf && m.default ? `<span class="pill good">Champion</span>` : ""}${rs ? `<span class="pill warm" title="${esc(m.evaluation.note)}">not comparable</span>` : ""}</div>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="model-name">${esc(m.name)}</span><span class="pill${variantTone(m.variant)}">${esc(m.variant)}</span>${clf && m.default ? `<span class="pill good">Champion</span>` : ""}${rs ? `<span class="pill warm" title="${esc(m.evaluation.note)}">not comparable</span>` : ""}</div>
     <div class="model-sum">${esc(m.summary || "")}</div>
     ${dataset.id() ? `<div class="model-stats">${stats}</div>` : ""}
     <div class="model-foot"><span class="muted">${dataset.id() ? foot : "Scores appear after you upload a file"}</span>

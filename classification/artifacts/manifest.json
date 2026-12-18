@@ -1,7 +1,7 @@
 {
   "task": "classification",
   "target": "IsCanceled",
-  "generated_at": "2026-12-18T12:11:59.758737+00:00",
+  "generated_at": "2026-12-18T19:33:27.853077+00:00",
   "models": {
     "lgbm_tuned": {
       "artifact": "lgbm_tuned.joblib",
@@ -113,6 +113,34 @@
       "cv_f1": 0.6830094106321887,
       "cv_brier": 0.1744194791373113,
       "cv_log_loss": 0.5253131114064925,
+      "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05"
+    },
+    "lgbm_pca": {
+      "artifact": "lgbm_pca.joblib",
+      "sha256": "8826da268accf4de4dd8dd591923e1b4b5c4a93544988a0d2dd2e9b0d39428a0",
+      "algorithm": "LGBMClassifier",
+      "threshold": 0.3235345755963347,
+      "features": 17,
+      "rows": 63073,
+      "sklearn_version": "1.8.0",
+      "cv_roc_auc": 0.807640099105128,
+      "cv_f1": 0.6908049677233528,
+      "cv_brier": 0.16946046934133757,
+      "cv_log_loss": 0.5070432159912578,
+      "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05"
+    },
+    "lgbm_lda": {
+      "artifact": "lgbm_lda.joblib",
+      "sha256": "a7b11261b3b4107bb47a4e2b114b3c0bc4d9196cb91c1b37167d89717c63612d",
+      "algorithm": "LGBMClassifier",
+      "threshold": 0.33558285486277933,
+      "features": 17,
+      "rows": 63073,
+      "sklearn_version": "1.8.0",
+      "cv_roc_auc": 0.782099784751155,
+      "cv_f1": 0.6734365772032286,
+      "cv_brier": 0.1793022931720632,
+      "cv_log_loss": 0.5349466338090967,
       "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05"
     }
   }

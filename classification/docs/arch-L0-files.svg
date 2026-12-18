@@ -1242,10 +1242,6 @@ opened. The complete license is preserved in
           <path data-graph-role="automatic-crossover-underlay" d="M 487.75 192 L 487.75 150" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
           <path data-edge-from="cli_main" data-edge-to="step7_export" data-edge-label="export" data-edge-key="3" data-edge-id="cli-to-step7" data-composition-points="487.75,192;487.75,150" data-composition-crossover="halo" data-composition-independent="true" d="M 487.75 192 L 487.75 150" class="a-default" data-animate="edge" style="--step: 3;" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
-        <g data-graph-role="automatic-crossover" style="--step:4">
-          <path data-graph-role="automatic-crossover-underlay" d="M 377.25 221 L 246.75 221 Q 238.75 221 238.75 213 L 238.75 150" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="cli_main" data-edge-to="step8_report" data-edge-label="report" data-edge-key="4" data-edge-id="cli-to-step8" data-composition-points="377.25,221;238.75,221;238.75,150" data-composition-crossover="halo" data-composition-independent="true" d="M 377.25 221 L 246.75 221 Q 238.75 221 238.75 213 L 238.75 150" class="a-default" data-animate="edge" style="--step: 4;" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        </g>
         <g data-graph-role="automatic-crossover" style="--step:5">
           <path data-graph-role="automatic-crossover-underlay" d="M 743.75 420 L 743.75 378" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
           <path data-edge-from="step1_schema" data-edge-to="step2_data" data-edge-label="BANNED + keys" data-edge-key="5" data-edge-id="s1-to-s2" data-composition-points="743.75,420;743.75,378" data-composition-crossover="halo" data-composition-independent="true" d="M 743.75 420 L 743.75 378" class="a-security" data-animate="edge" style="--step: 5;" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
@@ -1277,14 +1273,6 @@ opened. The complete license is preserved in
         <g data-graph-role="automatic-crossover" style="--step:12">
           <path data-graph-role="automatic-crossover-underlay" d="M 78 904 L 68 904 Q 60 904 60 896 L 60 275 Q 60 267 68 267 L 366.25 267 Q 374.25 267 374.25 259 L 374.25 182 Q 374.25 174 382.25 174 L 457.75 174 Q 465.75 174 465.75 166 L 465.75 150" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
           <path data-edge-from="artifacts_dir" data-edge-to="step7_export" data-edge-label="verify SHA-256" data-edge-key="12" data-edge-id="art-to-s7" data-composition-points="78,904;60,904;60,267;374.25,267;374.25,174;465.75,174;465.75,150" data-composition-crossover="halo" data-composition-independent="true" d="M 78 904 L 68 904 Q 60 904 60 896 L 60 275 Q 60 267 68 267 L 366.25 267 Q 374.25 267 374.25 259 L 374.25 182 Q 374.25 174 382.25 174 L 457.75 174 Q 465.75 174 465.75 166 L 465.75 150" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        </g>
-        <g data-graph-role="automatic-crossover" style="--step:13">
-          <path data-graph-role="automatic-crossover-underlay" d="M 171 868 L 171 606 Q 171 598 163 598 L 64 598 Q 56 598 56 590 L 56 182 Q 56 174 64 174 L 202.75 174 Q 210.75 174 210.75 166 L 210.75 150" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="artifacts_dir" data-edge-to="step8_report" data-edge-label="manifest + audit" data-edge-key="13" data-edge-id="art-to-s8" data-composition-points="171,868;171,598;56,598;56,174;210.75,174;210.75,150" data-composition-crossover="halo" data-composition-independent="true" d="M 171 868 L 171 606 Q 171 598 163 598 L 64 598 Q 56 598 56 590 L 56 182 Q 56 174 64 174 L 202.75 174 Q 210.75 174 210.75 166 L 210.75 150" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        </g>
-        <g data-graph-role="automatic-crossover" style="--step:14">
-          <path data-graph-role="automatic-crossover-underlay" d="M 224.75 150 L 224.75 403 Q 224.75 411 232.75 411 L 320.5 411 Q 328.5 411 328.5 419 L 328.5 517 Q 328.5 525 320.5 525 L 286.7 525 Q 278.7 525 278.7 533 L 278.7 818 Q 278.7 826 286.7 826 L 466 826 Q 474 826 474 834 L 474 868" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="step8_report" data-edge-to="docs_dir" data-edge-label="write report" data-edge-key="14" data-edge-id="s8-to-docs" data-composition-points="224.75,150;224.75,411;328.5,411;328.5,525;278.7,525;278.7,826;474,826;474,868" data-composition-crossover="halo" data-composition-independent="true" d="M 224.75 150 L 224.75 403 Q 224.75 411 232.75 411 L 320.5 411 Q 328.5 411 328.5 419 L 328.5 517 Q 328.5 525 320.5 525 L 286.7 525 Q 278.7 525 278.7 533 L 278.7 818 Q 278.7 826 286.7 826 L 466 826 Q 474 826 474 834 L 474 868" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:15">
           <path data-graph-role="automatic-crossover-underlay" d="M 558.75 134 L 874 134 Q 882 134 882 142 L 882 868" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -1413,18 +1401,6 @@ opened. The complete license is preserved in
         <text x="480.75" y="142" class="t-backend" font-size="7" text-anchor="middle">syncs app models</text>
         </g>
 
-        <g id="node-step8_report" data-node-id="step8_report" data-node-label="step8_report.py" tabindex="0" role="button" aria-label="Focus step8_report.py, Markdown report builder, Offline Pipeline Modules (classification/)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Markdown report builder" data-node-tag="reads disk results" data-node-context="Offline Pipeline Modules (classification/)">
-          <title>step8_report.py · Markdown report builder · Offline Pipeline Modules (classification/) · reads disk results</title>
-          <rect x="139.75" y="78" width="156" height="72" rx="8" class="c-mask"/>
-          <rect x="139.75" y="78" width="156" height="72" rx="8" class="c-backend" data-animate="node" style="--step: 5; --flow-node-name: archify-relay-node-6;" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(145.75 84) scale(0.6875)">
-            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
-          </g>
-          <text data-node-label="" x="217.75" y="112" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">step8_report.py</text>
-        <text x="217.75" y="128" class="t-muted" font-size="10.5" text-anchor="middle">Markdown report builder</text>
-        <text x="217.75" y="142" class="t-backend" font-size="7" text-anchor="middle">reads disk results</text>
-        </g>
-
         <g id="node-artifacts_dir" data-node-id="artifacts_dir" data-node-label="classification/artifacts/" tabindex="0" role="button" aria-label="Focus classification/artifacts/, 8 .joblib + final_audit.json, Artifacts, Contract &amp; Documentation" aria-pressed="false" data-node-kind="database" data-node-sublabel="8 .joblib + final_audit.json" data-node-tag="manifest.json" data-node-context="Artifacts, Contract &amp; Documentation">
           <title>classification/artifacts/ · 8 .joblib + final_audit.json · Artifacts, Contract &amp; Documentation · manifest.json</title>
           <rect x="78" y="868" width="228" height="72" rx="8" class="c-mask"/>
@@ -1535,10 +1511,6 @@ opened. The complete license is preserved in
           <rect x="493.75" y="164" width="38.8" height="14" rx="3" class="c-mask"/>
           <text x="513.15" y="174" class="t-edge-default" font-size="10" font-weight="500" textLength="34.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">export</text>
         </g>
-        <g data-edge-from="cli_main" data-edge-to="step8_report" data-edge-label="report" data-edge-key="4" data-edge-id="cli-to-step8">
-          <rect x="288.6" y="201" width="38.8" height="14" rx="3" class="c-mask"/>
-          <text x="308" y="211" class="t-edge-default" font-size="10" font-weight="500" textLength="34.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">report</text>
-        </g>
         <g data-edge-from="step1_schema" data-edge-to="step2_data" data-edge-label="BANNED + keys" data-edge-key="5" data-edge-id="s1-to-s2">
           <rect x="665.3499999999999" y="392" width="72.4" height="14" rx="3" class="c-mask"/>
           <text x="701.55" y="402" class="t-edge-security" font-size="10" font-weight="500" textLength="68.4" lengthAdjust="spacingAndGlyphs" text-anchor="middle">BANNED + keys</text>
@@ -1570,14 +1542,6 @@ opened. The complete license is preserved in
         <g data-edge-from="artifacts_dir" data-edge-to="step7_export" data-edge-label="verify SHA-256" data-edge-key="12" data-edge-id="art-to-s7">
           <rect x="117.62868852459019" y="292.6666666666663" width="77.2" height="14" rx="3" class="c-mask"/>
           <text x="156.22868852459018" y="302.6666666666663" class="t-edge-default" font-size="10" font-weight="500" textLength="73.2" lengthAdjust="spacingAndGlyphs" text-anchor="middle">verify SHA-256</text>
-        </g>
-        <g data-edge-from="artifacts_dir" data-edge-to="step8_report" data-edge-label="manifest + audit" data-edge-key="13" data-edge-id="art-to-s8">
-          <rect x="78.19999999999999" y="793.5" width="86.8" height="14" rx="3" class="c-mask"/>
-          <text x="121.6" y="803.5" class="t-edge-default" font-size="10" font-weight="500" textLength="82.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">manifest + audit</text>
-        </g>
-        <g data-edge-from="step8_report" data-edge-to="docs_dir" data-edge-label="write report" data-edge-key="14" data-edge-id="s8-to-docs">
-          <rect x="242.825" y="391" width="67.6" height="14" rx="3" class="c-mask"/>
-          <text x="276.625" y="401" class="t-edge-default" font-size="10" font-weight="500" textLength="63.599999999999994" lengthAdjust="spacingAndGlyphs" text-anchor="middle">write report</text>
         </g>
         <g data-edge-from="step7_export" data-edge-to="app_models_dir" data-edge-label="copy .joblib + JSON/npy" data-edge-key="15" data-edge-id="s7-to-appm">
           <rect x="660.175" y="114" width="120.39999999999999" height="14" rx="3" class="c-mask"/>

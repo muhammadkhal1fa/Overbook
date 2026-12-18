@@ -35,7 +35,7 @@ Following model freeze and SHA-256 verification (`lock_verified: true`), the sin
 
 ### 2.1 Ordered Package Layout (Level 0)
 
-The `classification/` package is structured as an ordered, single-responsibility sequence (`classification/src/step1_schema.py` through `step8_report.py`), orchestrated through one unified CLI entrypoint (`classification/main.py`). Training artifacts and frozen holdout records reside in `classification/artifacts/`, documentation and Archify diagrams live in `classification/docs/`, and the exported runtime contract sits in `application/models/classification/`.
+The `classification/` package is structured as an ordered, single-responsibility sequence (`classification/src/step1_schema.py` through `step7_export.py`), orchestrated through one unified CLI entrypoint (`classification/main.py`). Training artifacts and frozen holdout records reside in `classification/artifacts/`, documentation and Archify diagrams live in `classification/docs/`, and the exported runtime contract sits in `application/models/classification/`.
 
 ![Level 0 Complete File and Module Map](arch-L0-files.svg)
 
@@ -47,7 +47,7 @@ The classification system enforces a hard architectural boundary between **offli
 
 This separation guarantees **zero train/serve skew** across three execution surfaces:
 
-1. **Offline Pipeline (`classification/main.py` & `classification/src/step1..step8`):** `step1_schema.py` defines the 17 pre-booking fields, 16-column `BANNED` firewall, and grouping keys. `step2_data.py` (`main.py prepare`) ingests `H2.csv`, drops impossible PMS glitches, and writes read-only SHA-256-locked splits (`train.csv`, `holdout.csv`). `step3_features.py` and `step4_models.py` define the canonical preprocessing branches and 8 model variants. `step5_experiments.py` orchestrates Optuna tuning (`tune`), 15-fold paired evaluation (`matrix`), PCA/LDA diagnostics (`dimreduce`), OOF calibration and thresholding (`sweep`), and the single-use holdout check (`audit --confirm-final`). `step8_report.py` (`main.py report`) summarizes disk outputs.
+1. **Offline Pipeline (`classification/main.py` & `classification/src/step1..step7`):** `step1_schema.py` defines the 17 pre-booking fields, 16-column `BANNED` firewall, and grouping keys. `step2_data.py` (`main.py prepare`) ingests `H2.csv`, drops impossible PMS glitches, and writes read-only SHA-256-locked splits (`train.csv`, `holdout.csv`). `step3_features.py` and `step4_models.py` define the canonical preprocessing branches and 8 model variants. `step5_experiments.py` orchestrates Optuna tuning (`tune`), 15-fold paired evaluation (`matrix`), PCA/LDA diagnostics (`dimreduce`), OOF calibration and thresholding (`sweep`), and the single-use holdout check (`audit --confirm-final`).
 2. **Frozen Export Contract (`application/models/classification/`):** `step6_serve.py` (`main.py train`) evaluates 5-fold OOF metrics and fits each of the 8 model variants on all `63,073` development rows into `classification/artifacts/*.joblib` and `manifest.json`. `step7_export.py` (`main.py export`) verifies SHA-256 digests before exporting all 8 `.joblib` pipelines, model metadata separating `cv` from `test` (`registry.json`), training-only UI schema defaults (`input_schema.json`), and training-row hashes (`training_rows.npy`).
 3. **Live Application (`application/`):** The shared `application/backend/core/predictor.py` contract loads the frozen `.joblib` pipelines into the FastAPI backend (`server.py`), the interactive browser workbench (`task.js`, `classification.js`), and the CLI (`application/main.py`). Incoming JSON payloads or raw H2-formatted CSV uploads pass through the exact same `normalise_frame`, `add_features`, `SimpleImputer`, and `RareCategoryGrouper` steps baked inside each pipeline.
 
@@ -341,7 +341,7 @@ Through the shared `application/backend/core/predictor.py` adapter, the applicat
 
 ### 9.2 Automated Verification (`49` Passing Tests, Zero Classification Warnings)
 
-The full verification suite passes cleanly after the `src/step1..step8` reorganization and 8-model export:
+The full verification suite passes cleanly after the `src/step1..step7` reorganization and 8-model export:
 
 - **Classification test suite (`30` tests across 6 files in `classification/tests/`):** `test_data_leakage.py`, `test_dimreduce.py`, `test_preprocessing.py`, `test_report.py`, `test_serve.py`, and `test_unified_upgrades.py` verify the 16-column `BANNED` firewall, 0-overlap coarse-grouped split, `ArrivalDateYear` exclusion, `RareCategoryGrouper` `"Missing"` vs. `"__OTHER__"` separation, `joblib` round-trip equivalence, exact F1 threshold selection, and end-to-end CLI pipelines.
 - **Application test suite (`19` tests in `application/tests/test_app.py`):** Verifies registration and inference across all 8 classification models (4 tuned + 4 baseline), raw H2 CSV scoring, `Company`-to-`IsCompany` derivation, live single-booking JSON prediction, and FastAPI endpoints.

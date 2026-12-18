@@ -14,7 +14,6 @@ Pipeline stages:
   3. Serving & export    train      Fit a model variant on train.csv and save artifact + manifest.
                          predict    Score pre-booking JSON/CSV rows with a saved artifact.
                          export     Package frozen artifacts into application/models/classification/.
-  4. Reporting           report     Generate the markdown summary report from disk outputs.
 """
 from __future__ import annotations
 
@@ -42,15 +41,12 @@ HELP_EPILOG = """pipeline stages and subcommands:
     predict     Score bookings (JSON or CSV) using a saved .joblib artifact
     export      Verify SHA-256 and export frozen models to application/models/classification/
 
-  reporting:
-    report      Write pipeline report markdown from saved results and artifacts
-
 Run `python classification/main.py <command> --help` for command-specific options.
 """
 
 RUN_COMMANDS = ("tune", "matrix", "dimreduce", "sweep", "audit")
 SERVE_COMMANDS = ("train", "predict")
-ALL_COMMANDS = ("prepare", *RUN_COMMANDS, *SERVE_COMMANDS, "export", "report")
+ALL_COMMANDS = ("prepare", *RUN_COMMANDS, *SERVE_COMMANDS, "export")
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -99,11 +95,6 @@ def main(argv: list[str] | None = None) -> int:
         return int(serve_main([command, *rest]) or 0)
     if command == "export":
         return _run_export(rest)
-    if command == "report":
-        from classification.src.step8_report import main as report_main
-
-        report_argv = rest if (rest and rest[0] == "write-report") else ["write-report", *rest]
-        return int(report_main(report_argv) or 0)
 
     parser.error(f"unknown command '{command}' (choose from: {', '.join(ALL_COMMANDS)})")
     return 2

@@ -23,7 +23,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from classification.src.step2_data import sha256_file
-from classification.src.step4_models import VARIANT_NAMES, build_pipeline
+from classification.src.step4_models import DIMREDUCE_VARIANTS, VARIANT_NAMES, build_pipeline
 from classification.src.step5_experiments import block_bootstrap_ci, compute_all_views, find_f1_threshold
 from classification.src.step1_schema import PREBOOKING_COLUMNS, TARGET, assert_no_leakage, coarse_group_key, fine_group_key
 
@@ -253,7 +253,7 @@ def main(argv=None):
     p.add_argument("--data", default=str(ROOT / "data" / "processed" / "train.csv"))
     p.add_argument("--seed", type=int, default=SEED)
     p.add_argument("--out-dir", default=str(DEFAULT_ARTIFACT_DIR))
-    p.add_argument("--variant", choices=list(VARIANT_NAMES), default="lgbm_tuned")
+    p.add_argument("--variant", choices=list((*VARIANT_NAMES, *DIMREDUCE_VARIANTS)), default="lgbm_tuned")
     p.add_argument("--threshold", type=float, default=None, help="Optional fixed decision threshold (defaults to OOF F1-optimal).")
     p.add_argument("--no-save", action="store_true")
     p.set_defaults(func=cmd_train)

@@ -7,7 +7,7 @@ Binary classification predicting `IsCanceled` (Canceled or No-Show vs. Check-Out
 ```text
 classification/
 ├── main.py                      unified CLI entrypoint for all pipeline stages
-├── src/                         ordered pipeline package (step1..step8)
+├── src/                         ordered pipeline package (step1..step7)
 │   ├── __init__.py
 │   ├── step1_schema.py          pre-booking columns, leakage firewall (BANNED), grouping keys
 │   ├── step2_data.py            H2 cleaning, glitch filter, coarse-grouped train/holdout split
@@ -15,8 +15,7 @@ classification/
 │   ├── step4_models.py          8 variants across 4 families (logreg, rf, lgbm, xgboost)
 │   ├── step5_experiments.py     Optuna tuning, 3x5 CV matrix, PCA/LDA dimreduce, sweep, audit
 │   ├── step6_serve.py           fit on train.csv, save compressed .joblib + manifest, local predict
-│   ├── step7_export.py          SHA-256 verified export to application/models/classification/
-│   └── step8_report.py          render pipeline markdown summary from disk results
+│   └── step7_export.py          SHA-256 verified export to application/models/classification/
 ├── docs/                        visual project map, reports, interactive evidence, and diagrams
 │   ├── MASTER-CLASSIFICATION.html  complete interactive defense & explanation hub (start here)
 │   ├── PROJECT-MAP.html         offline visual map of classification/ + application/
@@ -56,9 +55,8 @@ python classification/main.py train --data data/processed/train.csv --variant lg
 python classification/main.py audit --confirm-final --variant lgbm_tuned --threshold 0.366686
 python classification/main.py export --variant lgbm_tuned --threshold 0.366686
 
-# 4. Score a single booking or generate the markdown summary
+# 4. Score a single booking
 python classification/main.py predict --json '{"LeadTime": 30, ...}'
-python classification/main.py report
 ```
 
 ## Exported Models (8 Variants) & Locked Holdout Champion

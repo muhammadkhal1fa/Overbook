@@ -175,7 +175,7 @@ class RandomSplitModels(unittest.TestCase):
 
 
 class Classification(unittest.TestCase):
-    """All eight cancellation models (tuned + baseline) are registered and served by the same app."""
+    """All ten cancellation models (tuned, baseline, PCA, LDA) are registered and served by the same app."""
 
     CLF = "classification"
     ALL_MODELS = [
@@ -187,6 +187,8 @@ class Classification(unittest.TestCase):
         "rf_baseline",
         "logreg_tuned",
         "logreg_baseline",
+        "lgbm_pca",
+        "lgbm_lda",
     ]
 
     @classmethod
@@ -204,7 +206,7 @@ class Classification(unittest.TestCase):
         self.assertEqual(models[0]["test_source"], "locked_holdout")
         for m in models[1:]:
             self.assertFalse(m["default"])
-            self.assertIn(m["variant"], ("Tuned", "Baseline"))
+            self.assertIn(m["variant"], ("Tuned", "Baseline", "PCA", "LDA"))
             self.assertEqual(m["test_source"], "cv_only")
             self.assertEqual(m["test"]["status"], "cv_only")
             self.assertIsNotNone(m["cv"]["roc_auc"])
@@ -234,6 +236,8 @@ class Classification(unittest.TestCase):
             "rf_baseline": "trees",
             "logreg_tuned": "contributions",
             "logreg_baseline": "contributions",
+            "lgbm_pca": "boosted_trees",
+            "lgbm_lda": "boosted_trees",
         }
         booking = {"LeadTime": 140, "Adults": 2, "ADR": 125.0, "MarketSegment": "Online TA"}
         for model_id, kind in expected_kinds.items():
@@ -254,6 +258,10 @@ class Classification(unittest.TestCase):
                     self.assertIn("most_influential_tree", ex)
                     self.assertTrue(1 <= len(ex["contributions"]) <= 12)
                     self.assertAlmostEqual(ex["prob"], body["probability"], places=5)
+                    if model_id == "lgbm_pca":
+                        self.assertTrue(ex["contributions"][0]["label"].startswith("PCA Component "))
+                    elif model_id == "lgbm_lda":
+                        self.assertEqual(ex["contributions"][0]["label"], "LDA Discriminant Axis")
                 else:
                     self.assertEqual(len(ex["votes"]), ex["trees"])
                     self.assertAlmostEqual(ex["average"], body["probability"], places=5)
@@ -263,7 +271,7 @@ class Classification(unittest.TestCase):
                 first = ex["items"][0]
                 self.assertAlmostEqual(first["odds_factor"], float(np.exp(first["log_odds"])), places=6)
 
-        for model_id in ("lgbm_tuned", "xgboost_tuned", "rf_tuned"):
+        for model_id in ("lgbm_tuned", "xgboost_tuned", "rf_tuned", "lgbm_pca", "lgbm_lda"):
             r = self.client.post(f"/api/predict/{self.CLF}/{model_id}", json={"booking": booking, "tree": 1})
             self.assertEqual(r.status_code, 200)
             self.assertEqual(r.json()["explain"]["tree"], 1)
