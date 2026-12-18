@@ -234,7 +234,7 @@
     .doc-title { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
     .doc-desc { font-size: 12.5px; color: var(--muted); }
 
-    /* Pipeline step1..step8 flow */
+    /* Pipeline step1..step7 flow */
     .pipeline {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
@@ -428,15 +428,15 @@
       <h1>Project Map: <code>classification/</code> &amp; <code>application/</code></h1>
       <p class="lead">
         Offline visual reference of the Task B pipeline and the FastAPI/browser serving layer.
-        Every artifact moves linearly from <code>step1_schema.py</code> through <code>step8_report.py</code>,
+        Every artifact moves linearly from <code>step1_schema.py</code> through <code>step7_export.py</code>,
         controlled by <code>classification/main.py</code>, and is consumed without retraining by
         <code>application/</code>.
       </p>
       <div class="stats">
         <div class="stat">
           <div class="stat-k">Pipeline Steps</div>
-          <div class="stat-v">8 Modules</div>
-          <div class="stat-sub"><code>src/step1_schema.py</code> .. <code>step8_report.py</code></div>
+          <div class="stat-v">7 Modules</div>
+          <div class="stat-sub"><code>src/step1_schema.py</code> .. <code>step7_export.py</code></div>
         </div>
         <div class="stat">
           <div class="stat-k">Exported Models</div>
@@ -469,7 +469,7 @@
       <a class="doc-card" href="arch-L0-files.html">
         <span class="doc-tag">Diagram · L0</span>
         <div class="doc-title">L0 — Complete File &amp; Module Map</div>
-        <div class="doc-desc">All files across <code>classification/</code> (<code>main.py</code>, <code>src/step1..step8</code>, <code>artifacts/</code>, <code>docs/</code>) and <code>application/</code> (<code>arch-L0-files.html</code>).</div>
+        <div class="doc-desc">All files across <code>classification/</code> (<code>main.py</code>, <code>src/step1..step7</code>, <code>artifacts/</code>, <code>docs/</code>) and <code>application/</code> (<code>arch-L0-files.html</code>).</div>
       </a>
       <a class="doc-card" href="arch-L1-system.html">
         <span class="doc-tag">Diagram · L1</span>
@@ -504,7 +504,7 @@
     </section>
 
     <div class="section-head">
-      <h2>Ordered Pipeline: <code>classification/src/step1..step8</code></h2>
+      <h2>Ordered Pipeline: <code>classification/src/step1..step7</code></h2>
       <span>Orchestrated by <code>classification/main.py</code></span>
     </div>
     <section class="pipeline">
@@ -512,7 +512,7 @@
         <div class="step-top"><span class="step-num">STEP 1</span><span class="step-cmd">contract</span></div>
         <div class="step-file">step1_schema.py</div>
         <div class="step-desc">Single source of truth for the 17 pre-booking columns, 16-column <code>BANNED</code> firewall, input normalisation, and <code>fine_group_key</code> / <code>coarse_group_key</code>.</div>
-        <div class="step-io">Imported by steps 2–8 and serialized pipelines</div>
+        <div class="step-io">Imported by steps 2–7 and serialized pipelines</div>
       </article>
       <article class="step-card">
         <div class="step-top"><span class="step-num">STEP 2</span><span class="step-cmd">main.py prepare</span></div>
@@ -549,12 +549,6 @@
         <div class="step-file">step7_export.py</div>
         <div class="step-desc">Verifies SHA-256 against <code>manifest.json</code>, copies all 8 <code>.joblib</code> files, attaches <code>final_audit.json</code> to <code>lgbm_tuned</code>, and writes <code>registry.json</code> &amp; fingerprints.</div>
         <div class="step-io">Outputs to <code>application/models/classification/</code></div>
-      </article>
-      <article class="step-card">
-        <div class="step-top"><span class="step-num">STEP 8</span><span class="step-cmd">main.py report</span></div>
-        <div class="step-file">step8_report.py</div>
-        <div class="step-desc">Aggregates data prep, Optuna tuning, 3&times;5 CV matrix, PCA/LDA comparison, calibration sweep, and holdout audit into Markdown summary tables.</div>
-        <div class="step-io">Generates pipeline summary Markdown</div>
       </article>
     </section>
 
@@ -666,7 +660,7 @@
         </div>
         <ul class="tree-list">
           <li><span class="tree-path">__init__.py</span><span class="tree-note">Package marker</span></li>
-          <li><span class="tree-path">main.py</span><span class="tree-note">Unified CLI entrypoint (prepare, tune, matrix, dimreduce, sweep, audit, train, predict, export, report)</span></li>
+          <li><span class="tree-path">main.py</span><span class="tree-note">Unified CLI entrypoint (prepare, tune, matrix, dimreduce, sweep, audit, train, predict, export)</span></li>
           <li><span class="tree-path">README.md</span><span class="tree-note">Task B architecture, CLI quickstart, 8-model summary, docs index</span></li>
           <li><span class="tree-path">requirements.txt</span><span class="tree-note">Classification pipeline Python dependencies</span></li>
           <li><span class="tree-path dir">src/</span><span class="tree-note">Core pipeline modules in execution order</span></li>
@@ -678,7 +672,6 @@
           <li><span class="tree-path">src/step5_experiments.py</span><span class="tree-note">Optuna tune, 3&times;5 matrix, PCA/LDA dimreduce, sweep, final audit</span></li>
           <li><span class="tree-path">src/step6_serve.py</span><span class="tree-note">Train &amp; save compressed .joblib (compress=3), manifest, predict</span></li>
           <li><span class="tree-path">src/step7_export.py</span><span class="tree-note">SHA-256 verified export to application/models/classification/</span></li>
-          <li><span class="tree-path">src/step8_report.py</span><span class="tree-note">Generate Markdown pipeline summary from disk artifacts</span></li>
           <li><span class="tree-path dir">artifacts/</span><span class="tree-note">Trained pipelines &amp; frozen audit metadata</span></li>
           <li><span class="tree-path">artifacts/final_audit.json</span><span class="tree-note">Locked holdout audit for champion <code>lgbm_tuned</code> (16,087 rows)</span></li>
           <li><span class="tree-path">artifacts/manifest.json</span><span class="tree-note">SHA-256 checksums, thresholds, and 5-fold CV metrics for all 8 models</span></li>
