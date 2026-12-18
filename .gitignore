@@ -1,21 +1,9 @@
+.venv/
+artifacts/
+__pycache__/
 .brud/
-
-# Local fitted models
-/artifacts/clustering/
-
-# Local self-study lessons and Jupyter checkpoints
-/notebooks/self_study/
-/notebooks/05a_clustering_fundamentals.ipynb
-/notebooks/.ipynb_checkpoints/05a_clustering_fundamentals-checkpoint.ipynb
-
-# Local clustering experiments and future trials
-/useless check/
-
-# Generated files and local packaging
 __pycache__/
 *.pyc
-.ipynb_checkpoints/
-/reports/Clustering_Task_Overleaf.zip
-/reports/full_refit/
-/notebooks/20_full_refit.ipynb
-/src/Clustering/full_refit.py
+.claude/
+*.stackdump
+data/H1.csv

@@ -11,8 +11,8 @@ Keep [LeadTime, TotalNights, Adults and Children](02_feature_selection_decisions
 The [command-line script](run_kmeans.py) reproduces the original three groups. From the repository root, activate the project environment and run the first command once. Run the second command to load the saved model and see the validation profiles.
 
 ```powershell
-python -m src.Clustering.run_kmeans train
-python -m src.Clustering.run_kmeans predict
+python -m src.kmeans_gmm.run_kmeans train
+python -m src.kmeans_gmm.run_kmeans predict
 ```
 
 Training saves the fitted transformations and K-Means together in `artifacts/clustering/kmeans.joblib`. Keep this local file available for the discussion and exclude it from the submission ZIP. Use `predict --csv path/to/bookings.csv` for an H2-format file. Cleaning runs before the saved pipeline. Only eligible rows receive a group. The command prints a preview and a summary.

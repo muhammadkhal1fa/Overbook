@@ -105,7 +105,7 @@ Section 4 shows why we report both counts. In the early-booking group the cancel
 
 Keep both original pipelines. [Notebook 17](../../notebooks/17_pca_comparison.ipynb) section 1 compares fixed settings and seeds using training-only preprocessing and PCA. After keeping 10 components (90.28% variance), validation Silhouette on the same 32 columns stayed at 0.14699 for K-Means and went from 0.15320 to 0.14986 for GMM. With 14 components (95.70%) it was 0.14687 and 0.15205. A higher score inside the smaller space alone cannot demonstrate better grouping on the original inputs.
 
-Use the two-dimensional chart in section 2 for display. It shows only 38.98% of training variance. Scores use all validation rows. The original predictions and saved models are unchanged. Run `python -m src.Clustering.compare_pca` for the comparison CSV, PNG and fitted preprocessing and PCA objects under `artifacts/clustering/`. This is an additional validation analysis after earlier test reporting.
+Use the two-dimensional chart in section 2 for display. It shows only 38.98% of training variance. Scores use all validation rows. The original predictions and saved models are unchanged. Run `python -m src.kmeans_gmm.compare_pca` for the comparison CSV, PNG and fitted preprocessing and PCA objects under `artifacts/clustering/`. This is an additional validation analysis after earlier test reporting.
 
 ## Compact alternatives
 

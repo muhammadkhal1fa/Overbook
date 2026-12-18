@@ -65,8 +65,8 @@ The tuned GMM improved on its baseline. GMM had slightly higher Silhouette and f
 Run the [GMM command](run_gmm.py) from the project root in the project environment. Train once before running notebook 15 on a new machine.
 
 ```powershell
-python -m src.Clustering.run_gmm train
-python -m src.Clustering.run_gmm predict
+python -m src.kmeans_gmm.run_gmm train
+python -m src.kmeans_gmm.run_gmm predict
 ```
 
 The second command loads the local file `artifacts/clustering/gmm.joblib` and shows validation examples. Add `--csv path/to/bookings.csv` to predict on eligible rows in another H2-format file. Keep the fitted file locally for the discussion and out of the submission ZIP.

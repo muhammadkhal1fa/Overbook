@@ -189,7 +189,7 @@ Training & 32,059 & 55,111 & 70.05\% & Fit transformations and models.\\
 Validation & 6,870 & 11,421 & 14.52\% & Select settings and check stability.\\
 Test & 6,870 & 12,140 & 15.43\% & Report the fixed models.\\\bottomrule
 \end{tabularx}}
-The first GroupShuffleSplit reserved 30\% of unique patterns using seed 42. The second divided this reserve in half with seed 43. Patterns have different sizes, so row percentages vary slightly. The split does not identify individual customers or simulate a future season.
+The first split of pattern IDs reserved 30\% of unique patterns using seed 42. The second divided this reserve in half with seed 43. Patterns have different sizes, so row percentages vary slightly. The split does not identify individual customers or simulate a future season.
 
 {\small\begin{verbatim}
 split = booking_split(bookings, seed=42)
@@ -412,16 +412,16 @@ Online travel agencies accounted for 87.6\% of GMM group 3. The hotel could sche
 \sub{Run from the repository root}
 Use the project Python environment and the H2 file under \field{data/H2.csv}. The following commands reproduce the fitted models and follow-up analyses.
 {\small\begin{verbatim}
-python -m pip install -r requirements.txt
-python -m src.Clustering.run_kmeans train
-python -m src.Clustering.run_gmm train
-python -m src.Clustering.run_gmm predict --csv data/H2.csv
-python -m src.Clustering.run_kmeans predict --csv data/H2.csv
-python -m src.Clustering.compare_pca
-python -m src.Clustering.compare_compact
-python -m src.Clustering.optuna_search kmeans
-python -m src.Clustering.optuna_search gmm
-python -m src.Clustering.latex_figures
+python -m pip install -r requirements_clustering.txt
+python -m src.kmeans_gmm.run_kmeans train
+python -m src.kmeans_gmm.run_gmm train
+python -m src.kmeans_gmm.run_gmm predict --csv data/H2.csv
+python -m src.kmeans_gmm.run_kmeans predict --csv data/H2.csv
+python -m src.kmeans_gmm.compare_pca
+python -m src.kmeans_gmm.compare_compact
+python -m src.kmeans_gmm.optuna_search kmeans
+python -m src.kmeans_gmm.optuna_search gmm
+python -m src.kmeans_gmm.latex_figures
 \end{verbatim}}
 The CSV example demonstrates the interface. It is separate from scoring. A new file should follow the H2 schema. Omit the CSV option to inspect validation examples. Store trained artifacts locally for the demonstration and exclude them from the source submission archive.
 
@@ -437,7 +437,7 @@ The last line converts internal labels 0, 1 and 2 to display labels 1, 2 and 3. 
 \sub{Limits and next checks}
 A random split by booking pattern cannot estimate how performance changes in a future season. A follow-up could fit on earlier arrivals and inspect later months separately. For a live deployment, the hotel would also need booking-creation snapshots and a process for tracking changes in the customer mix.
 \take{Scope of the comparison.}{The two pipelines share their inputs and split. A wider team comparison must document changes to the inputs, sample size and evaluation rows. For a model that marks noise, report how many bookings receive a cluster.}
-\src{Implementation in src/Clustering. Environment pins include scikit-learn 1.9.1 and Optuna 5.1.0.}
+\src{Implementation in src/kmeans\_gmm. Environment pins include scikit-learn 1.9.1 and Optuna 5.1.0.}
 
 \topic{16 / EVIDENCE}{Experiment index and references}{The numbered notebooks contain the detailed experiments. The Python modules provide the reusable training, prediction and comparison commands.}
 {\small\begin{tabularx}{\linewidth}{@{}lY@{}}
@@ -454,7 +454,7 @@ Notebooks & Evidence and decision\\\midrule
 \end{tabularx}}
 
 \sub{Data and project materials}
-The source is the City Hotel file distributed for CSE382. We used the published field definitions \cite{hotel} and the CSE382 end-to-end project brief, especially sections 5--6 and 9--17. See the \href{https://github.com/muhammadkhal1fa/Overbook}{Overbook repository} for the project. The decision logs under \field{src/Clustering} record assumptions and alternatives.
+The source is the City Hotel file distributed for CSE382. We used the published field definitions \cite{hotel} and the CSE382 end-to-end project brief, especially sections 5--6 and 9--17. See the \href{https://github.com/muhammadkhal1fa/Overbook}{Overbook repository} for the project. The decision logs under \field{src/kmeans\_gmm} record assumptions and alternatives.
 
 \begingroup\small
 \bibliographystyle{unsrt}
