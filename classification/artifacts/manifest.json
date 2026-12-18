@@ -1,0 +1,21 @@
+{
+  "task": "classification",
+  "target": "IsCanceled",
+  "generated_at": "2026-12-18T11:07:26.318241+00:00",
+  "models": {
+    "lgbm_tuned": {
+      "artifact": "lgbm_tuned.joblib",
+      "sha256": "a95ca12bfb89f971508be293e713acaf3b1feb9f98120229287109fae15c5bd3",
+      "algorithm": "LGBMClassifier",
+      "threshold": 0.366686,
+      "features": 17,
+      "rows": 63073,
+      "sklearn_version": "1.8.0",
+      "cv_roc_auc": 0.8395916428324146,
+      "cv_f1": 0.716911383658663,
+      "cv_brier": 0.15312506579998822,
+      "cv_log_loss": 0.4625462497855854,
+      "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05"
+    }
+  }
+}

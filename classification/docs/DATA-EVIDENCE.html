@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overbook Task B — Classification Data Evidence</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --ink: #0f172a;
+    --muted: #475569;
+    --subtle: #64748b;
+    --border: #e2e8f0;
+    --teal: #0f766e;
+    --teal-bg: #f0fdfa;
+    --teal-border: #99f6e4;
+    --red: #b91c1c;
+    --red-bg: #fef2f2;
+    --red-border: #fecaca;
+    --blue: #1d4ed8;
+    --blue-bg: #eff6ff;
+    --blue-border: #bfdbfe;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 56px; }
+  .hero {
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 65%, #134e4a 100%);
+    color: #f8fafc;
+    border-radius: 14px;
+    padding: 28px 30px;
+    margin-bottom: 22px;
+    box-shadow: 0 10px 25px -12px rgba(15, 23, 42, 0.35);
+  }
+  .hero-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .eyebrow {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #5eead4;
+    background: rgba(20, 184, 166, 0.14);
+    border: 1px solid rgba(94, 234, 212, 0.3);
+    padding: 3px 10px;
+    border-radius: 999px;
+    margin-bottom: 10px;
+  }
+  h1 { margin: 0 0 8px; font-size: 26px; line-height: 1.2; letter-spacing: -0.01em; }
+  .hero-sub { margin: 0; color: #cbd5e1; font-size: 14px; max-width: 780px; }
+  .meta-pill {
+    font-size: 12px;
+    color: #e2e8f0;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.16);
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-variant-numeric: tabular-nums;
+  }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 14px;
+    margin-top: 20px;
+  }
+  .kpi {
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .kpi-label { font-size: 11.5px; color: #94a3b8; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+  .kpi-val { font-size: 22px; font-weight: 800; color: #ffffff; margin: 2px 0; font-variant-numeric: tabular-nums; }
+  .kpi-note { font-size: 12px; color: #cbd5e1; }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 22px 24px;
+    margin-bottom: 20px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  }
+  .sec-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .sec-title { display: flex; align-items: center; gap: 10px; }
+  .sec-num {
+    width: 28px; height: 28px;
+    border-radius: 8px;
+    background: #0f172a;
+    color: #ffffff;
+    font-weight: 800;
+    font-size: 13px;
+    display: inline-flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+  h2 { margin: 0; font-size: 18px; color: var(--ink); letter-spacing: -0.01em; }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11.5px; font-weight: 700;
+    padding: 4px 10px; border-radius: 999px;
+  }
+  .badge-helps { background: var(--teal-bg); color: var(--teal); border: 1px solid var(--teal-border); }
+  .badge-hurts { background: var(--red-bg); color: var(--red); border: 1px solid var(--red-border); }
+  .badge-info { background: var(--blue-bg); color: var(--blue); border: 1px solid var(--blue-border); }
+
+  .two-col { display: grid; grid-template-columns: 1.15fr 1fr; gap: 18px; align-items: start; }
+  @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
+
+  .chart-box {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px;
+    background: #ffffff;
+    overflow-x: auto;
+  }
+  .pill-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 600px) { .pill-grid { grid-template-columns: 1fr; } }
+  .panel-mini {
+    border-radius: 10px;
+    padding: 12px 14px;
+    font-size: 12.5px;
+  }
+  .panel-mini h3 { margin: 0 0 8px; font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .panel-red { background: var(--red-bg); border: 1px solid var(--red-border); color: #7f1d1d; }
+  .panel-teal { background: var(--teal-bg); border: 1px solid var(--teal-border); color: #134e4a; }
+  .chip-list { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip {
+    font-size: 11px; font-family: ui-monospace, Consolas, monospace;
+    padding: 2px 6px; border-radius: 5px; background: rgba(255,255,255,0.85);
+    border: 1px solid rgba(0,0,0,0.08);
+  }
+  .chip-indirect { border-color: #f87171; background: #fee2e2; font-weight: 700; }
+
+  .hh-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+  @media (max-width: 720px) { .hh-row { grid-template-columns: 1fr; } }
+  .hh-box { border-radius: 10px; padding: 10px 14px; font-size: 13px; }
+  .hh-helps { background: var(--teal-bg); border: 1px solid var(--teal-border); }
+  .hh-hurts { background: var(--red-bg); border: 1px solid var(--red-border); }
+  .hh-box strong { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 3px; }
+
+  .takeaway {
+    margin-top: 14px;
+    background: #f1f5f9;
+    border-left: 4px solid #0f172a;
+    border-radius: 0 8px 8px 0;
+    padding: 11px 15px;
+    font-size: 13.5px;
+    color: #1e293b;
+  }
+  .takeaway strong { color: #0f172a; }
+
+  table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 12.5px; }
+  th, td { border-bottom: 1px solid var(--border); padding: 8px 10px; text-align: left; }
+  th { background: #f8fafc; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.champ-row { background: var(--teal-bg); }
+
+  .cm-wrap { display: grid; grid-template-columns: 1.35fr 1fr; gap: 18px; align-items: center; margin-top: 14px; }
+  @media (max-width: 850px) { .cm-wrap { grid-template-columns: 1fr; } }
+  .cm-grid {
+    display: grid;
+    grid-template-columns: 95px 1fr 1fr;
+    gap: 8px;
+    align-items: stretch;
+  }
+  .cm-hdr {
+    font-size: 11.5px; font-weight: 700; color: var(--muted);
+    display: flex; align-items: center; justify-content: center; text-align: center;
+    padding: 6px;
+  }
+  .cm-cell {
+    border-radius: 10px; padding: 14px 12px; text-align: center;
+    border: 1px solid transparent;
+  }
+  .cm-tn { background: #ecfdf5; border-color: #6ee7b7; color: #065f46; }
+  .cm-tp { background: #f0fdfa; border-color: #5eead4; color: #115e59; }
+  .cm-fp { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
+  .cm-fn { background: #fef2f2; border-color: #fca5a5; color: #991b1b; }
+  .cm-tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.85; }
+  .cm-val { font-size: 23px; font-weight: 800; font-variant-numeric: tabular-nums; margin: 2px 0; }
+  .cm-pct { font-size: 11.5px; font-weight: 600; opacity: 0.85; }
+
+  .holdout-stats {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    background: #f8fafc;
+  }
+  .holdout-stats h3 { margin: 0 0 10px; font-size: 13px; color: var(--ink); }
+  .stat-line { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px dashed var(--border); font-size: 13px; }
+  .stat-line:last-child { border-bottom: none; }
+  .stat-line span:last-child { font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  footer { text-align: center; font-size: 12px; color: var(--subtle); margin-top: 26px; }
+  code { font-family: ui-monospace, Consolas, monospace; font-size: 0.9em; background: #e2e8f0; padding: 1px 5px; border-radius: 4px; }
+  .hero code { background: rgba(255,255,255,0.14); color: #f8fafc; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <div class="hero-top">
+      <div>
+        <span class="eyebrow">Overbook · Task B Classification · Offline Data Evidence</span>
+        <h1>City Hotel (H2) Cancellation Prediction: Experimental Evidence</h1>
+        <p class="hero-sub">
+          Grounded strictly in the canonical leak-free Book Now pipeline (<code>79,160</code> clean rows →
+          <code>63,073</code> dev / <code>16,087</code> SHA-256 locked holdout).
+          Zero external CDNs; all metrics verified from on-disk JSON/JSONL artifacts.
+        </p>
+      </div>
+      <div class="meta-pill">
+        Champion: <strong>lgbm_tuned</strong><br>
+        Holdout Lock: <strong>verified</strong>
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-label">15-Fold CV ROC-AUC</div>
+        <div class="kpi-val">0.8407 ± 0.0075</div>
+        <div class="kpi-note">lgbm_tuned · 3 seeds × 5 coarse folds</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Locked Holdout ROC-AUC</div>
+        <div class="kpi-val">0.8501</div>
+        <div class="kpi-note">PR-AUC 0.8430 · Brier 0.1481</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Tuned Threshold (0.366686)</div>
+        <div class="kpi-val">F1 0.7282</div>
+        <div class="kpi-note">Recall 80.8% · Precision 66.3%</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Strict Book Now Contract</div>
+        <div class="kpi-val">17 → 16 + 6</div>
+        <div class="kpi-note">16 banned · ArrivalDateYear excluded from model</div>
+      </div>
+    </div>
+  </header>
+
+  <section class="card" id="sec1">
+    <div class="sec-head">
+      <div class="sec-title">
+        <span class="sec-num">1</span>
+        <h2>Leakage Firewall: Why Removing 7 Indirect Leaks Matters</h2>
+      </div>
+      <div class="badges">
+        <span class="badge badge-hurts">Before: ~0.9365 inflated CV</span>
+        <span class="badge badge-helps">After: 0.8407 CV / 0.8501 Holdout</span>
+      </div>
+    </div>
+
+    <div class="two-col">
+      <div class="chart-box">
+        <svg viewBox="0 0 620 225" width="100%" role="img" aria-label="Leakage firewall before and after ROC-AUC comparison">
+<rect x="0" y="0" width="620" height="225" fill="#ffffff" rx="8"/>
+<line x1="240.0" y1="24" x2="240.0" y2="175" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="240.0" y="193" text-anchor="middle" font-size="11" fill="#64748b">0.70</text>
+<line x1="291.7" y1="24" x2="291.7" y2="175" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="291.7" y="193" text-anchor="middle" font-size="11" fill="#64748b">0.75</text>
+<line x1="343.3" y1="24" x2="343.3" y2="175" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="343.3" y="193" text-anchor="middle" font-size="11" fill="#64748b">0.80</text>
+<line x1="395.0" y1="24" x2="395.0" y2="175" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="395.0" y="193" text-anchor="middle" font-size="11" fill="#64748b">0.85</text>
+<line x1="446.7" y1="24" x2="446.7" y2="175" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="446.7" y="193" text-anchor="middle" font-size="11" fill="#64748b">0.90</text>
+<line x1="498.3" y1="24" x2="498.3" y2="175" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="498.3" y="193" text-anchor="middle" font-size="11" fill="#64748b">0.95</text>
+<line x1="550.0" y1="24" x2="550.0" y2="175" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="550.0" y="193" text-anchor="middle" font-size="11" fill="#64748b">1.00</text>
+<text x="395.0" y="213" text-anchor="middle" font-size="11" font-weight="600" fill="#475569">ROC-AUC (scale 0.70 – 1.00)</text>
+<text x="230" y="49" text-anchor="end" font-size="12" font-weight="600" fill="#0f172a">Before Firewall</text>
+<text x="230" y="63" text-anchor="end" font-size="10.5" fill="#64748b">(with post-booking &amp; indirect leaks)</text>
+<rect x="240" y="38" width="244.4" height="28" rx="6" fill="#dc2626" opacity="0.9"/>
+<text x="476.4" y="56" text-anchor="end" font-size="11.5" font-weight="700" fill="#ffffff">0.9365</text>
+<text x="230" y="103" text-anchor="end" font-size="12" font-weight="600" fill="#0f172a">After Firewall (15-Fold CV)</text>
+<text x="230" y="117" text-anchor="end" font-size="10.5" fill="#64748b">lgbm_tuned · strict Book Now</text>
+<rect x="240" y="92" width="145.4" height="28" rx="6" fill="#0f766e" opacity="0.9"/>
+<text x="377.4" y="110" text-anchor="end" font-size="11.5" font-weight="700" fill="#ffffff">0.8407</text>
+<text x="230" y="153" text-anchor="end" font-size="12" font-weight="600" fill="#0f172a">After Firewall (Holdout)</text>
+<text x="230" y="167" text-anchor="end" font-size="10.5" fill="#64748b">lgbm_tuned · 16,087 locked rows</text>
+<rect x="240" y="142" width="155.1" height="28" rx="6" fill="#2563eb" opacity="0.9"/>
+<text x="387.1" y="160" text-anchor="end" font-size="11.5" font-weight="700" fill="#ffffff">0.8501</text>
+<line x1="385.4" y1="78" x2="484.4" y2="78" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="2,2"/>
+<rect x="380.9" y="68" width="108" height="19" rx="9" fill="#fef2f2" stroke="#fca5a5"/>
+<text x="434.9" y="81" text-anchor="middle" font-size="10.5" font-weight="700" fill="#b91c1c">-0.0958 phantom lift</text>
+</svg>
+      </div>
+      <div class="pill-grid">
+        <div class="panel-mini panel-red">
+          <h3>16 Banned Columns (schema.BANNED)</h3>
+          <div class="chip-list">
+            <span class="chip" title="Post-stay outcome">ReservationStatus</span><span class="chip" title="Post-stay timestamp">ReservationStatusDate</span><span class="chip" title="Check-in allocation">AssignedRoomType</span><span class="chip" title="Post-booking edits">BookingChanges</span><span class="chip" title="Post-submission waitlist">DaysInWaitingList</span><span class="chip" title="53.8% calendar mismatch">ArrivalDateWeekNumber</span><span class="chip" title="95% sparse ID → IsCompany">Company</span><span class="chip" title="Target label (y only)">IsCanceled</span><span class="chip" title="Row order ID">SourceRowNumber</span>
+            <span class="chip chip-indirect" title="Check-in PMS artifact">RequiredCarParkingSpaces*</span><span class="chip chip-indirect" title="Policy/batch regime">DepositType*</span><span class="chip chip-indirect" title="Post-booking requests">TotalOfSpecialRequests*</span><span class="chip chip-indirect" title="Origin/agent proxy">Country*</span><span class="chip chip-indirect" title="PMS snapshot counter">PreviousCancellations*</span><span class="chip chip-indirect" title="PMS snapshot flag">IsRepeatedGuest*</span><span class="chip chip-indirect" title="PMS snapshot counter">PreviousBookingsNotCanceled*</span>
+          </div>
+          <p style="margin:8px 0 0;font-size:11.5px;"><strong>*7 Indirect/PMS leaks</strong> (highlighted) caused phantom lift before removal; <code>Company</code> becomes binary <code>IsCompany</code>.</p>
+        </div>
+        <div class="panel-mini panel-teal">
+          <h3>17 Kept Pre-Booking (+6 Engineered)</h3>
+          <div class="chip-list">
+            <span class="chip">LeadTime</span><span class="chip">ArrivalDateMonth</span><span class="chip">ArrivalDateDayOfMonth</span><span class="chip">StaysInWeekendNights</span><span class="chip">StaysInWeekNights</span><span class="chip">Adults</span><span class="chip">Children</span><span class="chip">Babies</span><span class="chip">Meal</span><span class="chip">MarketSegment</span><span class="chip">DistributionChannel</span><span class="chip">ReservedRoomType</span><span class="chip">Agent</span><span class="chip">CustomerType</span><span class="chip">ADR</span><span class="chip">IsCompany</span>
+            <span class="chip" style="border-style:dashed;" title="Used only for coarse_group_key() &amp; ArrivalDayOfWeek; excluded from model inputs">ArrivalDateYear†</span>
+          </div>
+          <p style="margin:8px 0 0;font-size:11.5px;"><strong>†Excluded from model inputs:</strong> used only to group siblings and compute <code>ArrivalDayOfWeek</code>, yielding <strong>22 model columns</strong> (16 raw + 6 engineered).</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="hh-row">
+      <div class="hh-box hh-helps"><strong>✓ Helps — Honest Book Now Signal</strong>Enforcing <code>BANNED</code> (16 cols) and excluding <code>ArrivalDateYear</code> from model inputs guarantees every split reflects information genuinely known at the instant the guest clicks Book Now.</div>
+      <div class="hh-box hh-hurts"><strong>✕ Hurts — Post-Booking &amp; Snapshot Leakage</strong>Keeping the 7 indirect PMS/regime fields (<code>RequiredCarParkingSpaces</code>, <code>DepositType</code>, <code>TotalOfSpecialRequests</code>, <code>Country</code>, prior history counters) inflates CV to ~0.9365 via future or snapshot artifacts unusable at booking time.</div>
+    </div>
+    <div class="takeaway">
+      <strong>Takeaway:</strong> Stripping the 7 indirect/PMS-artifact leaks alongside 9 direct/ID/corrupt fields drops apparent CV ROC-AUC from an inflated ~0.9365 to an honest <strong>0.8407</strong> (<strong>0.8501</strong> on the locked holdout). Excluding <code>ArrivalDateYear</code> from model inputs further prevents memorizing 2015–2017 calendar shifts while keeping <code>ArrivalDayOfWeek</code> available.
+    </div>
+  </section>
+
+  <section class="card" id="sec2">
+    <div class="sec-head">
+      <div class="sec-title">
+        <span class="sec-num">2</span>
+        <h2>All 8 Model Variants (Baseline vs Tuned — 15-Fold CV)</h2>
+      </div>
+      <div class="badges">
+        <span class="badge badge-helps">Leader: lgbm_tuned (0.8407) &amp; xgboost_tuned (0.8406)</span>
+        <span class="badge badge-info">120 / 120 Paired Trials · 0 Failures</span>
+      </div>
+    </div>
+
+    <div class="chart-box">
+      <svg viewBox="0 0 980 420" width="100%" role="img" aria-label="All 8 model variants 15-fold CV comparison">
+<rect x="0" y="0" width="980" height="420" fill="#ffffff" rx="8"/>
+<rect x="195" y="12" width="12" height="12" rx="3" fill="#0f766e"/>
+<text x="212" y="22" font-size="11.5" font-weight="600" fill="#334155">ROC-AUC (↑)</text>
+<rect x="330" y="12" width="12" height="12" rx="3" fill="#2563eb"/>
+<text x="347" y="22" font-size="11.5" font-weight="600" fill="#334155">PR-AUC (↑)</text>
+<rect x="465" y="12" width="12" height="12" rx="3" fill="#6366f1"/>
+<text x="482" y="22" font-size="11.5" font-weight="600" fill="#334155">F1 @0.50 (↑)</text>
+<rect x="600" y="12" width="12" height="12" rx="3" fill="#d97706"/>
+<text x="617" y="22" font-size="11.5" font-weight="600" fill="#334155">Brier Score (↓)</text>
+<rect x="735" y="12" width="12" height="12" rx="3" fill="#e11d48"/>
+<text x="752" y="22" font-size="11.5" font-weight="600" fill="#334155">Log Loss (↓)</text>
+<text x="385" y="45" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Discrimination &amp; Threshold @0.50 (Higher = Better)</text>
+<text x="790" y="45" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Calibration Error (Lower = Better)</text>
+<line x1="175.0" y1="56" x2="175.0" y2="390" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="175.0" y="406" text-anchor="middle" font-size="10.5" fill="#64748b">0.55</text>
+<line x1="301.6" y1="56" x2="301.6" y2="390" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="301.6" y="406" text-anchor="middle" font-size="10.5" fill="#64748b">0.65</text>
+<line x1="428.1" y1="56" x2="428.1" y2="390" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="428.1" y="406" text-anchor="middle" font-size="10.5" fill="#64748b">0.75</text>
+<line x1="554.7" y1="56" x2="554.7" y2="390" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="554.7" y="406" text-anchor="middle" font-size="10.5" fill="#64748b">0.85</text>
+<line x1="635.0" y1="56" x2="635.0" y2="390" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="635.0" y="406" text-anchor="middle" font-size="10.5" fill="#64748b">0.00</text>
+<line x1="715.4" y1="56" x2="715.4" y2="390" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="715.4" y="406" text-anchor="middle" font-size="10.5" fill="#64748b">0.15</text>
+<line x1="795.7" y1="56" x2="795.7" y2="390" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="795.7" y="406" text-anchor="middle" font-size="10.5" fill="#64748b">0.30</text>
+<line x1="876.1" y1="56" x2="876.1" y2="390" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="876.1" y="406" text-anchor="middle" font-size="10.5" fill="#64748b">0.45</text>
+<line x1="929.6" y1="56" x2="929.6" y2="390" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="929.6" y="406" text-anchor="middle" font-size="10.5" fill="#64748b">0.55</text>
+<rect x="6" y="58" width="968" height="38" rx="6" fill="#f0fdfa" stroke="#99f6e4"/>
+<text x="165" y="75" text-anchor="end" font-size="12" font-weight="700" fill="#0f766e">LightGBM Tuned</text>
+<text x="165" y="88" text-anchor="end" font-size="10" fill="#64748b">Boosting</text>
+<rect x="175" y="63" width="368.0" height="8.5" rx="2.5" fill="#0f766e" opacity="0.9"/>
+<text x="547.0" y="70.5" font-size="9.5" font-weight="600" fill="#334155">0.8407</text>
+<rect x="175" y="73" width="352.1" height="8.5" rx="2.5" fill="#2563eb" opacity="0.9"/>
+<text x="531.1" y="80.5" font-size="9.5" font-weight="600" fill="#334155">0.8282</text>
+<rect x="175" y="83" width="156.7" height="8.5" rx="2.5" fill="#6366f1" opacity="0.9"/>
+<text x="335.7" y="90.5" font-size="9.5" font-weight="600" fill="#334155">0.6738</text>
+<rect x="635" y="66" width="81.7" height="10.5" rx="3" fill="#d97706" opacity="0.88"/>
+<text x="721.7" y="74.5" font-size="9.5" font-weight="600" fill="#334155">0.1525</text>
+<rect x="635" y="79" width="247.0" height="10.5" rx="3" fill="#e11d48" opacity="0.88"/>
+<text x="887.0" y="87.5" font-size="9.5" font-weight="600" fill="#334155">0.4611</text>
+<rect x="6" y="99" width="968" height="38" rx="6" fill="#f8fafc"/>
+<text x="165" y="116" text-anchor="end" font-size="12" font-weight="600" fill="#0f172a">XGBoost Tuned</text>
+<text x="165" y="129" text-anchor="end" font-size="10" fill="#64748b">Boosting</text>
+<rect x="175" y="104" width="367.8" height="8.5" rx="2.5" fill="#0f766e" opacity="0.9"/>
+<text x="546.8" y="111.5" font-size="9.5" font-weight="600" fill="#334155">0.8406</text>
+<rect x="175" y="114" width="352.6" height="8.5" rx="2.5" fill="#2563eb" opacity="0.9"/>
+<text x="531.6" y="121.5" font-size="9.5" font-weight="600" fill="#334155">0.8286</text>
+<rect x="175" y="124" width="161.8" height="8.5" rx="2.5" fill="#6366f1" opacity="0.9"/>
+<text x="340.8" y="131.5" font-size="9.5" font-weight="600" fill="#334155">0.6778</text>
+<rect x="635" y="107" width="81.8" height="10.5" rx="3" fill="#d97706" opacity="0.88"/>
+<text x="721.8" y="115.5" font-size="9.5" font-weight="600" fill="#334155">0.1526</text>
+<rect x="635" y="120" width="247.0" height="10.5" rx="3" fill="#e11d48" opacity="0.88"/>
+<text x="887.0" y="128.5" font-size="9.5" font-weight="600" fill="#334155">0.4612</text>
+<text x="165" y="157" text-anchor="end" font-size="12" font-weight="600" fill="#0f172a">XGBoost Baseline</text>
+<text x="165" y="170" text-anchor="end" font-size="10" fill="#64748b">Boosting</text>
+<rect x="175" y="145" width="364.2" height="8.5" rx="2.5" fill="#0f766e" opacity="0.9"/>
+<text x="543.2" y="152.5" font-size="9.5" font-weight="600" fill="#334155">0.8378</text>
+<rect x="175" y="155" width="348.3" height="8.5" rx="2.5" fill="#2563eb" opacity="0.9"/>
+<text x="527.3" y="162.5" font-size="9.5" font-weight="600" fill="#334155">0.8252</text>
+<rect x="175" y="165" width="161.2" height="8.5" rx="2.5" fill="#6366f1" opacity="0.9"/>
+<text x="340.2" y="172.5" font-size="9.5" font-weight="600" fill="#334155">0.6773</text>
+<rect x="635" y="148" width="82.8" height="10.5" rx="3" fill="#d97706" opacity="0.88"/>
+<text x="722.8" y="156.5" font-size="9.5" font-weight="600" fill="#334155">0.1545</text>
+<rect x="635" y="161" width="251.0" height="10.5" rx="3" fill="#e11d48" opacity="0.88"/>
+<text x="891.0" y="169.5" font-size="9.5" font-weight="600" fill="#334155">0.4686</text>
+<rect x="6" y="181" width="968" height="38" rx="6" fill="#f8fafc"/>
+<text x="165" y="198" text-anchor="end" font-size="12" font-weight="600" fill="#0f172a">LightGBM Baseline</text>
+<text x="165" y="211" text-anchor="end" font-size="10" fill="#64748b">Boosting</text>
+<rect x="175" y="186" width="362.5" height="8.5" rx="2.5" fill="#0f766e" opacity="0.9"/>
+<text x="541.5" y="193.5" font-size="9.5" font-weight="600" fill="#334155">0.8364</text>
+<rect x="175" y="196" width="346.2" height="8.5" rx="2.5" fill="#2563eb" opacity="0.9"/>
+<text x="525.2" y="203.5" font-size="9.5" font-weight="600" fill="#334155">0.8235</text>
+<rect x="175" y="206" width="148.4" height="8.5" rx="2.5" fill="#6366f1" opacity="0.9"/>
+<text x="327.4" y="213.5" font-size="9.5" font-weight="600" fill="#334155">0.6673</text>
+<rect x="635" y="189" width="82.8" height="10.5" rx="3" fill="#d97706" opacity="0.88"/>
+<text x="722.8" y="197.5" font-size="9.5" font-weight="600" fill="#334155">0.1545</text>
+<rect x="635" y="202" width="249.7" height="10.5" rx="3" fill="#e11d48" opacity="0.88"/>
+<text x="889.7" y="210.5" font-size="9.5" font-weight="600" fill="#334155">0.4660</text>
+<text x="165" y="239" text-anchor="end" font-size="12" font-weight="600" fill="#0f172a">Random Forest Tuned</text>
+<text x="165" y="252" text-anchor="end" font-size="10" fill="#64748b">Bagging</text>
+<rect x="175" y="227" width="360.4" height="8.5" rx="2.5" fill="#0f766e" opacity="0.9"/>
+<text x="539.4" y="234.5" font-size="9.5" font-weight="600" fill="#334155">0.8347</text>
+<rect x="175" y="237" width="343.2" height="8.5" rx="2.5" fill="#2563eb" opacity="0.9"/>
+<text x="522.2" y="244.5" font-size="9.5" font-weight="600" fill="#334155">0.8212</text>
+<rect x="175" y="247" width="118.0" height="8.5" rx="2.5" fill="#6366f1" opacity="0.9"/>
+<text x="297.0" y="254.5" font-size="9.5" font-weight="600" fill="#334155">0.6433</text>
+<rect x="635" y="230" width="84.1" height="10.5" rx="3" fill="#d97706" opacity="0.88"/>
+<text x="724.1" y="238.5" font-size="9.5" font-weight="600" fill="#334155">0.1570</text>
+<rect x="635" y="243" width="253.8" height="10.5" rx="3" fill="#e11d48" opacity="0.88"/>
+<text x="893.8" y="251.5" font-size="9.5" font-weight="600" fill="#334155">0.4737</text>
+<rect x="6" y="263" width="968" height="38" rx="6" fill="#f8fafc"/>
+<text x="165" y="280" text-anchor="end" font-size="12" font-weight="600" fill="#0f172a">Random Forest Baseline</text>
+<text x="165" y="293" text-anchor="end" font-size="10" fill="#64748b">Bagging</text>
+<rect x="175" y="268" width="356.1" height="8.5" rx="2.5" fill="#0f766e" opacity="0.9"/>
+<text x="535.1" y="275.5" font-size="9.5" font-weight="600" fill="#334155">0.8313</text>
+<rect x="175" y="278" width="342.0" height="8.5" rx="2.5" fill="#2563eb" opacity="0.9"/>
+<text x="521.0" y="285.5" font-size="9.5" font-weight="600" fill="#334155">0.8202</text>
+<rect x="175" y="288" width="125.9" height="8.5" rx="2.5" fill="#6366f1" opacity="0.9"/>
+<text x="304.9" y="295.5" font-size="9.5" font-weight="600" fill="#334155">0.6495</text>
+<rect x="635" y="271" width="86.6" height="10.5" rx="3" fill="#d97706" opacity="0.88"/>
+<text x="726.6" y="279.5" font-size="9.5" font-weight="600" fill="#334155">0.1616</text>
+<rect x="635" y="284" width="263.3" height="10.5" rx="3" fill="#e11d48" opacity="0.88"/>
+<text x="903.3" y="292.5" font-size="9.5" font-weight="600" fill="#334155">0.4915</text>
+<text x="165" y="321" text-anchor="end" font-size="12" font-weight="600" fill="#0f172a">LogReg Tuned</text>
+<text x="165" y="334" text-anchor="end" font-size="10" fill="#64748b">Linear</text>
+<rect x="175" y="309" width="317.0" height="8.5" rx="2.5" fill="#0f766e" opacity="0.9"/>
+<text x="496.0" y="316.5" font-size="9.5" font-weight="600" fill="#334155">0.8005</text>
+<rect x="175" y="319" width="297.4" height="8.5" rx="2.5" fill="#2563eb" opacity="0.9"/>
+<text x="476.4" y="326.5" font-size="9.5" font-weight="600" fill="#334155">0.7850</text>
+<rect x="175" y="329" width="125.9" height="8.5" rx="2.5" fill="#6366f1" opacity="0.9"/>
+<text x="304.9" y="336.5" font-size="9.5" font-weight="600" fill="#334155">0.6494</text>
+<rect x="635" y="312" width="92.2" height="10.5" rx="3" fill="#d97706" opacity="0.88"/>
+<text x="732.2" y="320.5" font-size="9.5" font-weight="600" fill="#334155">0.1720</text>
+<rect x="635" y="325" width="277.2" height="10.5" rx="3" fill="#e11d48" opacity="0.88"/>
+<text x="917.2" y="333.5" font-size="9.5" font-weight="600" fill="#334155">0.5174</text>
+<rect x="6" y="345" width="968" height="38" rx="6" fill="#f8fafc"/>
+<text x="165" y="362" text-anchor="end" font-size="12" font-weight="600" fill="#0f172a">LogReg Baseline</text>
+<text x="165" y="375" text-anchor="end" font-size="10" fill="#64748b">Linear</text>
+<rect x="175" y="350" width="316.2" height="8.5" rx="2.5" fill="#0f766e" opacity="0.9"/>
+<text x="495.2" y="357.5" font-size="9.5" font-weight="600" fill="#334155">0.7998</text>
+<rect x="175" y="360" width="294.8" height="8.5" rx="2.5" fill="#2563eb" opacity="0.9"/>
+<text x="473.8" y="367.5" font-size="9.5" font-weight="600" fill="#334155">0.7829</text>
+<rect x="175" y="370" width="126.1" height="8.5" rx="2.5" fill="#6366f1" opacity="0.9"/>
+<text x="305.1" y="377.5" font-size="9.5" font-weight="600" fill="#334155">0.6496</text>
+<rect x="635" y="353" width="92.5" height="10.5" rx="3" fill="#d97706" opacity="0.88"/>
+<text x="732.5" y="361.5" font-size="9.5" font-weight="600" fill="#334155">0.1727</text>
+<rect x="635" y="366" width="278.4" height="10.5" rx="3" fill="#e11d48" opacity="0.88"/>
+<text x="918.4" y="374.5" font-size="9.5" font-weight="600" fill="#334155">0.5197</text>
+</svg>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Variant</th>
+          <th>Family</th>
+          <th class="num">ROC-AUC (mean ± std)</th>
+          <th class="num">PR-AUC</th>
+          <th class="num">F1 (@0.50)</th>
+          <th class="num">Brier (↓)</th>
+          <th class="num">Log Loss (↓)</th>
+          <th class="num">Block-Uniform</th>
+          <th class="num">Singleton-Only</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="champ-row"><td><strong>LightGBM Tuned</strong> <span class="badge badge-helps">CV Champion</span></td><td>Boosting</td><td class='num'>0.8407 ± 0.0075</td><td class='num'>0.8282</td><td class='num'>0.6738</td><td class='num'>0.1525</td><td class='num'>0.4611</td><td class='num'>0.7610</td><td class='num'>0.7503</td></tr><tr><td><strong>XGBoost Tuned</strong></td><td>Boosting</td><td class='num'>0.8406 ± 0.0070</td><td class='num'>0.8286</td><td class='num'>0.6778</td><td class='num'>0.1526</td><td class='num'>0.4612</td><td class='num'>0.7582</td><td class='num'>0.7478</td></tr><tr><td><strong>XGBoost Baseline</strong></td><td>Boosting</td><td class='num'>0.8378 ± 0.0068</td><td class='num'>0.8252</td><td class='num'>0.6773</td><td class='num'>0.1545</td><td class='num'>0.4686</td><td class='num'>0.7570</td><td class='num'>0.7467</td></tr><tr><td><strong>LightGBM Baseline</strong></td><td>Boosting</td><td class='num'>0.8364 ± 0.0077</td><td class='num'>0.8235</td><td class='num'>0.6673</td><td class='num'>0.1545</td><td class='num'>0.4660</td><td class='num'>0.7575</td><td class='num'>0.7471</td></tr><tr><td><strong>Random Forest Tuned</strong></td><td>Bagging</td><td class='num'>0.8347 ± 0.0072</td><td class='num'>0.8212</td><td class='num'>0.6433</td><td class='num'>0.1570</td><td class='num'>0.4737</td><td class='num'>0.7568</td><td class='num'>0.7471</td></tr><tr><td><strong>Random Forest Baseline</strong></td><td>Bagging</td><td class='num'>0.8313 ± 0.0069</td><td class='num'>0.8202</td><td class='num'>0.6495</td><td class='num'>0.1616</td><td class='num'>0.4915</td><td class='num'>0.7539</td><td class='num'>0.7444</td></tr><tr><td><strong>LogReg Tuned</strong></td><td>Linear</td><td class='num'>0.8005 ± 0.0075</td><td class='num'>0.7850</td><td class='num'>0.6494</td><td class='num'>0.1720</td><td class='num'>0.5174</td><td class='num'>0.7317</td><td class='num'>0.7235</td></tr><tr><td><strong>LogReg Baseline</strong></td><td>Linear</td><td class='num'>0.7998 ± 0.0075</td><td class='num'>0.7829</td><td class='num'>0.6496</td><td class='num'>0.1727</td><td class='num'>0.5197</td><td class='num'>0.7316</td><td class='num'>0.7236</td></tr>
+      </tbody>
+    </table>
+
+    <div class="hh-row">
+      <div class="hh-box hh-helps"><strong>✓ Helps — Optuna Tuning &amp; Native Categoricals</strong>Optuna tuning improved ROC-AUC for all 4 families across 12–13 of 15 paired folds, while native categorical splits let <code>lgbm_tuned</code> achieve the best calibration (Brier <strong>0.1525</strong>, Log Loss <strong>0.4611</strong>, OOF ECE <strong>0.0130</strong>).</div>
+      <div class="hh-box hh-hurts"><strong>✕ Hurts — Linear Capacity &amp; Uncalibrated Bagging</strong><code>logreg_tuned</code> plateaus at <strong>0.8005</strong> ROC-AUC because it misses nonlinear interactions, while <code>rf_tuned</code> (<strong>0.8347</strong>) pays higher Brier (<strong>0.1570</strong>) and Log Loss (<strong>0.4737</strong>) than gradient boosting.</div>
+    </div>
+    <div class="takeaway">
+      <strong>Takeaway:</strong> Across 15 paired coarse-grouped folds, <code>lgbm_tuned</code> (<strong>0.8407</strong> ROC-AUC, <strong>0.1525</strong> Brier, <strong>0.4611</strong> Log Loss) and <code>xgboost_tuned</code> (<strong>0.8406</strong> ROC-AUC, <strong>0.8286</strong> PR-AUC) lead every baseline and linear/bagging alternative. Optuna tuning improved every family on ROC-AUC and probability loss, with <code>lgbm_tuned</code> edging out <code>xgboost_tuned</code> on all three evaluation views and 10-bin ECE (<strong>0.0130</strong> vs <strong>0.0135</strong>).
+    </div>
+  </section>
+
+  <section class="card" id="sec3">
+    <div class="sec-head">
+      <div class="sec-title">
+        <span class="sec-num">3</span>
+        <h2>Why Coarse-Grouped Splitting Matters (Triple-View ROC-AUC)</h2>
+      </div>
+      <div class="badges">
+        <span class="badge badge-helps">Coarse Group Key: (agent, arrival, booking, segment)</span>
+        <span class="badge badge-hurts">Multi-Row Cancel 55.13% vs Singleton 29.99%</span>
+      </div>
+    </div>
+
+    <div class="chart-box">
+      <svg viewBox="0 0 920 260" width="100%" role="img" aria-label="Triple-view ROC-AUC and block cancellation rate">
+<rect x="0" y="0" width="920" height="260" fill="#ffffff" rx="8"/>
+<text x="265" y="24" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">lgbm_tuned Triple-View ROC-AUC</text>
+<rect x="145" y="34" width="11" height="11" rx="2" fill="#0f766e"/><text x="160" y="44" font-size="11" font-weight="600" fill="#334155">15-Fold CV Mean</text>
+<rect x="275" y="34" width="11" height="11" rx="2" fill="#2563eb"/><text x="290" y="44" font-size="11" font-weight="600" fill="#334155">Locked Holdout (16,087)</text>
+<line x1="135.0" y1="56" x2="135.0" y2="220" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="135.0" y="236" text-anchor="middle" font-size="10.5" fill="#64748b">0.65</text>
+<line x1="203.0" y1="56" x2="203.0" y2="220" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="203.0" y="236" text-anchor="middle" font-size="10.5" fill="#64748b">0.70</text>
+<line x1="271.0" y1="56" x2="271.0" y2="220" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="271.0" y="236" text-anchor="middle" font-size="10.5" fill="#64748b">0.75</text>
+<line x1="339.0" y1="56" x2="339.0" y2="220" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="339.0" y="236" text-anchor="middle" font-size="10.5" fill="#64748b">0.80</text>
+<line x1="407.0" y1="56" x2="407.0" y2="220" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="407.0" y="236" text-anchor="middle" font-size="10.5" fill="#64748b">0.85</text>
+<line x1="475.0" y1="56" x2="475.0" y2="220" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="475.0" y="236" text-anchor="middle" font-size="10.5" fill="#64748b">0.90</text>
+<text x="125" y="80" text-anchor="end" font-size="12" font-weight="700" fill="#0f172a">Row-Weighted</text>
+<text x="125" y="94" text-anchor="end" font-size="10" fill="#64748b">Operational stream</text>
+<rect x="135" y="68" width="259.4" height="15" rx="4" fill="#0f766e"/>
+<text x="400.4" y="79" font-size="11" font-weight="700" fill="#0f766e">0.8407</text>
+<rect x="135" y="86" width="272.1" height="15" rx="4" fill="#2563eb"/>
+<text x="413.1" y="97" font-size="11" font-weight="700" fill="#2563eb">0.8501</text>
+<text x="125" y="132" text-anchor="end" font-size="12" font-weight="700" fill="#0f172a">Block-Uniform</text>
+<text x="125" y="146" text-anchor="end" font-size="10" fill="#64748b">1 / fine_block_size</text>
+<rect x="135" y="120" width="150.9" height="15" rx="4" fill="#0f766e"/>
+<text x="291.9" y="131" font-size="11" font-weight="700" fill="#0f766e">0.7610</text>
+<rect x="135" y="138" width="154.4" height="15" rx="4" fill="#2563eb"/>
+<text x="295.4" y="149" font-size="11" font-weight="700" fill="#2563eb">0.7636</text>
+<text x="125" y="184" text-anchor="end" font-size="12" font-weight="700" fill="#0f172a">Singleton-Only</text>
+<text x="125" y="198" text-anchor="end" font-size="10" fill="#64748b">Novel single bookings</text>
+<rect x="135" y="172" width="136.4" height="15" rx="4" fill="#0f766e"/>
+<text x="277.4" y="183" font-size="11" font-weight="700" fill="#0f766e">0.7503</text>
+<rect x="135" y="190" width="142.2" height="15" rx="4" fill="#2563eb"/>
+<text x="283.2" y="201" font-size="11" font-weight="700" fill="#2563eb">0.7546</text>
+<line x1="535" y1="20" x2="535" y2="240" stroke="#e2e8f0"/>
+<text x="728" y="24" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Cancellation Rate by Block Type (clean.csv)</text>
+<text x="728" y="42" text-anchor="middle" font-size="11" fill="#64748b">79,160 clean rows · 2,526 coarse groups span fine-only splits</text>
+<line x1="575" y1="210.0" x2="885" y2="210.0" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="568" y="214.0" text-anchor="end" font-size="10.5" fill="#64748b">0%</text>
+<line x1="575" y1="168.5" x2="885" y2="168.5" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="568" y="172.5" text-anchor="end" font-size="10.5" fill="#64748b">20%</text>
+<line x1="575" y1="126.9" x2="885" y2="126.9" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="568" y="130.9" text-anchor="end" font-size="10.5" fill="#64748b">40%</text>
+<line x1="575" y1="85.4" x2="885" y2="85.4" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="568" y="89.4" text-anchor="end" font-size="10.5" fill="#64748b">60%</text>
+<rect x="609" y="95.5" width="72" height="114.5" rx="6" fill="#dc2626" opacity="0.9"/>
+<text x="645" y="88.5" text-anchor="middle" font-size="13" font-weight="800" fill="#dc2626">55.13%</text>
+<text x="645" y="227" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f172a">Multi-Row Blocks</text>
+<text x="645" y="241" text-anchor="middle" font-size="10" fill="#64748b">37,147 rows</text>
+<rect x="769" y="147.7" width="72" height="62.3" rx="6" fill="#0f766e" opacity="0.9"/>
+<text x="805" y="140.7" text-anchor="middle" font-size="13" font-weight="800" fill="#0f766e">29.99%</text>
+<text x="805" y="227" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f172a">Singleton Bookings</text>
+<text x="805" y="241" text-anchor="middle" font-size="10" fill="#64748b">42,013 rows</text>
+</svg>
+    </div>
+
+    <div class="hh-row">
+      <div class="hh-box hh-helps"><strong>✓ Helps — Coarse Grouping &amp; Triple Views</strong>Grouping by <code>(agent, arrival, booking, segment)</code> keeps <code>2,526</code> multi-room blocks intact across splits (0 train/holdout overlap), while triple-view scoring separates operational stream lift from single-booking discrimination.</div>
+      <div class="hh-box hh-hurts"><strong>✕ Hurts — Naive Random Splits</strong>Multi-row blocks cancel at <strong>55.13%</strong> vs <strong>29.99%</strong> for singletons, so naive row-level random splitting leaks sibling rooms from the same reservation into both train and validation folds.</div>
+    </div>
+    <div class="takeaway">
+      <strong>Takeaway:</strong> Because multi-row reservation blocks cancel at <strong>55.13%</strong> compared to <strong>29.99%</strong> for singletons, row-weighted ROC-AUC (<strong>0.8407</strong> CV / <strong>0.8501</strong> holdout) naturally reflects the volume of multi-room blocks whereas block-uniform (<strong>0.7610</strong> CV / <strong>0.7636</strong> holdout) and singleton-only (<strong>0.7503</strong> CV / <strong>0.7546</strong> holdout) measure profile-level and novel-booking generalization. Coarse-grouped splitting closes sibling-room leakage so those scores remain honest.
+    </div>
+  </section>
+
+  <section class="card" id="sec4">
+    <div class="sec-head">
+      <div class="sec-title">
+        <span class="sec-num">4</span>
+        <h2>PCA &amp; LDA Dimensionality Reduction (Helps vs Hurts)</h2>
+      </div>
+      <div class="badges">
+        <span class="badge badge-helps">Raw (326 OHE) Wins All 4 Models</span>
+        <span class="badge badge-hurts">PCA (34) &amp; LDA (1) Degrade Trees</span>
+      </div>
+    </div>
+
+    <div class="chart-box">
+      <svg viewBox="0 0 920 290" width="100%" role="img" aria-label="PCA and LDA dimensionality reduction ROC-AUC comparison">
+<rect x="0" y="0" width="920" height="290" fill="#ffffff" rx="8"/>
+<rect x="215" y="14" width="12" height="12" rx="3" fill="#0f766e"/>
+<text x="232" y="24" font-size="11.5" font-weight="600" fill="#334155">Raw Engineered (326 OHE features)</text>
+<rect x="460" y="14" width="12" height="12" rx="3" fill="#d97706"/>
+<text x="477" y="24" font-size="11.5" font-weight="600" fill="#334155">PCA (34 components, 95% var)</text>
+<rect x="685" y="14" width="12" height="12" rx="3" fill="#dc2626"/>
+<text x="702" y="24" font-size="11.5" font-weight="600" fill="#334155">LDA (1 discriminant)</text>
+<line x1="75" y1="240.0" x2="890" y2="240.0" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="67" y="244.0" text-anchor="end" font-size="11" fill="#64748b">0.70</text>
+<line x1="75" y1="196.2" x2="890" y2="196.2" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="67" y="200.2" text-anchor="end" font-size="11" fill="#64748b">0.74</text>
+<line x1="75" y1="152.5" x2="890" y2="152.5" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="67" y="156.5" text-anchor="end" font-size="11" fill="#64748b">0.78</text>
+<line x1="75" y1="108.8" x2="890" y2="108.8" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="67" y="112.8" text-anchor="end" font-size="11" fill="#64748b">0.82</text>
+<line x1="75" y1="65.0" x2="890" y2="65.0" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="67" y="69.0" text-anchor="end" font-size="11" fill="#64748b">0.86</text>
+<text x="20" y="155" transform="rotate(-90 20 155)" text-anchor="middle" font-size="11.5" font-weight="600" fill="#475569">5-Fold CV ROC-AUC</text>
+<rect x="112" y="130.7" width="38" height="109.3" rx="4" fill="#0f766e" opacity="0.9"/>
+<text x="131" y="124.7" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f766e">0.7999</text>
+<rect x="156" y="160.5" width="38" height="79.5" rx="4" fill="#d97706" opacity="0.9"/>
+<text x="175" y="154.5" text-anchor="middle" font-size="10.5" font-weight="700" fill="#d97706">0.7727</text>
+<text x="175" y="174.5" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff">-0.027</text>
+<rect x="200" y="131.8" width="38" height="108.2" rx="4" fill="#dc2626" opacity="0.9"/>
+<text x="219" y="125.8" text-anchor="middle" font-size="10.5" font-weight="700" fill="#dc2626">0.7989</text>
+<text x="219" y="145.8" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff">-0.001</text>
+<text x="175" y="260" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">LogReg Baseline</text>
+<text x="175" y="275" text-anchor="middle" font-size="10" fill="#64748b">5-fold grouped CV</text>
+<rect x="312" y="96.5" width="38" height="143.5" rx="4" fill="#0f766e" opacity="0.9"/>
+<text x="331" y="90.5" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f766e">0.8312</text>
+<rect x="356" y="144.2" width="38" height="95.8" rx="4" fill="#d97706" opacity="0.9"/>
+<text x="375" y="138.2" text-anchor="middle" font-size="10.5" font-weight="700" fill="#d97706">0.7876</text>
+<text x="375" y="158.2" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff">-0.044</text>
+<rect x="400" y="181.9" width="38" height="58.1" rx="4" fill="#dc2626" opacity="0.9"/>
+<text x="419" y="175.9" text-anchor="middle" font-size="10.5" font-weight="700" fill="#dc2626">0.7531</text>
+<text x="419" y="195.9" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff">-0.078</text>
+<text x="375" y="260" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Random Forest Baseline</text>
+<text x="375" y="275" text-anchor="middle" font-size="10" fill="#64748b">5-fold grouped CV</text>
+<rect x="512" y="90.7" width="38" height="149.3" rx="4" fill="#0f766e" opacity="0.9"/>
+<text x="531" y="84.7" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f766e">0.8365</text>
+<rect x="556" y="126.0" width="38" height="114.0" rx="4" fill="#d97706" opacity="0.9"/>
+<text x="575" y="120.0" text-anchor="middle" font-size="10.5" font-weight="700" fill="#d97706">0.8042</text>
+<text x="575" y="140.0" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff">-0.032</text>
+<rect x="600" y="138.7" width="38" height="101.3" rx="4" fill="#dc2626" opacity="0.9"/>
+<text x="619" y="132.7" text-anchor="middle" font-size="10.5" font-weight="700" fill="#dc2626">0.7926</text>
+<text x="619" y="152.7" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff">-0.044</text>
+<text x="575" y="260" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">LightGBM Baseline</text>
+<text x="575" y="275" text-anchor="middle" font-size="10" fill="#64748b">5-fold grouped CV</text>
+<rect x="712" y="86.8" width="38" height="153.2" rx="4" fill="#0f766e" opacity="0.9"/>
+<text x="731" y="80.8" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f766e">0.8400</text>
+<rect x="756" y="124.1" width="38" height="115.9" rx="4" fill="#d97706" opacity="0.9"/>
+<text x="775" y="118.1" text-anchor="middle" font-size="10.5" font-weight="700" fill="#d97706">0.8059</text>
+<text x="775" y="138.1" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff">-0.034</text>
+<rect x="800" y="139.1" width="38" height="100.9" rx="4" fill="#dc2626" opacity="0.9"/>
+<text x="819" y="133.1" text-anchor="middle" font-size="10.5" font-weight="700" fill="#dc2626">0.7923</text>
+<text x="819" y="153.1" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff">-0.048</text>
+<text x="775" y="260" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">XGBoost Baseline</text>
+<text x="775" y="275" text-anchor="middle" font-size="10" fill="#64748b">5-fold grouped CV</text>
+</svg>
+    </div>
+
+    <div class="hh-row">
+      <div class="hh-box hh-helps"><strong>✓ Helps — Raw Engineered Features (326)</strong>Preserving axis-aligned raw and OHE features lets trees split directly on <code>LeadTime</code>, <code>Agent</code>, and <code>CustomerType</code>, hitting <strong>0.8400</strong> (XGBoost) and <strong>0.8365</strong> (LightGBM) 5-fold ROC-AUC.</div>
+      <div class="hh-box hh-hurts"><strong>✕ Hurts — Linear Rotations (PCA 34 / LDA 1)</strong>PCA drops tree ROC-AUC by <strong>-0.032 to -0.044</strong> and LDA collapses trees by <strong>-0.044 to -0.078</strong> (leaving only linear <code>logreg_baseline</code> near flat at 0.7989 vs 0.7999) because dense rotations destroy sparse axis-aligned thresholds.</div>
+    </div>
+    <div class="takeaway">
+      <strong>Takeaway:</strong> Across all four baseline families evaluated on identical 5-fold coarse-grouped splits, raw features (<code>326</code> OHE columns) beat both 95%-variance PCA (<code>34</code> components) and 1-D LDA without exception. Tree learners rely on sharp axis-aligned splits on discrete categories and skewed horizons, so linear projections are kept solely as a diagnostic rather than a deployment step.
+    </div>
+  </section>
+
+  <section class="card" id="sec5">
+    <div class="sec-head">
+      <div class="sec-title">
+        <span class="sec-num">5</span>
+        <h2>Threshold Optimization &amp; Locked Holdout Confusion Matrix</h2>
+      </div>
+      <div class="badges">
+        <span class="badge badge-helps">OOF Optimal: 0.366686 (Holdout F1 0.7282)</span>
+        <span class="badge badge-info">16,087 Locked Holdout Rows</span>
+      </div>
+    </div>
+
+    <div class="chart-box">
+      <svg viewBox="0 0 920 265" width="100%" role="img" aria-label="Threshold optimization comparison and sweep curve">
+<rect x="0" y="0" width="920" height="265" fill="#ffffff" rx="8"/>
+<text x="225" y="22" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">Locked Holdout: Default 0.50 vs Tuned 0.366686</text>
+<rect x="105" y="33" width="11" height="11" rx="2" fill="#64748b"/><text x="120" y="43" font-size="11" font-weight="600" fill="#334155">Default @ 0.50</text>
+<rect x="235" y="33" width="11" height="11" rx="2" fill="#0f766e"/><text x="250" y="43" font-size="11" font-weight="600" fill="#0f766e">OOF-Optimal @ 0.366686</text>
+<line x1="95.0" y1="54" x2="95.0" y2="225" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="95.0" y="242" text-anchor="middle" font-size="10.5" fill="#64748b">0.40</text>
+<line x1="150.0" y1="54" x2="150.0" y2="225" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="150.0" y="242" text-anchor="middle" font-size="10.5" fill="#64748b">0.50</text>
+<line x1="205.0" y1="54" x2="205.0" y2="225" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="205.0" y="242" text-anchor="middle" font-size="10.5" fill="#64748b">0.60</text>
+<line x1="260.0" y1="54" x2="260.0" y2="225" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="260.0" y="242" text-anchor="middle" font-size="10.5" fill="#64748b">0.70</text>
+<line x1="315.0" y1="54" x2="315.0" y2="225" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="315.0" y="242" text-anchor="middle" font-size="10.5" fill="#64748b">0.80</text>
+<line x1="370.0" y1="54" x2="370.0" y2="225" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="370.0" y="242" text-anchor="middle" font-size="10.5" fill="#64748b">0.90</text>
+<text x="85" y="88" text-anchor="end" font-size="12" font-weight="700" fill="#0f172a">Precision</text>
+<rect x="95" y="68" width="225.3" height="16" rx="4" fill="#64748b" opacity="0.85"/>
+<text x="326.3" y="80" font-size="11" font-weight="700" fill="#475569">0.8096</text>
+<rect x="95" y="87" width="144.5" height="16" rx="4" fill="#0f766e"/>
+<text x="245.5" y="99" font-size="11" font-weight="700" fill="#d97706">0.6628 (-0.1468)</text>
+<text x="85" y="142" text-anchor="end" font-size="12" font-weight="700" fill="#0f172a">Recall</text>
+<rect x="95" y="122" width="109.5" height="16" rx="4" fill="#64748b" opacity="0.85"/>
+<text x="210.5" y="134" font-size="11" font-weight="700" fill="#475569">0.5991</text>
+<rect x="95" y="141" width="224.4" height="16" rx="4" fill="#0f766e"/>
+<text x="325.4" y="153" font-size="11" font-weight="700" fill="#0f766e">0.8080 (+0.2089)</text>
+<text x="85" y="196" text-anchor="end" font-size="12" font-weight="700" fill="#0f172a">F1 Score</text>
+<rect x="95" y="176" width="158.7" height="16" rx="4" fill="#64748b" opacity="0.85"/>
+<text x="259.7" y="188" font-size="11" font-weight="700" fill="#475569">0.6886</text>
+<rect x="95" y="195" width="180.5" height="16" rx="4" fill="#0f766e"/>
+<text x="281.5" y="207" font-size="11" font-weight="700" fill="#0f766e">0.7282 (+0.0396)</text>
+<line x1="470" y1="18" x2="470" y2="248" stroke="#e2e8f0"/>
+<text x="695" y="22" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">5-Fold OOF Threshold Sweep (63,073 dev rows)</text>
+<line x1="520" y1="199.1" x2="885" y2="199.1" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="514" y="203.1" text-anchor="end" font-size="10" fill="#64748b">0.4</text>
+<line x1="520" y1="153.4" x2="885" y2="153.4" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="514" y="157.4" text-anchor="end" font-size="10" fill="#64748b">0.6</text>
+<line x1="520" y1="107.7" x2="885" y2="107.7" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="514" y="111.7" text-anchor="end" font-size="10" fill="#64748b">0.8</text>
+<line x1="520" y1="62.0" x2="885" y2="62.0" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="514" y="66.0" text-anchor="end" font-size="10" fill="#64748b">1.0</text>
+<line x1="520.0" y1="62" x2="520.0" y2="222" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="520.0" y="237" text-anchor="middle" font-size="10" fill="#64748b">0.1</text>
+<line x1="611.2" y1="62" x2="611.2" y2="222" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="611.2" y="237" text-anchor="middle" font-size="10" fill="#64748b">0.3</text>
+<line x1="702.5" y1="62" x2="702.5" y2="222" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="702.5" y="237" text-anchor="middle" font-size="10" fill="#64748b">0.5</text>
+<line x1="793.8" y1="62" x2="793.8" y2="222" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="793.8" y="237" text-anchor="middle" font-size="10" fill="#64748b">0.7</text>
+<line x1="885.0" y1="62" x2="885.0" y2="222" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="885.0" y="237" text-anchor="middle" font-size="10" fill="#64748b">0.9</text>
+<polyline fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="4,3" points="520.0,179.9 542.8,168.9 565.6,160.5 588.4,153.7 611.2,148.6 634.1,143.3 656.9,135.6 679.7,123.4 702.5,108.8 725.3,94.3 748.1,85.5 770.9,77.9 793.8,73.4 816.6,70.1 839.4,68.0 862.2,66.1 885.0,63.8"/>
+<polyline fill="none" stroke="#d97706" stroke-width="2" stroke-dasharray="4,3" points="520.0,70.8 542.8,77.4 565.6,84.2 588.4,90.8 611.2,96.8 634.1,104.5 656.9,116.4 679.7,135.0 702.5,156.5 725.3,171.7 748.1,180.6 770.9,187.1 793.8,192.1 816.6,197.7 839.4,202.4 862.2,205.7 885.0,209.7"/>
+<polyline fill="none" stroke="#0f766e" stroke-width="3" points="520.0,143.4 542.8,135.7 565.6,131.0 588.4,128.1 611.2,126.7 634.1,126.1 656.9,126.5 679.7,129.4 702.5,136.2 725.3,142.5 748.1,147.4 770.9,151.4 793.8,155.1 816.6,159.9 839.4,164.3 862.2,167.4 885.0,171.3"/>
+<line x1="641.7" y1="62" x2="641.7" y2="222" stroke="#0f766e" stroke-width="1.5"/>
+<circle cx="641.7" cy="125.7" r="4.5" fill="#0f766e" stroke="#ffffff" stroke-width="1.5"/>
+<text x="647.7" y="115.7" font-size="10.5" font-weight="700" fill="#0f766e">0.3667 (F1=0.7214)</text>
+<line x1="702.5" y1="62" x2="702.5" y2="222" stroke="#64748b" stroke-width="1.2" stroke-dasharray="3,2"/>
+<text x="706.5" y="216" font-size="10" font-weight="600" fill="#475569">0.50</text>
+<line x1="530" y1="42" x2="550" y2="42" stroke="#0f766e" stroke-width="3"/><text x="555" y="45" font-size="10.5" font-weight="700" fill="#0f766e">F1</text>
+<line x1="590" y1="42" x2="610" y2="42" stroke="#2563eb" stroke-width="2" stroke-dasharray="4,3"/><text x="615" y="45" font-size="10.5" font-weight="600" fill="#2563eb">Precision</text>
+<line x1="680" y1="42" x2="700" y2="42" stroke="#d97706" stroke-width="2" stroke-dasharray="4,3"/><text x="705" y="45" font-size="10.5" font-weight="600" fill="#d97706">Recall</text>
+</svg>
+    </div>
+
+    <div class="cm-wrap">
+      <div>
+        <div style="font-size:12.5px;font-weight:700;color:#0f172a;margin-bottom:8px;">
+          Locked Holdout 2×2 Confusion Matrix @ <code>0.366686</code> (n = 16,087)
+        </div>
+        <div class="cm-grid">
+          <div class="cm-hdr"></div>
+          <div class="cm-hdr">Predicted: Stay (0)</div>
+          <div class="cm-hdr">Predicted: Cancel (1)</div>
+
+          <div class="cm-hdr">Actual: Stay (0)<br>(9,247)</div>
+          <div class="cm-cell cm-tn">
+            <div class="cm-tag">True Negative (TN)</div>
+            <div class="cm-val">6,435</div>
+            <div class="cm-pct">40.0% of holdout</div>
+          </div>
+          <div class="cm-cell cm-fp">
+            <div class="cm-tag">False Positive (FP)</div>
+            <div class="cm-val">2,812</div>
+            <div class="cm-pct">17.5% of holdout</div>
+          </div>
+
+          <div class="cm-hdr">Actual: Cancel (1)<br>(6,840)</div>
+          <div class="cm-cell cm-fn">
+            <div class="cm-tag">False Negative (FN)</div>
+            <div class="cm-val">1,313</div>
+            <div class="cm-pct">8.2% of holdout</div>
+          </div>
+          <div class="cm-cell cm-tp">
+            <div class="cm-tag">True Positive (TP)</div>
+            <div class="cm-val">5,527</div>
+            <div class="cm-pct">34.4% of holdout</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="holdout-stats">
+        <h3>Locked Holdout Audit (<code>lgbm_tuned</code>)</h3>
+        <div class="stat-line"><span>Holdout Rows (lock_verified)</span><span>16,087 (42.52% pos)</span></div>
+        <div class="stat-line"><span>ROC-AUC</span><span>0.8501</span></div>
+        <div class="stat-line"><span>PR-AUC</span><span>0.8430</span></div>
+        <div class="stat-line"><span>Brier Score</span><span>0.1481</span></div>
+        <div class="stat-line"><span>Log Loss</span><span>0.4473</span></div>
+        <div class="stat-line"><span>F1 (@ 0.366686 vs @ 0.50)</span><span>0.7282 vs 0.6886</span></div>
+        <div class="stat-line"><span>Recall (@ 0.366686 vs @ 0.50)</span><span>0.8080 vs 0.5991</span></div>
+        <div class="stat-line"><span>Precision (@ 0.366686 vs @ 0.50)</span><span>0.6628 vs 0.8096</span></div>
+      </div>
+    </div>
+
+    <div class="hh-row">
+      <div class="hh-box hh-helps"><strong>✓ Helps — OOF-Tuned Threshold (0.366686)</strong>Lowering the decision boundary from 0.50 to <strong>0.366686</strong> boosts holdout recall from <strong>59.9%</strong> to <strong>80.8%</strong> (+1,429 cancellations caught: <code>TP=5,527</code> vs <code>4,098</code>) and raises F1 from <strong>0.6886</strong> to <strong>0.7282</strong>.</div>
+      <div class="hh-box hh-hurts"><strong>✕ Hurts — Precision Trade-off at Lower Cutoff</strong>Using <code>0.50</code> misses <code>2,742</code> cancellations (40.1% FN rate), whereas <code>0.366686</code> cuts misses to <code>1,313</code> at the cost of lowering precision from <strong>81.0%</strong> to <strong>66.3%</strong> (<code>FP=2,812</code>).</div>
+    </div>
+    <div class="takeaway">
+      <strong>Takeaway:</strong> Optimizing the probability threshold strictly on development OOF predictions (<code>0.366686</code>) transfers cleanly to the 16,087 locked holdout rows, achieving <strong>0.8501</strong> ROC-AUC, <strong>0.8430</strong> PR-AUC, <strong>0.1481</strong> Brier, and <strong>0.7282</strong> F1. Compared to the naive <code>0.50</code> cutoff, it recovers 1,429 additional cancellations (<code>TP=5,527</code>, <code>FN=1,313</code>) while maintaining calibrated probability rankings.
+    </div>
+  </section>
+
+  <section class="card" id="sec6">
+    <div class="sec-head">
+      <div class="sec-title">
+        <span class="sec-num">6</span>
+        <h2>Top 10 Permutation Importances (Locked Holdout)</h2>
+      </div>
+      <div class="badges">
+        <span class="badge badge-helps">100% Legitimate Pre-Booking Signals</span>
+        <span class="badge badge-info">scoring = roc_auc · Raw Holdout Inputs</span>
+      </div>
+    </div>
+
+    <div class="chart-box">
+      <svg viewBox="0 0 920 345" width="100%" role="img" aria-label="Top 10 permutation importances on locked holdout">
+<rect x="0" y="0" width="920" height="345" fill="#ffffff" rx="8"/>
+<line x1="215.0" y1="22" x2="215.0" y2="305" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="215.0" y="322" text-anchor="middle" font-size="10.5" fill="#64748b">+0.00</text>
+<line x1="312.4" y1="22" x2="312.4" y2="305" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="312.4" y="322" text-anchor="middle" font-size="10.5" fill="#64748b">+0.02</text>
+<line x1="409.8" y1="22" x2="409.8" y2="305" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="409.8" y="322" text-anchor="middle" font-size="10.5" fill="#64748b">+0.04</text>
+<line x1="507.2" y1="22" x2="507.2" y2="305" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="507.2" y="322" text-anchor="middle" font-size="10.5" fill="#64748b">+0.06</text>
+<line x1="604.6" y1="22" x2="604.6" y2="305" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="604.6" y="322" text-anchor="middle" font-size="10.5" fill="#64748b">+0.08</text>
+<line x1="702.0" y1="22" x2="702.0" y2="305" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="702.0" y="322" text-anchor="middle" font-size="10.5" fill="#64748b">+0.10</text>
+<text x="495.0" y="338" text-anchor="middle" font-size="11" font-weight="600" fill="#475569">Mean ROC-AUC Drop on Permutation (±1 std, 16,087 Locked Holdout Rows)</text>
+<text x="26" y="43" font-size="11" font-weight="700" fill="#94a3b8">#1</text>
+<text x="205" y="43" text-anchor="end" font-size="12" font-weight="700" fill="#0f172a">CustomerType</text>
+<rect x="215" y="29" width="505.8" height="19" rx="4" fill="#0f766e" opacity="0.9"/>
+<line x1="711.7" y1="38.5" x2="729.9" y2="38.5" stroke="#0f172a" stroke-width="1.5"/>
+<line x1="711.7" y1="35" x2="711.7" y2="42" stroke="#0f172a" stroke-width="1.5"/>
+<line x1="729.9" y1="35" x2="729.9" y2="42" stroke="#0f172a" stroke-width="1.5"/>
+<text x="737.9" y="42.5" font-size="11" font-weight="700" fill="#0f172a">+0.1039 <tspan font-weight="500" fill="#64748b">(±0.0019)</tspan></text>
+<text x="26" y="71" font-size="11" font-weight="700" fill="#94a3b8">#2</text>
+<text x="205" y="71" text-anchor="end" font-size="12" font-weight="700" fill="#0f172a">LeadTime</text>
+<rect x="215" y="57" width="405.7" height="19" rx="4" fill="#0f766e" opacity="0.9"/>
+<line x1="609.3" y1="66.5" x2="632.2" y2="66.5" stroke="#0f172a" stroke-width="1.5"/>
+<line x1="609.3" y1="63" x2="609.3" y2="70" stroke="#0f172a" stroke-width="1.5"/>
+<line x1="632.2" y1="63" x2="632.2" y2="70" stroke="#0f172a" stroke-width="1.5"/>
+<text x="640.2" y="70.5" font-size="11" font-weight="700" fill="#0f172a">+0.0833 <tspan font-weight="500" fill="#64748b">(±0.0024)</tspan></text>
+<text x="26" y="99" font-size="11" font-weight="700" fill="#94a3b8">#3</text>
+<text x="205" y="99" text-anchor="end" font-size="12" font-weight="700" fill="#0f172a">Agent</text>
+<rect x="215" y="85" width="364.3" height="19" rx="4" fill="#0f766e" opacity="0.9"/>
+<line x1="570.9" y1="94.5" x2="587.7" y2="94.5" stroke="#0f172a" stroke-width="1.5"/>
+<line x1="570.9" y1="91" x2="570.9" y2="98" stroke="#0f172a" stroke-width="1.5"/>
+<line x1="587.7" y1="91" x2="587.7" y2="98" stroke="#0f172a" stroke-width="1.5"/>
+<text x="595.7" y="98.5" font-size="11" font-weight="700" fill="#0f172a">+0.0748 <tspan font-weight="500" fill="#64748b">(±0.0017)</tspan></text>
+<text x="26" y="127" font-size="11" font-weight="700" fill="#94a3b8">#4</text>
+<text x="205" y="127" text-anchor="end" font-size="12" font-weight="700" fill="#0f172a">MarketSegment</text>
+<rect x="215" y="113" width="162.8" height="19" rx="4" fill="#2563eb" opacity="0.9"/>
+<line x1="368.9" y1="122.5" x2="386.7" y2="122.5" stroke="#0f172a" stroke-width="1.5"/>
+<line x1="368.9" y1="119" x2="368.9" y2="126" stroke="#0f172a" stroke-width="1.5"/>
+<line x1="386.7" y1="119" x2="386.7" y2="126" stroke="#0f172a" stroke-width="1.5"/>
+<text x="394.7" y="126.5" font-size="11" font-weight="700" fill="#0f172a">+0.0334 <tspan font-weight="500" fill="#64748b">(±0.0018)</tspan></text>
+<text x="26" y="155" font-size="11" font-weight="700" fill="#94a3b8">#5</text>
+<text x="205" y="155" text-anchor="end" font-size="12" font-weight="700" fill="#0f172a">ADR</text>
+<rect x="215" y="141" width="115.8" height="19" rx="4" fill="#2563eb" opacity="0.9"/>
+<line x1="328.2" y1="150.5" x2="333.4" y2="150.5" stroke="#0f172a" stroke-width="1.5"/>
+<line x1="328.2" y1="147" x2="328.2" y2="154" stroke="#0f172a" stroke-width="1.5"/>
+<line x1="333.4" y1="147" x2="333.4" y2="154" stroke="#0f172a" stroke-width="1.5"/>
+<text x="341.4" y="154.5" font-size="11" font-weight="700" fill="#0f172a">+0.0238 <tspan font-weight="500" fill="#64748b">(±0.0005)</tspan></text>
+<text x="26" y="183" font-size="11" font-weight="700" fill="#94a3b8">#6</text>
+<text x="205" y="183" text-anchor="end" font-size="12" font-weight="700" fill="#0f172a">ArrivalDateMonth</text>
+<rect x="215" y="169" width="36.2" height="19" rx="4" fill="#6366f1" opacity="0.9"/>
+<line x1="249.2" y1="178.5" x2="253.2" y2="178.5" stroke="#0f172a" stroke-width="1.5"/>
+<line x1="249.2" y1="175" x2="249.2" y2="182" stroke="#0f172a" stroke-width="1.5"/>
+<line x1="253.2" y1="175" x2="253.2" y2="182" stroke="#0f172a" stroke-width="1.5"/>
+<text x="261.2" y="182.5" font-size="11" font-weight="700" fill="#0f172a">+0.0074 <tspan font-weight="500" fill="#64748b">(±0.0004)</tspan></text>
+<text x="26" y="211" font-size="11" font-weight="700" fill="#94a3b8">#7</text>
+<text x="205" y="211" text-anchor="end" font-size="12" font-weight="700" fill="#0f172a">StaysInWeekNights</text>
+<rect x="215" y="197" width="31.3" height="19" rx="4" fill="#6366f1" opacity="0.9"/>
+<line x1="242.5" y1="206.5" x2="250.1" y2="206.5" stroke="#0f172a" stroke-width="1.5"/>
+<line x1="242.5" y1="203" x2="242.5" y2="210" stroke="#0f172a" stroke-width="1.5"/>
+<line x1="250.1" y1="203" x2="250.1" y2="210" stroke="#0f172a" stroke-width="1.5"/>
+<text x="258.1" y="210.5" font-size="11" font-weight="700" fill="#0f172a">+0.0064 <tspan font-weight="500" fill="#64748b">(±0.0008)</tspan></text>
+<text x="26" y="239" font-size="11" font-weight="700" fill="#94a3b8">#8</text>
+<text x="205" y="239" text-anchor="end" font-size="12" font-weight="700" fill="#0f172a">StaysInWeekendNights</text>
+<rect x="215" y="225" width="30.3" height="19" rx="4" fill="#6366f1" opacity="0.9"/>
+<line x1="241.9" y1="234.5" x2="248.7" y2="234.5" stroke="#0f172a" stroke-width="1.5"/>
+<line x1="241.9" y1="231" x2="241.9" y2="238" stroke="#0f172a" stroke-width="1.5"/>
+<line x1="248.7" y1="231" x2="248.7" y2="238" stroke="#0f172a" stroke-width="1.5"/>
+<text x="256.7" y="238.5" font-size="11" font-weight="700" fill="#0f172a">+0.0062 <tspan font-weight="500" fill="#64748b">(±0.0007)</tspan></text>
+<text x="26" y="267" font-size="11" font-weight="700" fill="#94a3b8">#9</text>
+<text x="205" y="267" text-anchor="end" font-size="12" font-weight="700" fill="#0f172a">Adults</text>
+<rect x="215" y="253" width="13.3" height="19" rx="4" fill="#6366f1" opacity="0.9"/>
+<line x1="227.0" y1="262.5" x2="229.6" y2="262.5" stroke="#0f172a" stroke-width="1.5"/>
+<line x1="227.0" y1="259" x2="227.0" y2="266" stroke="#0f172a" stroke-width="1.5"/>
+<line x1="229.6" y1="259" x2="229.6" y2="266" stroke="#0f172a" stroke-width="1.5"/>
+<text x="237.6" y="266.5" font-size="11" font-weight="700" fill="#0f172a">+0.0027 <tspan font-weight="500" fill="#64748b">(±0.0003)</tspan></text>
+<text x="26" y="295" font-size="11" font-weight="700" fill="#94a3b8">#10</text>
+<text x="205" y="295" text-anchor="end" font-size="12" font-weight="700" fill="#0f172a">Meal</text>
+<rect x="215" y="281" width="11.5" height="19" rx="4" fill="#6366f1" opacity="0.9"/>
+<line x1="224.9" y1="290.5" x2="228.1" y2="290.5" stroke="#0f172a" stroke-width="1.5"/>
+<line x1="224.9" y1="287" x2="224.9" y2="294" stroke="#0f172a" stroke-width="1.5"/>
+<line x1="228.1" y1="287" x2="228.1" y2="294" stroke="#0f172a" stroke-width="1.5"/>
+<text x="236.1" y="294.5" font-size="11" font-weight="700" fill="#0f172a">+0.0024 <tspan font-weight="500" fill="#64748b">(±0.0003)</tspan></text>
+</svg>
+    </div>
+
+    <div class="hh-row">
+      <div class="hh-box hh-helps"><strong>✓ Helps — Authentic Behavioral Drivers</strong><code>CustomerType</code> (+0.1039), <code>LeadTime</code> (+0.0833), and <code>Agent</code> (+0.0748) dominate ROC-AUC importance, followed by <code>MarketSegment</code>, <code>ADR</code>, arrival month, stay length, party size, and meal plan.</div>
+      <div class="hh-box hh-hurts"><strong>✕ Hurts — Zero Reliance on Banned/Year Artifacts</strong>No post-booking status, parking, deposit batching, or snapshot counter appears anywhere in the feature set, and <code>ArrivalDateYear</code> is excluded from model inputs (only <code>+0.0011</code> via <code>ArrivalDayOfWeek</code> derivation).</div>
+    </div>
+    <div class="takeaway">
+      <strong>Takeaway:</strong> Locked-holdout permutation importance confirms the model's predictive power comes from legitimate Book Now signals—customer commitment type, booking lead time, travel agency, market segment, and quoted ADR—rather than PMS shortcuts. Secondary seasonality and stay-structure features (<code>ArrivalDateMonth</code>, <code>StaysInWeekNights</code>, <code>StaysInWeekendNights</code>, <code>Adults</code>, <code>Meal</code>) add consistent incremental lift.
+    </div>
+  </section>
+
+  <footer>
+    Overbook Task B Classification Evidence · Generated directly from <code>trials.jsonl</code>, <code>dimreduce_summary.json</code>, <code>threshold_sweep.json</code>, <code>calibration.json</code>, <code>final_audit.json</code>, <code>leakage_audit.json</code>, and <code>run_manifest.json</code> · Offline self-contained HTML (zero external scripts).
+  </footer>
+
+</div>
+</body>
+</html>

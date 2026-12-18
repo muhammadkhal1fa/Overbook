@@ -182,5 +182,53 @@ class RandomSplitModels(unittest.TestCase):
         self.assertGreater(p["seen_in_training"], 0.8)  # their random 80% of all years
 
 
+class Classification(unittest.TestCase):
+    """The cancellation model is registered and served by the same app."""
+
+    CLF = "classification"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.client = TestClient(app)
+
+    def test_model_is_registered(self):
+        models = predictor.models(self.CLF)
+        self.assertEqual([m["id"] for m in models], ["lgbm_tuned"])
+        self.assertAlmostEqual(models[0]["threshold"], 0.366686, places=6)
+        self.assertEqual(len(predictor.schema(self.CLF)["features"]), 17)
+
+    def test_live_prediction_returns_probability_and_label(self):
+        r = self.client.post(f"/api/predict/{self.CLF}/lgbm_tuned", json={"booking": {"LeadTime": 30, "Adults": 2}})
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertGreaterEqual(body["probability"], 0.0)
+        self.assertLessEqual(body["probability"], 1.0)
+        self.assertEqual(body["label"], int(body["probability"] >= body["threshold"]))
+        self.assertAlmostEqual(body["threshold"], 0.366686, places=6)
+        self.assertTrue(0.0 <= body["probability"] <= 1.0)
+
+    def test_company_column_derives_iscompany(self):
+        rows = [{**predictor.booking_defaults(self.CLF), "Company": "NULL"},
+                {**predictor.booking_defaults(self.CLF), "Company": "ACME"}]
+        del rows[0]["IsCompany"], rows[1]["IsCompany"]
+        X = predictor.prepare(self.CLF, pd.DataFrame(rows))
+        self.assertEqual(X.IsCompany.tolist(), [0.0, 1.0])
+
+    def test_raw_h2_sample_upload_is_scored(self):
+        lines = (PROJECT / "data" / "H2.csv").read_text(encoding="utf-8", errors="replace").splitlines()[:201]
+        d = self.client.post("/api/datasets", content="\n".join(lines).encode("utf-8"),
+                             headers={"X-Filename": "H2_sample.csv"}).json()
+        self.assertTrue(d["classification"]["ready"])
+        p = self.client.post(f"/api/datasets/{d['id']}/predict/{self.CLF}/lgbm_tuned").json()
+        self.assertEqual(p["rows"], 200)
+        self.assertAlmostEqual(p["threshold"], 0.366686, places=6)
+        self.assertEqual({s["key"] for s in p["scores"]}, {"all", "seen", "unseen"})
+        self.assertIn("ROC_AUC", p["scores"][0])
+        self.assertIn("PredictedLabel", p["preview"]["rows"][0])
+        dl = self.client.get(p["download"])
+        self.assertEqual(dl.status_code, 200)
+        self.assertIn("Predicted cancellation probability", dl.text.splitlines()[0])
+
+
 if __name__ == "__main__":
     unittest.main()

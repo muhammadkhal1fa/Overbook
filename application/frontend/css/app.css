@@ -221,6 +221,9 @@ td.num, th.num { text-align: right; }
 .form-group > .group-title { font-size: 11px; color: var(--text-3); margin-bottom: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
 .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 12px; }
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field.wide { grid-column: span 2; }
+.field.wide label { flex-direction: column; gap: 2px; }
+.field.wide label .hint { white-space: normal; overflow: visible; text-overflow: clip; }
 .field.wide { grid-column: 1 / -1; }
 .field label { font-size: 12.5px; font-weight: 600; color: var(--text-2); display: flex; justify-content: space-between; gap: 6px; }
 .field label .hint { color: var(--text-3); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

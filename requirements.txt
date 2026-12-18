@@ -5,6 +5,9 @@ numpy>=2.0
 pandas>=2.2
 joblib>=1.4
 xgboost==3.4.1  # the saved XGBoost model (models/regression/xgboost.joblib) needs this library
+lightgbm>=4.5.0
+optuna>=3.6.0
+matplotlib>=3.8
 fastapi>=0.110
 uvicorn>=0.29
 httpx>=0.27  # only for the tests (FastAPI's test client)

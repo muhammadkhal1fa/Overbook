@@ -91,10 +91,12 @@ export function renderAnalysis(d) {
       ${explain(`<b>TA</b> travel agent · <b>TO</b> tour operator · <b>Aviation</b> airline crews · <b>Complementary</b> free rooms (left out of training).`)}</div>`);
   }
 
-  const ready = reg.ready
-    ? `<div class="note">${svg(ICONS.check, 16)}<div><b>Ready for ADR prediction.</b> ${esc(reg.message)}
-        <a href="#/regression">Choose a model ${svg(ICONS.arrow, 13)}</a></div></div>`
-    : `<div class="warn">${svg(ICONS.alert, 16)}<div><b>Not ready for ADR prediction.</b> ${esc(reg.message)}</div></div>`;
+  const clf = d.classification || { ready: false, message: "Classification is not available." };
+  const readyNote = (ok, task, label, readyText) => ok
+    ? `<div class="note">${svg(ICONS.check, 16)}<div><b>Ready for ${label}.</b> ${esc(readyText.message)}
+        <a href="#/${task}">Choose a model ${svg(ICONS.arrow, 13)}</a></div></div>`
+    : `<div class="warn">${svg(ICONS.alert, 16)}<div><b>Not ready for ${label}.</b> ${esc(readyText.message)}</div></div>`;
+  const ready = readyNote(reg.ready, "regression", "ADR prediction", reg) + readyNote(clf.ready, "classification", "cancellation prediction", clf);
   const period = s.first_arrival ? `arrivals ${esc(s.first_arrival)} to ${esc(s.last_arrival)}` : "no arrival dates found";
 
   view.innerHTML = `<div class="page">

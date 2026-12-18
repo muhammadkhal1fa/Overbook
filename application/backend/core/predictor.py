@@ -11,6 +11,7 @@ notebooks prepared their data (regression/decision trees & xgboosting/preprocess
 """
 import json
 import math
+import sys
 import threading
 from functools import lru_cache
 from pathlib import Path
@@ -20,6 +21,8 @@ import numpy as np
 import pandas as pd
 
 PROJECT = Path(__file__).resolve().parents[3]  # the repository root
+if str(PROJECT) not in sys.path:
+    sys.path.insert(0, str(PROJECT))  # saved pipelines refer to classification.features.* classes
 ARTIFACTS = PROJECT / "application" / "models"  # one folder per task, each with its own registry.json
 TASKS = ("regression", "classification", "clustering")
 PARALLEL_FROM_ROWS = 1000  # below this, single-threaded prediction is faster (73 ms vs 128 ms for one booking)
@@ -64,7 +67,10 @@ def load_model(task, model_id):
     path = ARTIFACTS / task / info["file"]
     if not path.exists():
         raise NotExportedError(f"{path.name} is missing. Run:  python main.py export --task {task}")
-    return joblib.load(path)
+    loaded = joblib.load(path)
+    if isinstance(loaded, dict) and "pipeline" in loaded:  # classification artifacts carry metadata beside the pipeline
+        return loaded["pipeline"]
+    return loaded
 
 
 def _schema_file(task, model_id):
@@ -84,8 +90,12 @@ def _read_schema(task, name):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _is_blank(v):
-    return v is None or (isinstance(v, float) and math.isnan(v)) or str(v).strip().lower() in ("", "null", "nan", "none")
+_BLANK_MARKERS = frozenset({"", "null", "nan", "none"})
+_COMPANY_BLANK_MARKERS = _BLANK_MARKERS | {"n/a", "na", "?", "-"}
+
+
+def _is_blank(v, markers=_BLANK_MARKERS):
+    return v is None or (isinstance(v, float) and math.isnan(v)) or str(v).strip().lower() in markers
 
 
 def _agent(v, blank="none"):
@@ -116,6 +126,8 @@ def prepare(task, data, model_id=None):
     features, cols = sch["features"], sch["columns"]
     df = data.copy()
     df.columns = [str(c).strip() for c in df.columns]
+    if "IsCompany" not in df.columns and "Company" in df.columns:
+        df["IsCompany"] = df["Company"].map(lambda v: 0 if _is_blank(v, _COMPANY_BLANK_MARKERS) else 1)
     missing = [c for c in features if c not in df.columns]
     if missing:
         who = f"The {model_info(task, model_id)['name']} model needs" if model_id and "inputs" in model_info(task, model_id) \
@@ -133,7 +145,9 @@ def prepare(task, data, model_id=None):
         if c == "Agent":
             # H2.csv pads a missing agent ("       NULL"), so the notebooks read it as the text "NULL"; a missing
             # country is written unpadded and was read as empty (the generic rule below), like here.
-            X[c] = raw.map(lambda v: _agent(v, "NULL" if notebook else "none"))
+            # regression's cleaning wrote 'none' for a NULL agent; the classification pipeline trained on 'Missing'.
+            blank = "NULL" if notebook else ("Missing" if task == "classification" else "none")
+            X[c] = raw.map(lambda v: _agent(v, blank))
         elif c == "ArrivalDateMonth":
             mapped = raw.map(lambda v: months.get(str(v).strip().lower()))
             bad = mapped.isna()
@@ -210,9 +224,30 @@ def _predict(model, X):
 
 
 def predict(task, model_id, data):
-    """Predictions for a table of bookings, plus the converted inputs (for display)."""
+    """Predictions for a table of bookings, plus the converted inputs (for display).
+
+    Regression models return the price; classification models return the probability
+    that the booking is canceled (the positive class, always the second column).
+    """
     X = prepare(task, data, model_id)
-    return np.asarray(_predict(load_model(task, model_id), X), dtype=float), X
+    return predict_prepared(task, model_id, X), X
+
+
+def predict_prepared(task, model_id, X):
+    """The same, when the inputs have already been converted with ``prepare``."""
+    model = load_model(task, model_id)
+    if task == "classification":
+        return np.asarray(model.predict_proba(X)[:, 1], dtype=float)
+    return np.asarray(_predict(model, X), dtype=float)
+
+
+def threshold(task, model_id):
+    """The probability above which a classification model says 'canceled'."""
+    try:
+        info = model_info(task, model_id)
+    except InputError:
+        return 0.5
+    return float(info.get("threshold") or 0.5)
 
 
 def booking_defaults(task, model_id=None):
@@ -238,3 +273,43 @@ def scores(y, p):
     ss = np.sum((y - y.mean()) ** 2)
     return {"rows": int(len(y)), "MAE": float(np.mean(np.abs(e))), "RMSE": float(np.sqrt(np.mean(e ** 2))),
             "R2": float(1 - np.sum(e ** 2) / ss) if ss > 0 else float("nan"), "Bias": float(np.mean(e))}
+
+
+def _auc(score, label):
+    from sklearn.metrics import roc_auc_score
+    return float(roc_auc_score(label, score)) if len(np.unique(label)) == 2 else None
+
+
+def classification_scores(y, p, threshold_value=0.5):
+    """Cancellation scores when the uploaded file still has the real IsCanceled (1 = canceled)."""
+    from sklearn.metrics import average_precision_score, brier_score_loss, log_loss
+    y_raw, p = np.asarray(y, dtype=float), np.asarray(p, dtype=float)
+    keep = np.isfinite(y_raw) & np.isfinite(p)
+    y = (y_raw[keep] > 0).astype(int)
+    p = np.clip(p[keep], 1e-6, 1 - 1e-6)
+    if not len(y):
+        return {"rows": 0}
+    called = (p >= threshold_value).astype(int)
+    tp = int(np.sum((called == 1) & (y == 1)))
+    fp = int(np.sum((called == 1) & (y == 0)))
+    fn = int(np.sum((called == 0) & (y == 1)))
+    tn = int(np.sum((called == 0) & (y == 0)))
+    precision = tp / (tp + fp) if tp + fp else 0.0
+    recall = tp / (tp + fn) if tp + fn else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+    both = len(np.unique(y)) == 2
+    return {
+        "rows": int(len(y)),
+        "threshold": float(threshold_value),
+        "ROC_AUC": _auc(p, y),
+        "PR_AUC": float(average_precision_score(y, p)) if both else None,
+        "F1": float(f1),
+        "Precision": float(precision),
+        "Recall": float(recall),
+        "Accuracy": float((called == y).mean()),
+        "Brier": float(brier_score_loss(y, p)),
+        "LogLoss": float(log_loss(y, p, labels=[0, 1])) if both else None,
+        "Canceled_actual": int(y.sum()),
+        "Flagged": int(called.sum()),
+        "TP": tp, "FP": fp, "FN": fn, "TN": tn,
+    }

@@ -7,7 +7,6 @@ kept in memory for prediction. Models come only from the saved models (models/re
 files) through src.inference.predictor. Nothing is trained when the app starts or runs.
 """
 import io
-import json
 import re
 import threading
 import time
@@ -175,16 +174,18 @@ def analyse(df, name):
                                "cancel_rate": _num(canceled[df.MarketSegment == s].mean()) if canceled is not None else None}
                               for s, c in seg.items()]
 
-    try:
-        predictor.prepare("regression", df)
-        regression = {"ready": True, "message": f"All {len(predictor.schema('regression')['features'])} columns the "
-                                                f"ADR models need are present."}
-    except predictor.InputError as e:
-        regression = {"ready": False, "message": str(e)}
-    except predictor.NotExportedError as e:
-        regression = {"ready": False, "message": str(e)}
+    readiness = {}
+    for task, label in (("regression", "ADR"), ("classification", "cancellation")):
+        try:
+            predictor.prepare(task, df)
+            readiness[task] = {
+                "ready": True,
+                "message": f"All {len(predictor.schema(task)['features'])} columns the {label} models need are present.",
+            }
+        except (predictor.InputError, predictor.NotExportedError) as e:
+            readiness[task] = {"ready": False, "message": str(e)}
 
-    return {"summary": summary, "charts": charts, "regression": regression,
+    return {"summary": summary, "charts": charts, **readiness,
             "columns": [{"name": c, "type": "number" if pd.api.types.is_numeric_dtype(df[c]) else "text",
                          "unique": int(df[c].nunique()), "missing": int(missing[c]),
                          "example": str(df[c].dropna().iloc[0]) if df[c].notna().any() else ""} for c in df.columns]}
@@ -240,6 +241,73 @@ def _predictions(entry, task, model_id):
 PREVIEW_COLUMNS = ["ReservedRoomType", "MarketSegment", "Adults", "LeadTime", "StaysInWeekNights", "StaysInWeekendNights"]
 
 
+def probability_histogram(values, step=0.05):
+    edges = [round(i * step, 2) for i in range(round(1 / step) + 1)]
+    counts, _ = np.histogram(np.clip(values, 0, 1 - 1e-12), bins=edges)
+    return {"labels": [f"{a:.2f}" for a in edges[:-1]], "values": [int(c) for c in counts]}
+
+
+def calibration_bins(values, actual, step=0.1, min_rows=10):
+    """Does '60% chance' really mean 6 in 10 canceled? Predicted probability vs observed rate, per bin."""
+    edges = np.linspace(0, 1, round(1 / step) + 1)
+    bins = np.clip(np.digitize(values, edges[1:-1]), 0, len(edges) - 2)
+    rows = []
+    for i in range(len(edges) - 1):
+        m = bins == i
+        if int(m.sum()) >= min_rows:
+            rows.append({"bin": f"{edges[i]:.0%}–{edges[i + 1]:.0%}", "predicted": float(values[m].mean()),
+                         "actual": float(actual[m].mean()), "rows": int(m.sum())})
+    return rows
+
+
+def _preview(df, arrival, pred):
+    head = df.head(50)
+    cols = [c for c in PREVIEW_COLUMNS if c in df.columns]
+    rows = []
+    for i, (_, r) in enumerate(head.iterrows()):
+        row = {"Arrival": f"{arrival.iloc[i]:%Y-%m-%d}" if arrival is not None and pd.notna(arrival.iloc[i]) else ""}
+        row.update({c: _num(r[c]) if not isinstance(r[c], str) else r[c] for c in cols})
+        row["Predicted"] = float(pred[i])
+        rows.append(row)
+    return {"columns": (["Arrival"] if arrival is not None else []) + cols, "rows": rows}
+
+
+def _classification_predictions(out, pred, df, info, seen, arrival):
+    """The classification half of /predict: probabilities, flagged bookings, and accuracy when IsCanceled is present."""
+    target = info.get("target", "IsCanceled")
+    thr = float(info.get("threshold") or 0.5)
+    out["threshold"] = thr
+    out["hist"] = probability_histogram(pred)
+    out["flagged"] = {"share": float(np.mean(pred >= thr)), "rows": int(np.sum(pred >= thr)),
+                      "label": "likely to cancel" if thr <= 0.5 else f"probability ≥ {thr:.2f}"}
+    actual = pd.to_numeric(df[target], errors="coerce") if target in df.columns else None
+    has_actual = actual is not None and actual.notna().sum() > 0 and (actual.dropna().isin([0, 1, 0.0, 1.0]).all())
+
+    if has_actual:
+        valid = actual.notna()
+        groups = [("all", "All bookings in the file", valid),
+                  ("seen", "Seen in training · the model learned these", valid & seen),
+                  ("unseen", "Never seen by the model", valid & ~seen)]
+        out["scores"] = [{"key": k, "group": g, **predictor.classification_scores(actual[m], pred[m.to_numpy()], thr)}
+                         for k, g, m in groups if m.sum() > 0]
+        out["excluded"] = int((~valid).sum())
+        y = actual.to_numpy(dtype=float)
+        keep = np.isfinite(y)
+        out["cancel_rate"] = float((y[keep] > 0).mean())
+        out["calibration"] = calibration_bins(pred[keep], (y[keep] > 0).astype(float))
+    out["target"] = target
+
+    preview = _preview(df, arrival, pred)
+    for i, row in enumerate(preview["rows"]):
+        row["Predicted"] = round(float(pred[i]), 4)
+        row["PredictedLabel"] = "Canceled" if pred[i] >= thr else "Not canceled"
+        if has_actual:
+            row["Actual"] = int(actual.iloc[i] > 0) if pd.notna(actual.iloc[i]) else None
+            row["Scored"] = bool(pd.notna(actual.iloc[i]))
+    out["preview"] = preview
+    return out
+
+
 @app.post("/api/datasets/{dataset_id}/predict/{task}/{model_id}")
 def predict_dataset(dataset_id: str, task: str, model_id: str):
     """ADR predictions for every booking of an upload, and, when the file has the real ADR, how close they are.
@@ -258,13 +326,18 @@ def predict_dataset(dataset_id: str, task: str, model_id: str):
     seen = pd.Series(p["seen"] if p["seen"] is not None else False, index=df.index)
     arrival = arrival_dates(df)
     out = {"rows": int(len(pred)), "seconds": round(p["seconds"], 2), "unknown": p["unknown"],
-           "model": {"id": info["id"], "name": info["name"], "variant": info["variant"], "test": info["test"]},
+           "model": {"id": info["id"], "name": info["name"], "variant": info["variant"],
+                     "test": info["test"], "cv": info.get("cv"), "test_source": info.get("test_source")},
            "stats": {"mean": float(pred.mean()), "median": float(np.median(pred)), "min": float(pred.min()),
                      "max": float(pred.max())},
-           "hist": histogram(pred),
            "download": f"/api/datasets/{dataset_id}/predictions/{task}/{model_id}.csv"}
     if p["seen"] is not None:
         out["seen_in_training"] = float(seen.mean())
+
+    if task == "classification":
+        return _classification_predictions(out, pred, df, info, seen, arrival)
+
+    out["hist"] = histogram(pred)
 
     if "ADR" in df.columns:
         adr = _col(df, "ADR")
@@ -305,7 +378,13 @@ def download_predictions(dataset_id: str, task: str, model_id: str):
         raise HTTPException(404, str(e))
     pred = _predictions(entry, task, model_id)["pred"]
     out = entry["df"].copy()
-    out[f"Predicted ADR ({info['name']}, {info['variant']})"] = np.round(pred, 2)
+    if task == "classification":
+        thr = float(info.get("threshold") or 0.5)
+        base = f" ({info['name']}, {info['variant']})"
+        out[f"Predicted cancellation probability{base}"] = np.round(pred, 4)
+        out[f"Predicted IsCanceled{base}"] = (pred >= thr).astype(int)
+    else:
+        out[f"Predicted ADR ({info['name']}, {info['variant']})"] = np.round(pred, 2)
     stem = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(entry["name"]).stem)[:60] or "bookings"
     return Response(out.to_csv(index=False), media_type="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="{stem}_{model_id}_predictions.csv"'})
@@ -355,12 +434,21 @@ def predict_booking(task: str, model_id: str, body: dict = Body(...)):
     start = time.perf_counter()
     try:
         X = predictor.prepare(task, pd.DataFrame([{**predictor.booking_defaults(task, model_id), **booking}]), model_id)
-        value = float(predictor._predict(predictor.load_model(task, model_id), X)[0])
+        value = float(predictor.predict_prepared(task, model_id, X)[0])
         module = tasks.load(task)
-        why = module.explain_booking(task, model_id, X, tree) if hasattr(module, "explain_booking") else None
+        why = None
+        if hasattr(module, "explain_booking"):
+            why = (module.explain_booking(task, model_id, X, tree)
+                   if task == "regression" else module.explain_booking(task, model_id, X))
     except predictor.InputError as e:
         raise HTTPException(400, str(e))
     except predictor.NotExportedError as e:
         raise HTTPException(404, str(e))
-    return {"prediction": value, "ms": round((time.perf_counter() - start) * 1000, 1),
-            "unknown": predictor.unknown_values(task, X, model_id), "explain": why}
+    out = {"ms": round((time.perf_counter() - start) * 1000, 1),
+           "unknown": predictor.unknown_values(task, X, model_id), "explain": why}
+    if task == "classification":
+        thr = predictor.threshold(task, model_id)
+        out.update({"prediction": value, "probability": value, "label": int(value >= thr), "threshold": thr})
+    else:
+        out["prediction"] = value
+    return out
