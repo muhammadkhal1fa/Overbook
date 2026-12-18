@@ -131,6 +131,15 @@ Locked Holdout Partition & 16,087 & 0.425188 & 9,882 & 8,003 & 8,511 & \texttt{5
 \end{tabular}
 \end{table}
 
+Figure~\ref{fig:proof-duplicates-signals} confirms why we keep every valid room row and preserve binary \texttt{IsCompany} and missing \texttt{Agent} indicators: cancellation rises from 30.0\% on singletons (42,013 rows) to 69.5\%--71.3\% on blocks of 10 or more rooms, deduplicating fine profiles would cut the cancellation prior from 41.8\% to 31.7\% and slash \texttt{Groups} representation from 17.6\% to 3.3\%, and direct/corporate bookings on the development split show genuine pre-booking risk reductions (\texttt{Agent} missing at 32.6\% vs.\ 42.6\% present; \texttt{IsCompany} = 1 at 19.0\% vs.\ 42.6\% for non-corporate bookings).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{proof_duplicates_signals.pdf}
+\caption{Forensic proof for retaining multi-room blocks and pre-booking agency/company indicators: cancellation climbs sharply with fine block size (left), deduplication distorts both the overall cancellation prior and \texttt{Groups} share (center), and missing \texttt{Agent} and \texttt{IsCompany} carry genuine protective signal on the 63,073 development rows (right).}
+\label{fig:proof-duplicates-signals}
+\end{figure}
+
 \section{Leakage Firewall \& Feature Engineering}
 \label{sec:features}
 
@@ -174,6 +183,22 @@ Figure~\ref{fig:leakage-grouping} quantifies both integrity controls: stripping 
 \label{fig:leakage-grouping}
 \end{figure}
 
+Direct empirical checks on all 79,330 raw City Hotel rows explain why the firewall bans both post-booking updates and indirect PMS snapshots. First, post-arrival or post-submission attributes encode outcomes directly (Figure~\ref{fig:proof-postbooking-leaks}): all 1,926 bookings with \texttt{RequiredCarParkingSpaces} above zero cancel at \textbf{0.0\%} against the 41.7\% base rate, room reassignments (\texttt{AssignedRoomType} differing from \texttt{ReservedRoomType}, 7,192 rows) drop to \textbf{5.8\%}, single post-booking modifications drop to \textbf{13.7\%} (7,232 rows), and logged special requests fall to \textbf{22.0\%} (1 request) and \textbf{20.5\%} (2 or more). Second, plotting implied booking year (\texttt{ArrivalDate} minus \texttt{LeadTime}) exposes structural regime artifacts across the indirect columns (Figure~\ref{fig:proof-indirect-regime}): \texttt{Non Refund} stays locked near \textbf{99.5\%--100.0\%} across all four years, \texttt{Country} transitions from 100\% \texttt{PRT} in 2014 to 7.0\% foreign cancellations in 2015 and 31.7\% in 2016, and \texttt{PreviousCancellations} above zero inverts from \textbf{99.1\%} cancellation in 2015 down to \textbf{15.6\%} in 2016 and \textbf{13.3\%} in 2017.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{proof_postbooking_leaks.pdf}
+\caption{Post-booking and check-in leakage proof across all 79,330 raw City Hotel rows: parking requests (0.0\% canceled on 1,926 bookings), room reassignments (5.8\% canceled on 7,192 bookings), booking edits (13.7\% at 1 edit), and special requests (20.5\%--22.0\%) deviate sharply from the 41.7\% base rate because they are recorded after booking.}
+\label{fig:proof-postbooking-leaks}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{proof_indirect_regime.pdf}
+\caption{Indirect PMS and regime-artifact proof by implied booking year (2014--2017, 79,330 raw rows): \texttt{Non Refund} deposits remain virtually deterministic at 99.5\%--100.0\% (left), \texttt{Country} shifts abruptly from 100\% domestic \texttt{PRT} in 2014 to multi-country batching in 2015--2017 (center), and \texttt{PreviousCancellations} above zero undergoes a complete regime inversion from 99.1\% in 2015 to 15.6\% in 2016 and 13.3\% in 2017 (right).}
+\label{fig:proof-indirect-regime}
+\end{figure}
+
 \subsection{Boundary Exclusions, 22 Model Columns, and Preprocessing Branches}
 
 Three boundary rules govern the feature matrix: \texttt{ArrivalDateYear} is used for coarse grouping and deriving \texttt{ArrivalDayOfWeek} (\texttt{Mon}--\texttt{Sun} or \texttt{Missing}), then dropped so models cannot memorize 2015--2017 years; \texttt{ADR} is retained as the quoted Book Now nightly rate; and batch-computed \texttt{GroupRooms} is rejected to avoid single-booking live serving skew.
@@ -185,6 +210,15 @@ All transformers fit strictly inside each training fold with \textbf{zero target
   \item \textbf{\texttt{native\_cat} (LightGBM, XGBoost):} Median imputation with missingness indicators on the 13 numeric columns and locked named categoricals on the 9 categoricals.
   \item \textbf{\texttt{scaled\_ohe} (Logistic Regression, Random Forest, PCA, LDA):} Median imputation with indicators, signed log compression plus \texttt{RobustScaler} on skewed \texttt{LeadTime}, \texttt{ADR}, and \texttt{TotalStayCost}, \texttt{StandardScaler} on the remaining 10 numerics, and dense one-hot encoding across the 9 grouped categoricals (\textbf{326 dense features} on development data).
 \end{itemize}
+
+Inspecting split-gain shares directly inside the exported development-fitted \texttt{lgbm\_tuned} booster verifies that the six engineered features contribute \textbf{33.26\%} of total split gain without any model retraining (Figure~\ref{fig:proof-engineered-gain}): \texttt{Agent\_MarketSegment} ranks first overall at \textbf{19.98\%}, \texttt{TotalStayCost} ranks sixth at \textbf{7.41\%}, and \texttt{ArrivalDayOfWeek} (\textbf{1.65\%}), \texttt{ArrivalMonthCos} (\textbf{1.56\%}), \texttt{TotalNights} (\textbf{1.45\%}), and \texttt{ArrivalMonthSin} (\textbf{1.21\%}, ranked fourteenth) all supply meaningful Book Now signal.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{proof_engineered_gain.pdf}
+\caption{Top 12 model features by share of total LightGBM split gain in the development-fitted \texttt{lgbm\_tuned} booster: five of the six engineered features appear in the top 12---led by \texttt{Agent\_MarketSegment} (19.98\%, ranked first) and \texttt{TotalStayCost} (7.41\%, ranked sixth)---and all six together account for 33.26\% of total model gain.}
+\label{fig:proof-engineered-gain}
+\end{figure}
 
 \section{Model Selection, Optuna Tuning \& 15-Fold CV}
 \label{sec:cv}

@@ -258,6 +258,46 @@
     </div>
   </header>
 
+  <section class="card" id="sec0">
+    <div class="sec-head">
+      <div class="sec-title">
+        <span class="sec-num">0</span>
+        <h2>Forensic Decision Proofs</h2>
+      </div>
+      <div class="badges">
+        <span class="badge badge-hurts">Post-Booking &amp; Regime Leaks Proven</span>
+        <span class="badge badge-helps">Engineered Gain: 33.26% Split Share</span>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(480px,1fr));gap:16px;">
+      <div class="chart-box">
+        <div style="font-size:12.5px;font-weight:700;color:var(--ink);margin-bottom:6px;">1. Post-Booking &amp; Check-In Leaks (79,330 raw rows)</div>
+        <img src="figures/proof_postbooking_leaks.png" alt="Post-booking and check-in leakage proof" style="width:100%;height:auto;display:block;border-radius:6px;">
+        <p style="margin:8px 0 0;font-size:12px;color:var(--muted);">Parking requests (<strong>0.0%</strong> canceled on 1,926 rows), room reassignments (<strong>5.8%</strong> on 7,192 rows), booking edits (<strong>13.7%</strong> at 1 edit), and special requests (<strong>20.5%–22.0%</strong>) leak post-submission outcomes against the 41.7% base rate.</p>
+      </div>
+      <div class="chart-box">
+        <div style="font-size:12.5px;font-weight:700;color:var(--ink);margin-bottom:6px;">2. Indirect PMS &amp; Regime Artifacts (Implied Booking Year 2014–2017)</div>
+        <img src="figures/proof_indirect_regime.png" alt="Indirect PMS and regime-artifact proof" style="width:100%;height:auto;display:block;border-radius:6px;">
+        <p style="margin:8px 0 0;font-size:12px;color:var(--muted);"><code>Non Refund</code> stays locked at <strong>99.5%–100.0%</strong>, <code>Country</code> shifts from 100% <code>PRT</code> in 2014 to multi-country batching in 2015–17, and <code>PreviousCancellations &gt; 0</code> inverts from <strong>99.1%</strong> (2015) to <strong>15.6%</strong> (2016) and <strong>13.3%</strong> (2017).</p>
+      </div>
+      <div class="chart-box">
+        <div style="font-size:12.5px;font-weight:700;color:var(--ink);margin-bottom:6px;">3. Multi-Room Blocks, Deduplication Bias &amp; Direct/Corporate Signal</div>
+        <img src="figures/proof_duplicates_signals.png" alt="Multi-room blocks and pre-booking signal proof" style="width:100%;height:auto;display:block;border-radius:6px;">
+        <p style="margin:8px 0 0;font-size:12px;color:var(--muted);">Cancel rate climbs from <strong>30.0%</strong> (singletons) to <strong>69.5%–71.3%</strong> (10+ room blocks); deduplicating fine profiles distorts the prior (<strong>41.8% → 31.7%</strong>) and <code>Groups</code> share (<strong>17.6% → 3.3%</strong>); missing <code>Agent</code> (<strong>32.6%</strong>) and <code>IsCompany=1</code> (<strong>19.0%</strong>) carry genuine protective signal.</p>
+      </div>
+      <div class="chart-box">
+        <div style="font-size:12.5px;font-weight:700;color:var(--ink);margin-bottom:6px;">4. LightGBM Split Gain Share (Zero-Retrain Model Inspection)</div>
+        <img src="figures/proof_engineered_gain.png" alt="Top 12 LightGBM features by split gain share" style="width:100%;height:auto;display:block;border-radius:6px;">
+        <p style="margin:8px 0 0;font-size:12px;color:var(--muted);">Five of the six engineered features rank in the top 12—led by <code>Agent_MarketSegment</code> (<strong>19.98%</strong>, #1) and <code>TotalStayCost</code> (<strong>7.41%</strong>, #6)—contributing <strong>33.26%</strong> of total split gain in <code>lgbm_tuned</code>.</p>
+      </div>
+    </div>
+
+    <div class="takeaway">
+      <strong>Takeaway:</strong> Every pipeline decision—banning the 16 leaky columns, keeping all 79,160 clean room rows under coarse reservation-event grouping, and retaining the 6 engineered Book Now features—is backed by direct empirical proof rather than heuristic guesswork.
+    </div>
+  </section>
+
   <section class="card" id="sec1">
     <div class="sec-head">
       <div class="sec-title">
