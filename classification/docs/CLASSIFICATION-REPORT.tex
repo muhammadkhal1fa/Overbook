@@ -1,28 +1,24 @@
 \documentclass[11pt,a4paper]{article}
 
-\usepackage[margin=0.9in]{geometry}
-\usepackage{booktabs}
-\usepackage{textcomp}
-\usepackage{graphicx}
-\usepackage{xcolor}
-\usepackage{hyperref}
-\usepackage{fancyhdr}
-\usepackage{titlesec}
-\usepackage{enumitem}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
 \usepackage{microtype}
-\usepackage{float}
+\usepackage{booktabs}
 \usepackage{tabularx}
 \usepackage{array}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{enumitem}
+\usepackage{float}
 \usepackage{caption}
-
-\definecolor{navy}{RGB}{22, 54, 92}
-\definecolor{slate}{RGB}{71, 85, 105}
+\usepackage{hyperref}
 
 \hypersetup{
   colorlinks=true,
-  linkcolor=navy,
-  citecolor=navy,
-  urlcolor=navy,
+  linkcolor=black,
+  citecolor=black,
+  urlcolor=black,
   pdftitle={Overbook Classification Technical Report: City Hotel Cancellation Prediction},
   pdfauthor={Overbook Machine Learning Engineering}
 }
@@ -32,38 +28,23 @@
 
 \captionsetup{
   font=small,
-  labelfont={bf,color=navy},
+  labelfont=bf,
   justification=raggedright,
   singlelinecheck=false
 }
 
-\titleformat{\section}{\Large\bfseries\color{navy}}{\thesection.}{0.55em}{}
-\titleformat{\subsection}{\large\bfseries\color{navy}}{\thesubsection}{0.55em}{}
-
-\pagestyle{fancy}
-\fancyhf{}
-\fancyhead[L]{\small\color{slate}Overbook Technical Report --- City Hotel Cancellation Prediction}
-\fancyhead[R]{\small\color{slate}CSE382 / Khalifa ML --- Task B}
-\fancyfoot[C]{\small\color{slate}\thepage}
-\renewcommand{\headrulewidth}{0.4pt}
-\renewcommand{\footrulewidth}{0pt}
-
 \setlist[itemize]{leftmargin=1.4em, itemsep=0.2em, topsep=0.3em}
 \setlist[enumerate]{leftmargin=1.5em, itemsep=0.2em, topsep=0.3em}
 
-\title{
-  \vspace{-1.0em}
-  {\large\textsc{CSE382 / Khalifa ML --- Task B Binary Classification}}\\[0.5em]
-  {\huge\bfseries\color{navy} Overbook Classification Technical Report:\\[0.2em]
-  City Hotel Booking Cancellation Prediction at ``Book Now''}
-}
+\title{Overbook Classification Technical Report:\\
+City Hotel Booking Cancellation Prediction at ``Book Now''\\
+\large CSE382 / Khalifa ML --- Task B Binary Classification}
 \author{Overbook Machine Learning Engineering}
 \date{December 18, 2026}
 
 \begin{document}
 
 \maketitle
-\thispagestyle{empty}
 
 \begin{abstract}
 This report documents the architecture, leakage firewall, empirical evaluation, and single-use locked holdout audit for Overbook Task B on the City Hotel dataset. The goal is to predict cancellations and no-shows (\texttt{IsCanceled} = 1) versus check-outs (\texttt{IsCanceled} = 0) at the exact ``Book Now'' instant, before room assignment or post-booking PMS updates. A 16-column leakage firewall and year exclusion yield 17 pre-booking inputs mapped to 22 model columns (13 numeric, 9 categorical) across two unsupervised preprocessing branches with zero target encoding. Conservative filtering removes 170 physically impossible records from 79,330 raw rows, leaving 79,160 valid bookings (41.79\% canceled). Coarse reservation-event grouping yields a stratified 63,073-row development split and a SHA-256-locked 16,087-row holdout split with zero overlap. Across 175 Optuna trials and 15-fold paired CV over four families (eight variants), tuned LightGBM (\texttt{lgbm\_tuned}) wins strictly on CV (ROC-AUC 0.8407 \textpm{} 0.0075, PR-AUC 0.8282, Brier 0.1525, Log Loss 0.4611, 10-bin ECE 0.0130). At the out-of-fold F1-optimal threshold 0.366686, the locked holdout achieves ROC-AUC 0.85008, PR-AUC 0.84303, F1 0.72824, Accuracy 0.74358, Precision 0.66279, Recall 0.80804, and Brier 0.14814. All eight variants deploy in immutable serving pipelines for zero train--serve skew.
