@@ -1,11 +1,11 @@
 {
   "task": "classification",
   "target": "IsCanceled",
-  "generated_at": "2026-12-18T11:23:11.360659+00:00",
+  "generated_at": "2026-12-18T11:47:36.473159+00:00",
   "models": {
     "lgbm_tuned": {
       "artifact": "lgbm_tuned.joblib",
-      "sha256": "a95ca12bfb89f971508be293e713acaf3b1feb9f98120229287109fae15c5bd3",
+      "sha256": "e492b8fb44f58bafe8fea1522e283c592901e3c01359591e6359492e3298fd06",
       "algorithm": "LGBMClassifier",
       "threshold": 0.366686,
       "features": 17,
@@ -19,7 +19,7 @@
     },
     "xgboost_tuned": {
       "artifact": "xgboost_tuned.joblib",
-      "sha256": "b481c443d8530194f07588ae42c84498b01d06e7baff2cf684252348b6ca6a2f",
+      "sha256": "d1a9d22129b060a05fea75b6493e3c4f96418620df7a2adb264c3fc3458ceb4b",
       "algorithm": "XGBClassifier",
       "threshold": 0.3108067810535431,
       "features": 17,
@@ -33,7 +33,7 @@
     },
     "rf_tuned": {
       "artifact": "rf_tuned.joblib",
-      "sha256": "bda5e650757851036e01d03879be24c3651193966986c902c2ea8189f9005487",
+      "sha256": "72cc4bdeda658894a0103d63f05c5106194d229bbfc3b1cd4d713dfeebc90479",
       "algorithm": "RandomForestClassifier",
       "threshold": 0.38382231604916106,
       "features": 17,
@@ -42,12 +42,12 @@
       "cv_roc_auc": 0.8326420792355756,
       "cv_f1": 0.7115767598926314,
       "cv_brier": 0.15810936028330466,
-      "cv_log_loss": 0.4764471506803171,
+      "cv_log_loss": 0.476447150680317,
       "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05"
     },
     "logreg_tuned": {
       "artifact": "logreg_tuned.joblib",
-      "sha256": "373382183df73ab6ce1e10421cdd1977802862a64e8c6e50bc37d92f3d1e20d8",
+      "sha256": "0df00a0f0c6de812a1206d11a160497d982bb85b2125f6b584284cb22f58aac6",
       "algorithm": "LogisticRegression",
       "threshold": 0.3716470268649598,
       "features": 17,

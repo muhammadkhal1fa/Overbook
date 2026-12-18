@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from classification.schema import SOURCE_COLUMNS
+from classification.src.schema import SOURCE_COLUMNS
 
 MONTHS = [
     "January", "February", "March", "April", "May", "June",
@@ -71,7 +71,7 @@ def raw_h2(tmp_path) -> Path:
 
 @pytest.fixture
 def prepared(tmp_path, raw_h2) -> Path:
-    from classification import data
+    from classification.src import data
 
     out = tmp_path / "processed"
     data.main(["prepare", "--input", str(raw_h2), "--outdir", str(out), "--target", "IsCanceled"])

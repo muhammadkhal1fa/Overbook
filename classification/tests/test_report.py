@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from classification import report
+from classification.src import report
 
 
 def trial(variant: str, seed: int, fold: int, roc_auc: float, status: str = "ok") -> dict:

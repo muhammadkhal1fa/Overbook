@@ -20,15 +20,15 @@ import numpy as np
 import pandas as pd
 from sklearn.model_selection import StratifiedGroupKFold
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from classification.features import (
+from classification.src.features import (
     ENGINEERED_CATEGORICAL_COLUMNS,
     ENGINEERED_NUMERIC_COLUMNS,
 )
-from classification.schema import (
+from classification.src.schema import (
     BANNED,
     NUMERIC_SOURCE_COLUMNS,
     PREBOOKING_COLUMNS,

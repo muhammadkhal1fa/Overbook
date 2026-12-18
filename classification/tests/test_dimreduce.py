@@ -4,7 +4,7 @@ import json
 
 import pandas as pd
 
-from classification import run
+from classification.src import run
 
 
 def test_dimreduce_runs_and_writes_outputs(prepared, tmp_path):

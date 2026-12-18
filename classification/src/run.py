@@ -32,13 +32,13 @@ from sklearn.metrics import (
 )
 from sklearn.model_selection import StratifiedGroupKFold
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from classification.data import sha256_file
-from classification.features import build_preprocessor
-from classification.models import (
+from classification.src.data import sha256_file
+from classification.src.features import build_preprocessor
+from classification.src.models import (
     FAMILIES,
     FAMILY,
     PREPROCESSING,
@@ -46,7 +46,7 @@ from classification.models import (
     build_pipeline,
     select_variants,
 )
-from classification.schema import PREBOOKING_COLUMNS, TARGET, assert_no_leakage, coarse_group_key, fine_group_key
+from classification.src.schema import PREBOOKING_COLUMNS, TARGET, assert_no_leakage, coarse_group_key, fine_group_key
 
 RESULTS = ROOT / "classification" / "experiments" / "results" / "taskb"
 DEFAULT_DATA = ROOT / "data" / "processed" / "train.csv"

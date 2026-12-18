@@ -6,16 +6,16 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from classification import data
-from classification.features import (
+from classification.src import data
+from classification.src.features import (
     ENGINEERED_CATEGORICAL_COLUMNS,
     ENGINEERED_NUMERIC_COLUMNS,
     RareCategoryGrouper,
     add_features,
     build_preprocessor,
 )
-from classification.models import VARIANT_NAMES, build_pipeline
-from classification.schema import PREBOOKING_COLUMNS, TARGET
+from classification.src.models import VARIANT_NAMES, build_pipeline
+from classification.src.schema import PREBOOKING_COLUMNS, TARGET
 
 
 def raw_prebooking(raw_h2) -> tuple[pd.DataFrame, np.ndarray]:

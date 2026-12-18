@@ -18,17 +18,17 @@ import pandas as pd
 import sklearn
 from sklearn.model_selection import StratifiedGroupKFold
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from classification.data import sha256_file
-from classification.models import VARIANT_NAMES, build_pipeline
-from classification.run import block_bootstrap_ci, compute_all_views, find_f1_threshold
-from classification.schema import PREBOOKING_COLUMNS, TARGET, assert_no_leakage, coarse_group_key, fine_group_key
+from classification.src.data import sha256_file
+from classification.src.models import VARIANT_NAMES, build_pipeline
+from classification.src.run import block_bootstrap_ci, compute_all_views, find_f1_threshold
+from classification.src.schema import PREBOOKING_COLUMNS, TARGET, assert_no_leakage, coarse_group_key, fine_group_key
 
 SEED = 42
-DEFAULT_ARTIFACT_DIR = Path(__file__).resolve().parent / "artifacts"
+DEFAULT_ARTIFACT_DIR = Path(__file__).resolve().parents[1] / "artifacts"
 
 
 def train_classification(

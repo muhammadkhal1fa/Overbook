@@ -16,7 +16,14 @@ regression/                    price per night (ADR, €)
 ├── graphs/                    figures
 └── report/                    regression report (PDF + Markdown), statistical analysis
 
-classification/                cancellation (same shape as regression/; see its README)
+classification/                cancellation (IsCanceled)
+├── main.py                    unified CLI entrypoint (prepare, tune, matrix, dimreduce, sweep, audit, train, predict, export, report)
+├── src/                       core modules: schema, data, features, models, run, serve, export, report
+├── tests/                     unit & integration tests
+├── docs/                      technical report (PDF + Markdown), DATA-EVIDENCE.html, architecture diagrams
+├── artifacts/                 local trained .joblib pipelines + manifest.json
+└── experiments/               Task B Optuna tuning, CV matrix, sweep, and final audit results
+
 clustering/                    booking groups (same shape; see its README)
 
 application/                   the web app (FastAPI + plain HTML/JS, no build step)

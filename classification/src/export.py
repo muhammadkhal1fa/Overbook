@@ -30,7 +30,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-PROJECT = Path(__file__).resolve().parents[1]
+PROJECT = Path(__file__).resolve().parents[2]
 DEFAULT_AUDIT = PROJECT / "classification" / "experiments" / "results" / "taskb" / "final_audit" / "final_audit.json"
 HOLDOUT_METRIC_KEYS = (
     "roc_auc",
@@ -45,8 +45,8 @@ HOLDOUT_METRIC_KEYS = (
 sys.path.insert(0, str(PROJECT))
 sys.path.insert(0, str(PROJECT / "application"))
 
-from classification.data import sha256_file  # noqa: E402
-from classification.schema import (  # noqa: E402
+from classification.src.data import sha256_file  # noqa: E402
+from classification.src.schema import (  # noqa: E402
     PREBOOKING_COLUMNS,
     RAW_CATEGORICAL_PREBOOKING,
     RAW_NUMERIC_PREBOOKING,

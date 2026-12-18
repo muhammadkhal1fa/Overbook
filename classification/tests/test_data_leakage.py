@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from classification import data
-from classification.schema import (
+from classification.src import data
+from classification.src.schema import (
     BANNED,
     PREBOOKING_COLUMNS,
     TARGET,

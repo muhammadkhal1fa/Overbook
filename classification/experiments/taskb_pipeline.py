@@ -3,7 +3,7 @@
 Resumable: completed steps are recorded in taskb_pipeline_state.json and skipped on rerun.
     python -u classification/experiments/taskb_pipeline.py
 
-Tuned hyperparameters are read from ``TUNED_PARAMS`` in ``classification/models.py``.
+Tuned hyperparameters are read from ``TUNED_PARAMS`` in ``classification/src/models.py``.
 Use ``--stop-after sweep`` to stop before the single-use holdout audit.
 """
 from __future__ import annotations
@@ -19,9 +19,9 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from classification import report as report_module
-from classification import run as run_module
-from classification import serve as serve_module
+from classification.src import report as report_module
+from classification.src import run as run_module
+from classification.src import serve as serve_module
 
 RESULTS = ROOT / "classification" / "experiments" / "results" / "taskb"
 TUNING = RESULTS / "tuning"

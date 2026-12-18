@@ -5,7 +5,7 @@ import json
 import pandas as pd
 import pytest
 
-from classification import serve
+from classification.src import serve
 
 
 def test_train_save_load_predict_roundtrip(prepared, tmp_path):

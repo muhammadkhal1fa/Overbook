@@ -36,7 +36,7 @@
     "features": 17,
     "sklearn_version": "1.8.0",
     "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05",
-    "exported_at": "2026-12-18T11:07:33+00:00"
+    "exported_at": "2026-12-18T11:40:18+00:00"
   },
   {
     "id": "xgboost_tuned",
@@ -68,7 +68,7 @@
     "features": 17,
     "sklearn_version": "1.8.0",
     "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05",
-    "exported_at": "2026-12-18T11:17:56+00:00"
+    "exported_at": "2026-12-18T11:42:06+00:00"
   },
   {
     "id": "rf_tuned",
@@ -86,7 +86,7 @@
       "roc_auc": 0.8326420792355756,
       "f1": 0.7115767598926314,
       "brier": 0.15810936028330466,
-      "log_loss": 0.4764471506803171
+      "log_loss": 0.476447150680317
     },
     "test": {
       "status": "cv_only"
@@ -100,7 +100,7 @@
     "features": 17,
     "sklearn_version": "1.8.0",
     "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05",
-    "exported_at": "2026-12-18T11:21:15+00:00"
+    "exported_at": "2026-12-18T11:45:39+00:00"
   },
   {
     "id": "logreg_tuned",
@@ -132,6 +132,6 @@
     "features": 17,
     "sklearn_version": "1.8.0",
     "data_sha256": "96d7a22945f9bbf83a6c865f38cec53ca491cd217b34d4525a261f5942a41f05",
-    "exported_at": "2026-12-18T11:23:17+00:00"
+    "exported_at": "2026-12-18T11:47:47+00:00"
   }
 ]

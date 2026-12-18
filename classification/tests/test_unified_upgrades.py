@@ -5,9 +5,9 @@ import json
 import numpy as np
 import pandas as pd
 
-from classification import models, run
-from classification.features import PREPROCESSINGS, build_preprocessor
-from classification.schema import PREBOOKING_COLUMNS, TARGET
+from classification.src import models, run
+from classification.src.features import PREPROCESSINGS, build_preprocessor
+from classification.src.schema import PREBOOKING_COLUMNS, TARGET
 
 
 def test_registry_and_preprocessors():
